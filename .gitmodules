@@ -16,3 +16,7 @@
 [submodule "third-party/cpp-steam-tools"]
 	path = third-party/cpp-steam-tools
 	url = https://github.com/streetpea/cpp-steam-tools.git
+[submodule "lib/chiaki-ng-core"]
+	path = lib/chiaki-ng-core
+	url = https://github.com/chiaki-ng/chiaki-ng-core.git
+	branch = main
