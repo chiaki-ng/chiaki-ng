@@ -22,6 +22,10 @@ endif()
 set(SOURCE_FILES
 	include/exception.h
 	src/main.cpp
+	include/corestores.h
+	src/corestores.cpp
+	include/corelibrary.h
+	src/corelibrary.cpp
 	include/discoverymanager.h
 	src/discoverymanager.cpp
 	include/streamsession.h

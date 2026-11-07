@@ -275,6 +275,7 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	manual_hosts_id_next = 0;
 	settings.setValue("version", SETTINGS_VERSION);
 	LoadRegisteredHosts();
+	LoadHomeUsers();
 	LoadHiddenHosts();
 	LoadManualHosts();
 	LoadControllerMappings();
@@ -298,6 +299,7 @@ void Settings::ExportSettings(QString filepath)
 	file.close();
 	QSettings settings_backup(filepath, QSettings::IniFormat);
 	SaveRegisteredHosts(&settings_backup);
+	SaveHomeUsers(&settings_backup);
 	SaveHiddenHosts(&settings_backup);
 	SaveManualHosts(&settings_backup);
 	SaveControllerMappings(&settings_backup);
@@ -348,6 +350,7 @@ void Settings::ImportSettings(QString filepath)
 {
 	QSettings settings_backup(filepath, QSettings::IniFormat);
 	LoadRegisteredHosts(&settings_backup);
+	LoadHomeUsers(&settings_backup);
 	LoadHiddenHosts(&settings_backup);
 	LoadManualHosts(&settings_backup);
 	LoadControllerMappings(&settings_backup);
@@ -356,6 +359,7 @@ void Settings::ImportSettings(QString filepath)
 	{
 		settings.clear();
 		SaveRegisteredHosts();
+		SaveHomeUsers();
 		SaveHiddenHosts();
 		SaveManualHosts();
 		SaveControllerMappings();
@@ -372,6 +376,7 @@ void Settings::ImportSettings(QString filepath)
 		QSettings profile_settings(QCoreApplication::organizationName(), QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile));
 		profile_settings.clear();
 		SaveRegisteredHosts(&profile_settings);
+		SaveHomeUsers(&profile_settings);
 		SaveHiddenHosts(&profile_settings);
 		SaveManualHosts(&profile_settings);
 		SaveControllerMappings(&profile_settings);
@@ -2141,6 +2146,7 @@ void Settings::DeleteProfile(QString profile)
 	manual_hosts.clear();
 	controller_mappings.clear();
 	SaveRegisteredHosts(&delete_profile);
+	SaveHomeUsers(&delete_profile);
 	SaveHiddenHosts(&delete_profile);
 	SaveManualHosts(&delete_profile);
 	SaveControllerMappings(&delete_profile);
@@ -2149,6 +2155,7 @@ void Settings::DeleteProfile(QString profile)
 	SaveProfiles();
 	emit ProfilesUpdated();
 	LoadRegisteredHosts();
+	LoadHomeUsers();
 	LoadHiddenHosts();
 	LoadManualHosts();
 	LoadControllerMappings();
@@ -2206,6 +2213,47 @@ void Settings::RemoveRegisteredHost(const HostMAC &mac)
 	registered_hosts.remove(mac);
 	SaveRegisteredHosts();
 	emit RegisteredHostsUpdated();
+}
+
+void Settings::LoadHomeUsers(QSettings *qsettings)
+{
+	if(!qsettings)
+		qsettings = &settings;
+	home_users.clear();
+	int count = qsettings->beginReadArray("home_users");
+	for(int i=0; i<count; i++)
+	{
+		qsettings->setArrayIndex(i);
+		home_users[qsettings->value("account").toULongLong()] = qsettings->value("name").toString();
+	}
+	qsettings->endArray();
+}
+
+void Settings::SaveHomeUsers(QSettings *qsettings)
+{
+	if(!qsettings)
+		qsettings = &settings;
+	qsettings->beginWriteArray("home_users");
+	int i=0;
+	for(auto user = home_users.constBegin(); user != home_users.constEnd(); user++)
+	{
+		qsettings->setArrayIndex(i++);
+		qsettings->setValue("account", user.key());
+		qsettings->setValue("name", user.value());
+	}
+	qsettings->endArray();
+}
+
+void Settings::SetHomeUser(quint64 account, const QString &name)
+{
+	home_users[account] = name;
+	SaveHomeUsers();
+}
+
+void Settings::RemoveHomeUser(quint64 account)
+{
+	if(home_users.remove(account))
+		SaveHomeUsers();
 }
 
 void Settings::LoadHiddenHosts(QSettings *qsettings)

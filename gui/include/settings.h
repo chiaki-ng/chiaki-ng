@@ -211,6 +211,10 @@ class Settings : public QObject
 		size_t ps4s_registered;
 		QMap<int, ManualHost> manual_hosts;
 		int manual_hosts_id_next;
+		QMap<quint64, QString> home_users;
+
+		void LoadHomeUsers(QSettings *qsettings = nullptr);
+		void SaveHomeUsers(QSettings *qsettings = nullptr);
 
 		void LoadRegisteredHosts(QSettings *qsettings = nullptr);
 		void SaveRegisteredHosts(QSettings *qsettings = nullptr);
@@ -720,6 +724,11 @@ class Settings : public QObject
 		RegisteredHost GetNicknameRegisteredHost(const QString &nickname) const { return nickname_registered_hosts[nickname]; }
 		size_t GetPS4RegisteredHostsRegistered() const { return ps4s_registered; }
 		QList<QString> GetProfiles() const                          { return profiles; }
+
+		// Accounts with no PSN sign-in that consoles are paired with, by account id
+		QMap<quint64, QString> GetHomeUsers() const					{ return home_users; }
+		void SetHomeUser(quint64 account, const QString &name);
+		void RemoveHomeUser(quint64 account);
 
 		QList<ManualHost> GetManualHosts() const 					{ return manual_hosts.values(); }
 		int SetManualHost(const ManualHost &host);
