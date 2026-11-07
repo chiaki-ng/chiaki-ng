@@ -6,20 +6,20 @@ This file is a quick orientation for new contributors working on `chiaki-ng`.
 
 `chiaki-ng` is a cross-platform PlayStation Remote Play client. The codebase is split into:
 
-- shared protocol and codec code in [`lib/`](./lib)
+- the protocol, in the [chiaki-ng-core](https://github.com/chiaki-ng/chiaki-ng-core) submodule at [`lib/chiaki-ng-core/`](./lib/chiaki-ng-core), which other frontends share
 - desktop GUI code in [`gui/`](./gui)
 - command-line tooling in [`cli/`](./cli)
 - build, packaging, and release scripts in [`scripts/`](./scripts) and [`.github/workflows/`](./.github/workflows)
 
-Most feature work on Linux/Windows/macOS goes through `lib/` plus `gui/`.
+Most feature work goes in `gui/`. Protocol changes go to chiaki-ng-core and reach this repository by updating the submodule.
 
 ## Mental Model
 
 At a high level:
 
-1. `lib/` talks to the console.
-2. `lib/` receives encrypted control, video, audio, and input-related packets.
-3. decoders convert those packets into audio frames, video frames, and controller state
+1. the core talks to the console.
+2. the core receives encrypted control, video, audio, and input-related packets.
+3. `gui/` decodes the media the core hands it and applies the feedback for the controllers
 4. `gui/` presents video/audio and turns local user input back into network packets
 
 If you are trying to understand a user-visible bug, start by deciding whether it lives in:
@@ -31,19 +31,17 @@ If you are trying to understand a user-visible bug, start by deciding whether it
 
 ## Important Directories
 
-### Shared Core
+### Core
 
-- [`lib/include/chiaki/`](./lib/include/chiaki): public/shared headers
-- [`lib/src/`](./lib/src): protocol, session, send/receive, codec wrappers, networking
-- [`lib/protobuf/`](./lib/protobuf): protobuf definitions used by the protocol layer
+- [`lib/chiaki-ng-core/include/libchiaking/`](./lib/chiaki-ng-core/include/libchiaking): the public API. Include the faces at its top level (`play.hpp`, `consoles.hpp`, `users.hpp`, ...), not the `detail/` headers behind them
+- the rest of [`lib/chiaki-ng-core/`](./lib/chiaki-ng-core) is the core's own repository, with its own tests and build documentation
 
-Files in `lib/src/` are where most protocol or media-path debugging starts:
+The app reaches the core through a few files:
 
-- `ctrl.c`: control channel setup and session negotiation
-- `takion.c`: core Remote Play transport/session handling
-- `videoreceiver.c` / `audioreceiver.c`: packet receive and buffering paths
-- `ffmpegdecoder.c` / `opusdecoder.c` / `opusencoder.c`: media codec wrappers
-- `controller*.c`, `feedbacksender.c`, `audiosender.c`: input/output back to the console
+- [`gui/src/corelibrary.cpp`](./gui/src/corelibrary.cpp): the open core for a profile
+- [`gui/src/corestores.cpp`](./gui/src/corestores.cpp): where the core saves consoles and users, which is `Settings`
+- [`gui/src/streamsession.cpp`](./gui/src/streamsession.cpp): a session, as the core's media sink and event listener
+- [`gui/src/discoverymanager.cpp`](./gui/src/discoverymanager.cpp): finding and waking consoles
 
 ### Desktop GUI
 
@@ -57,11 +55,12 @@ Key desktop files:
 - [`gui/src/qmlmainwindow.cpp`](./gui/src/qmlmainwindow.cpp): main renderer/window integration, libplacebo, swapchain handling
 - [`gui/src/qmlbackend.cpp`](./gui/src/qmlbackend.cpp): bridge between QML and the session/runtime backend
 - [`gui/src/streamsession.cpp`](./gui/src/streamsession.cpp): live stream session logic, controller/audio/video hooks
+- [`gui/src/videodecoder.cpp`](./gui/src/videodecoder.cpp): FFmpeg decoding, on its own thread
 - [`gui/src/settings.cpp`](./gui/src/settings.cpp): persistent settings
 
 ### Tests
 
-- [`test/`](./test): unit tests
+- [`test/`](./test): unit tests for the app. The built app reads and writes your real settings; a test can use `QSettings::setDefaultFormat` and `QSettings::setPath` to keep to a temporary folder
 - current unit coverage is relatively small, so a lot of media/rendering changes still need manual validation
 
 ### Packaging and CI
@@ -82,12 +81,11 @@ If a dependency version changes, check all three places:
 
 For desktop streaming, the rough path is:
 
-1. network packet received in `lib`
-2. video packet buffering / reassembly in [`lib/src/videoreceiver.c`](./lib/src/videoreceiver.c)
-3. decode through FFmpeg in [`lib/src/ffmpegdecoder.c`](./lib/src/ffmpegdecoder.c)
-4. decoded frame handed to GUI
-5. GUI queues and renders it through libplacebo in [`gui/src/qmlmainwindow.cpp`](./gui/src/qmlmainwindow.cpp)
-6. Qt Quick overlays/menu content are composited on top
+1. the core receives, reassembles and hands a frame to `StreamSession::on_video`, which must never block
+2. the frame is queued for [`gui/src/videodecoder.cpp`](./gui/src/videodecoder.cpp), which decodes through FFmpeg on its own thread
+3. a decoded frame is pulled on the frame thread in [`gui/src/qmlbackend.cpp`](./gui/src/qmlbackend.cpp)
+4. GUI queues and renders it through libplacebo in [`gui/src/qmlmainwindow.cpp`](./gui/src/qmlmainwindow.cpp)
+5. Qt Quick overlays/menu content are composited on top
 
 When debugging video issues, separate:
 
@@ -98,18 +96,18 @@ When debugging video issues, separate:
 
 ### Audio Path
 
-The shared receive side is in [`lib/src/audioreceiver.c`](./lib/src/audioreceiver.c), decoding is in [`lib/src/opusdecoder.c`](./lib/src/opusdecoder.c), and desktop device handling lives in [`gui/src/streamsession.cpp`](./gui/src/streamsession.cpp).
+The core hands Opus packets to `StreamSession::on_audio`, which decodes them with the core's `AudioDecoder` and queues them for SDL output.
 
 Microphone capture and send-back is the reverse path:
 
 - SDL/Qt audio input on desktop
 - optional processing / echo cancellation
 - Opus encode
-- mic packet send through shared code
+- `Microphone::push` on the core's session
 
 ### Input Path
 
-Controller input is gathered in the GUI/session layer and converted into protocol packets through shared input sender code. If a problem only reproduces on one frontend, start in that platform’s session/UI layer before touching shared protocol code.
+Controller input is gathered in the GUI/session layer and sent through `Controllers::send` on the core's session. If a problem only reproduces on one frontend, start in that platform’s session/UI layer before touching shared protocol code.
 
 ## Where To Start For Common Tasks
 
@@ -132,18 +130,14 @@ Start in:
 Start in:
 
 - [`gui/src/streamsession.cpp`](./gui/src/streamsession.cpp)
-- [`lib/src/audioreceiver.c`](./lib/src/audioreceiver.c)
-- [`lib/src/audiosender.c`](./lib/src/audiosender.c)
-- [`lib/src/opusdecoder.c`](./lib/src/opusdecoder.c)
-- [`lib/src/opusencoder.c`](./lib/src/opusencoder.c)
+- the core's `src/core/media/`
 
 ### Session/Connection Bug
 
 Start in:
 
-- [`lib/src/ctrl.c`](./lib/src/ctrl.c)
-- [`lib/src/takion.c`](./lib/src/takion.c)
-- receiver/sender files in [`lib/src/`](./lib/src)
+- [`gui/src/streamsession.cpp`](./gui/src/streamsession.cpp), for how the session ended: its `play::Outcome` names the step and the cause
+- the core's `src/core/play/` and `src/core/net/`
 
 ## Practical Workflow
 
@@ -171,8 +165,7 @@ If you are brand new, this order gives a decent map quickly:
 2. [`CMakeLists.txt`](./CMakeLists.txt)
 3. [`gui/src/qmlmainwindow.cpp`](./gui/src/qmlmainwindow.cpp)
 4. [`gui/src/streamsession.cpp`](./gui/src/streamsession.cpp)
-5. [`lib/src/takion.c`](./lib/src/takion.c)
-6. [`lib/src/videoreceiver.c`](./lib/src/videoreceiver.c)
-7. [`lib/src/audioreceiver.c`](./lib/src/audioreceiver.c)
+5. [`gui/src/corelibrary.cpp`](./gui/src/corelibrary.cpp)
+6. [`lib/chiaki-ng-core/README.md`](./lib/chiaki-ng-core/README.md)
 
 <!-- created by codex agent -->
