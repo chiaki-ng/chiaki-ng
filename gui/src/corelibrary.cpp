@@ -62,6 +62,7 @@ class SettingsRecords final : public CoreRecords
 				console.rp_key_type = host.GetRPKeyType();
 				console.account = host.GetAccountId();
 				console.device_uid = host.GetDeviceUid();
+				console.address = host.GetLastAddress();
 				for(const ManualHost &manual : manual_hosts)
 				{
 					if(manual.GetRegistered() && manual.GetMAC() == mac)
@@ -76,9 +77,12 @@ class SettingsRecords final : public CoreRecords
 		{
 			OnSettingsThread([settings = settings, console] {
 				const HostMAC mac(reinterpret_cast<const uint8_t *>(console.mac.constData()));
-				settings->AddRegisteredHost(RegisteredHost(static_cast<ChiakiTarget>(console.target), mac,
+				RegisteredHost host(static_cast<ChiakiTarget>(console.target), mac,
 					console.nickname, console.regist_key, console.rp_key, console.rp_key_type,
-					console.account, console.device_uid));
+					console.account, console.device_uid, console.address);
+				if(settings->GetRegisteredHostRegistered(mac))
+					host.KeepAppFields(settings->GetRegisteredHost(mac));
+				settings->AddRegisteredHost(host);
 			});
 		}
 
@@ -117,8 +121,10 @@ class SettingsRecords final : public CoreRecords
 		quint64 DefaultAccount() override
 		{
 			const auto account = AccountId::from_base64(settings->GetPsnAccountId().toStdString());
-			return account && account->value() ? account->value() : unnamed_account;
+			return account && account->value() ? account->value() : PlaceholderAccount();
 		}
+
+		quint64 PlaceholderAccount() override { return unnamed_account; }
 
 		// While a save is on its way, Settings is behind the core
 		bool SavesPending() const { return pending_saves->load() > 0; }

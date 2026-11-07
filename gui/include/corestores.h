@@ -14,7 +14,9 @@
 #include <optional>
 #include <vector>
 
-// A console as this app keeps it: one row per console, holding the one pairing the app uses for it.
+// A console as this app keeps it: one row per console, holding the one pairing the app uses for
+// it. Pairing another account with a console replaces the pairing, as registering it again always
+// has, even though the core could hold both until the next start.
 // account is zero on rows saved before the app recorded which account paired.
 // ChiakiTarget's value for a firmware, which is what settings save
 int CoreTargetOfFirmware(const libchiaking::consoles::Firmware &firmware);
@@ -54,6 +56,9 @@ class CoreRecords
 
 		// The account a console with no recorded account belongs to; never zero
 		virtual quint64 DefaultAccount() = 0;
+		// The stand-in DefaultAccount gives when the profile has no PSN account. It isn't anyone's
+		// account, so it stays out of saved rows and they follow the profile once it has one.
+		virtual quint64 PlaceholderAccount() = 0;
 };
 
 class CoreConsoleStore final : public libchiaking::consoles::ConsoleStore

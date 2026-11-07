@@ -142,8 +142,12 @@ auto CoreConsoleStore::load_saved_consoles() -> Expected<Saved, Error>
 
 void CoreConsoleStore::WriteIfComplete(const Row &row)
 {
-	if(row.console && row.pairing)
-		records.SaveConsole(StoredOf(*row.console, *row.pairing));
+	if(!row.console || !row.pairing)
+		return;
+	StoredConsole stored = StoredOf(*row.console, *row.pairing);
+	if(stored.account == records.PlaceholderAccount())
+		stored.account = 0;
+	records.SaveConsole(stored);
 }
 
 auto CoreConsoleStore::save(const SavedConsole &console) -> Expected<void, Error>

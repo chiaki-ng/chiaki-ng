@@ -7,6 +7,9 @@
 #include "psntoken.h"
 #include "systemdinhibit.h"
 #include "chiaki/remote/holepunch.h"
+
+#include <QThread>
+
 #ifdef Q_OS_MACOS
 #include "macWakeSleep.h"
 #elif defined(Q_OS_WINDOWS)
@@ -251,35 +254,114 @@ static void msg_handler(QtMsgType type, const QMessageLogContext &context, const
     chiaki_log(chiaki_log_ctx, chiaki_level, "%s", qPrintable(msg));
 }
 
-QmlRegist::QmlRegist(const ChiakiRegistInfo &regist_info, uint32_t log_mask, QObject *parent)
+using libchiaking::AccountId;
+namespace consoles = libchiaking::consoles;
+namespace platform = libchiaking::platform;
+namespace users = libchiaking::users;
+
+namespace {
+
+QString pairingStepString(consoles::PairingStep step)
+{
+    switch (step) {
+    case consoles::PairingStep::starting:
+        return QStringLiteral("Starting registration");
+    case consoles::PairingStep::opening_account_session:
+        return QStringLiteral("Opening a PSN session");
+    case consoles::PairingStep::waking_console:
+        return QStringLiteral("Waking the console");
+    case consoles::PairingStep::reaching_console:
+        return QStringLiteral("Reaching the console");
+    case consoles::PairingStep::sending_request:
+        return QStringLiteral("Sending the registration request");
+    case consoles::PairingStep::waiting_for_answer:
+        return QStringLiteral("Waiting for the console's answer");
+    case consoles::PairingStep::saving:
+        return QStringLiteral("Saving the registration");
+    }
+    return {};
+}
+
+QString pairingFailureString(const consoles::PairingFailure &failure)
+{
+    using Reason = consoles::PairingFailure::Reason;
+    switch (failure.reason) {
+    case Reason::address_not_for_generation:
+        return QStringLiteral("This address can't reach that kind of console");
+    case Reason::unreachable:
+        return QStringLiteral("The console could not be reached");
+    case Reason::refused:
+        return QStringLiteral("The console refused the registration. Check the PIN and the PSN account");
+    case Reason::unreadable_reply:
+    case Reason::malformed:
+        return QStringLiteral("The console's answer could not be read");
+    case Reason::timed_out:
+        return QStringLiteral("The console did not answer in time");
+    case Reason::cancelled:
+        return QStringLiteral("Registration cancelled");
+    case Reason::busy:
+        return QStringLiteral("Another registration is running");
+    case Reason::not_saved:
+        return QStringLiteral("The registration could not be saved");
+    case Reason::remote_play_disabled:
+        return QStringLiteral("Remote Play is turned off on the console");
+    case Reason::internet_pairing_missing:
+    case Reason::not_available:
+        return QStringLiteral("Registration is not available");
+    case Reason::unanswered:
+        return QStringLiteral("PSN did not answer");
+    case Reason::needs_online_id:
+        return QStringLiteral("A PS4 below system software 7.0 can only be registered while signed in to PSN");
+    case Reason::session_playing:
+        return QStringLiteral("A session is running");
+    }
+    return QStringLiteral("Registration failed");
+}
+
+}
+
+class QmlRegist::Steps final : public consoles::PairingWatcher
+{
+public:
+    explicit Steps(QmlRegist *regist) : regist(regist) {}
+
+    void on_progress(const consoles::PairingProgress &progress) override
+    {
+        QMetaObject::invokeMethod(regist, [regist = regist, step = pairingStepString(progress.step)] {
+            emit regist->log(step);
+        }, Qt::QueuedConnection);
+    }
+
+private:
+    QmlRegist *regist;
+};
+
+QmlRegist::QmlRegist(Pairing pairing, QObject *parent)
     : QObject(parent)
 {
-    chiaki_log_init(&chiaki_log, log_mask, &QmlRegist::log_cb, this);
-    chiaki_regist_start(&chiaki_regist, &chiaki_log, &regist_info, &QmlRegist::regist_cb, this);
+    thread = QThread::create([this, pairing = std::move(pairing), token = stop.token()] {
+        Steps steps(this);
+        QString failure;
+        const auto console = pairing(steps, token, failure);
+        QMetaObject::invokeMethod(this, [this, console, failure] {
+            if (console) {
+                const auto &bytes = console->hardware_id().bytes();
+                emit success(HostMAC(reinterpret_cast<const uint8_t *>(bytes.data())));
+            } else {
+                emit failed(failure);
+            }
+            deleteLater();
+        }, Qt::QueuedConnection);
+    });
+    thread->setObjectName("regist");
+    thread->start();
 }
 
-void QmlRegist::log_cb(ChiakiLogLevel level, const char *msg, void *user)
+QmlRegist::~QmlRegist()
 {
-    chiaki_log_cb_print(level, msg, nullptr);
-    auto r = static_cast<QmlRegist*>(user);
-    QMetaObject::invokeMethod(r, std::bind(&QmlRegist::log, r, level, QString::fromUtf8(msg)), Qt::QueuedConnection);
-}
-
-void QmlRegist::regist_cb(ChiakiRegistEvent *event, void *user)
-{
-    auto r = static_cast<QmlRegist*>(user);
-    switch (event->type) {
-    case CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS:
-        QMetaObject::invokeMethod(r, std::bind(&QmlRegist::success, r, *event->registered_host), Qt::QueuedConnection);
-        QMetaObject::invokeMethod(r, &QObject::deleteLater, Qt::QueuedConnection);
-        break;
-    case CHIAKI_REGIST_EVENT_TYPE_FINISHED_FAILED:
-        QMetaObject::invokeMethod(r, &QmlRegist::failed, Qt::QueuedConnection);
-        QMetaObject::invokeMethod(r, &QObject::deleteLater, Qt::QueuedConnection);
-        break;
-    default:
-        break;
-    }
+    stop.request_stop();
+    thread->wait();
+    delete thread;
 }
 
 QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
@@ -642,8 +724,9 @@ void QmlBackend::profileChanged()
     connect(settings, &Settings::ControllerMappingsUpdated, this, &QmlBackend::updateControllerMappings);
     settings_qml->setSettings(settings);
     discovery_manager.SetSettings(settings);
-    // Only one core can be open, and the search has to end before this one closes
+    // Only one core can be open, and what runs on this one has to end before it closes
     discovery_manager.SetCore(nullptr);
+    qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     core.reset();
     core = std::make_unique<CoreLibrary>(settings);
     discovery_manager.SetCore(core.get());
@@ -1381,48 +1464,108 @@ QVariantList QmlBackend::hiddenHosts() const
 }
 
 
+std::shared_ptr<consoles::Console> QmlBackend::consoleToRegister(const QString &host, bool broadcast, consoles::Generation generation) const
+{
+    std::shared_ptr<consoles::Console> found;
+    for (const auto &console : core->Chiaki().consoles().everything()) {
+        if (console->generation() != generation)
+            continue;
+        const auto address = console->last_address();
+        if (!broadcast) {
+            if (address && QString::fromStdString(address->text()) == host)
+                return console;
+            continue;
+        }
+        // A broadcast means the user doesn't know the address, so it has to be plain which console they mean
+        const auto presence = console->presence();
+        if (console->is_paired() || (presence != consoles::Presence::ready && presence != consoles::Presence::rest_mode))
+            continue;
+        if (found)
+            return nullptr;
+        found = console;
+    }
+    return found;
+}
+
 bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const QString &pin, const QString &cpin, bool broadcast, int target, const QJSValue &callback)
 {
-    ChiakiRegistInfo info = {};
-    QByteArray hostb = host.toUtf8();
-    info.host = hostb.constData();
-    info.target = static_cast<ChiakiTarget>(target);
-    info.broadcast = broadcast;
-    info.pin = (uint32_t)pin.toULong();
-    info.console_pin = (uint32_t)cpin.toULong();
-    info.holepunch_info = nullptr;
-    info.rudp = nullptr;
-    QByteArray psn_idb;
+    std::shared_ptr<users::PsUser> user;
     if (target == CHIAKI_TARGET_PS4_8) {
-        psn_idb = psn_id.toUtf8();
-        info.psn_online_id = psn_idb.constData();
+        for (const auto &signed_in : core->Chiaki().users().everyone()) {
+            if (signed_in->has_psn_account() && QString::fromStdString(signed_in->online_id()) == psn_id)
+                user = signed_in;
+        }
+        if (!user) {
+            emit error(tr("Sign in to PSN"), tr("A PS4 below system software 7.0 can only be registered while signed in to PSN as %1.").arg(psn_id));
+            return false;
+        }
     } else {
-        QByteArray account_id = QByteArray::fromBase64(psn_id.toUtf8());
-        if (account_id.size() != CHIAKI_PSN_ACCOUNT_ID_SIZE) {
+        const auto account = AccountId::from_base64(psn_id.toStdString());
+        if (!account || !account->value()) {
             emit error(tr("Invalid Account-ID"), tr("The PSN Account-ID must be exactly %1 bytes encoded as base64.").arg(CHIAKI_PSN_ACCOUNT_ID_SIZE));
             return false;
         }
-        info.psn_online_id = nullptr;
-        memcpy(info.psn_account_id, account_id.constData(), CHIAKI_PSN_ACCOUNT_ID_SIZE);
+        auto added = core->Chiaki().users().add_home_user(*account, "chiaki-ng");
+        if (!added) {
+            emit error(tr("Invalid Account-ID"), tr("This PSN Account-ID can't be used."));
+            return false;
+        }
+        user = std::move(added.value());
     }
-    auto regist = new QmlRegist(info, settings->GetLogLevelMask(), this);
-    connect(regist, &QmlRegist::log, this, [callback](ChiakiLogLevel level, QString msg) {
+
+    const auto generation = chiaki_target_is_ps5(static_cast<ChiakiTarget>(target)) ? consoles::Generation::ps5 : consoles::Generation::ps4;
+    const auto found = consoleToRegister(host, broadcast, generation);
+    if (broadcast && !found) {
+        emit error(tr("Console Not Found"), tr("Enter the console's address: no single unregistered console was found on this network."));
+        return false;
+    }
+    auto address = consoles::Host::create(host.toStdString(), generation);
+    if (!found && !address) {
+        emit error(tr("Invalid Address"), tr("%1 can't be used as this console's address.").arg(host));
+        return false;
+    }
+    const bool pin_ok = consoles::PairingPin::create(pin.toUInt()).has_value();
+    if (!pin_ok) {
+        emit error(tr("Invalid PIN"), tr("The PIN must have %1 digits.").arg(consoles::PairingPin::digit_count));
+        return false;
+    }
+
+    auto *regist = new QmlRegist([library = core.get(), user, found, address, generation, pin = pin.toUInt()]
+        (consoles::PairingWatcher &steps, const platform::StopToken &stop, QString &failure) -> std::shared_ptr<consoles::Console> {
+        // The console knows its firmware once it has been found; otherwise it's taken to be the newest
+        auto paired = found
+            ? library->Chiaki().consoles().pair_at_home(*user, *found, *consoles::PairingPin::create(pin), stop, &steps)
+            : library->Chiaki().consoles().pair_at_home(*user, address.value(), generation, *consoles::PairingPin::create(pin), stop, &steps);
+        if (!paired) {
+            failure = pairingFailureString(paired.error());
+            return nullptr;
+        }
+        return paired.value();
+    }, this);
+    connect(regist, &QmlRegist::log, this, [callback](const QString &msg) {
         QJSValue cb = callback;
         if (cb.isCallable())
-            cb.call({QString("[%1] %2").arg(chiaki_log_level_char(level)).arg(msg), true, false});
+            cb.call({QString("[I] %1").arg(msg), true, false});
     });
-    connect(regist, &QmlRegist::failed, this, [this, callback]() {
+    connect(regist, &QmlRegist::failed, this, [this, callback](const QString &reason) {
         QJSValue cb = callback;
-        if (cb.isCallable())
+        if (cb.isCallable()) {
+            cb.call({QString("[E] %1").arg(reason), true, false});
             cb.call({QString(), false, true});
+        }
 
         regist_dialog_server = {};
     });
-    connect(regist, &QmlRegist::success, this, [this, host, callback](const RegisteredHost &rhost) {
+    connect(regist, &QmlRegist::success, this, [this, host, cpin, callback](const HostMAC &mac) {
         QJSValue cb = callback;
         if (cb.isCallable())
             cb.call({QString(), true, true});
 
+        // The core's save reached Settings before this, since it was queued first
+        if (!settings->GetRegisteredHostRegistered(mac))
+            return;
+        RegisteredHost rhost = settings->GetRegisteredHost(mac);
+        rhost.SetConsolePin(rhost, cpin);
         settings->AddRegisteredHost(rhost);
         if(regist_dialog_server.discovered == false)
         {

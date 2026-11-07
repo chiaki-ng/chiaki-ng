@@ -21,7 +21,8 @@ RegisteredHost::RegisteredHost(const RegisteredHost &o)
 	rp_key_type(o.rp_key_type),
 	console_pin(o.console_pin),
 	account_id(o.account_id),
-	device_uid(o.device_uid)
+	device_uid(o.device_uid),
+	last_address(o.last_address)
 {
 	memcpy(rp_regist_key, o.rp_regist_key, sizeof(rp_regist_key));
 	memcpy(rp_key, o.rp_key, sizeof(rp_key));
@@ -29,13 +30,14 @@ RegisteredHost::RegisteredHost(const RegisteredHost &o)
 
 RegisteredHost::RegisteredHost(ChiakiTarget target, const HostMAC &server_mac, const QString &server_nickname,
 		const QByteArray &rp_regist_key, const QByteArray &rp_key, uint32_t rp_key_type,
-		quint64 account_id, const QString &device_uid)
+		quint64 account_id, const QString &device_uid, const QString &last_address)
 	: target(target),
 	server_mac(server_mac),
 	server_nickname(server_nickname),
 	rp_key_type(rp_key_type),
 	account_id(account_id),
-	device_uid(device_uid)
+	device_uid(device_uid),
+	last_address(last_address)
 {
 	memset(this->rp_regist_key, 0, sizeof(this->rp_regist_key));
 	memset(this->rp_key, 0, sizeof(this->rp_key));
@@ -58,6 +60,15 @@ RegisteredHost::RegisteredHost(const ChiakiRegisteredHost &chiaki_host)
 	console_pin = QString::number(chiaki_host.console_pin);
 }
 
+void RegisteredHost::KeepAppFields(const RegisteredHost &previous)
+{
+	ap_ssid = previous.ap_ssid;
+	ap_bssid = previous.ap_bssid;
+	ap_key = previous.ap_key;
+	ap_name = previous.ap_name;
+	console_pin = previous.console_pin;
+}
+
 void RegisteredHost::SetConsolePin(RegisteredHost &host, QString console_pin)
 {
 	host.console_pin = console_pin.toUtf8().constData();
@@ -78,6 +89,7 @@ void RegisteredHost::SaveToSettings(QSettings *settings) const
 	settings->setValue("console_pin", console_pin);
 	settings->setValue("account_id", account_id);
 	settings->setValue("device_uid", device_uid);
+	settings->setValue("last_address", last_address);
 }
 
 RegisteredHost RegisteredHost::LoadFromSettings(QSettings *settings)
@@ -102,6 +114,7 @@ RegisteredHost RegisteredHost::LoadFromSettings(QSettings *settings)
 	r.console_pin = settings->value("console_pin").toString();
 	r.account_id = settings->value("account_id").toULongLong();
 	r.device_uid = settings->value("device_uid").toString();
+	r.last_address = settings->value("last_address").toString();
 	return r;
 }
 

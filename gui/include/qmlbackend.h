@@ -2,6 +2,8 @@
 
 #include "streamsession.h"
 #include "corelibrary.h"
+#include <functional>
+#include <memory>
 #include "discoverymanager.h"
 #include "qmlmainwindow.h"
 #include "qmlcontroller.h"
@@ -28,24 +30,27 @@ class SystemdInhibit;
     class WindowsWakeSleep;
 #endif
 
+// Runs one blocking pairing with the core on its own thread
 class QmlRegist : public QObject
 {
     Q_OBJECT
 
 public:
-    QmlRegist(const ChiakiRegistInfo &regist_info, uint32_t log_mask, QObject *parent = nullptr);
+    using Pairing = std::function<std::shared_ptr<libchiaking::consoles::Console>(libchiaking::consoles::PairingWatcher &, const libchiaking::platform::StopToken &, QString &)>;
+
+    QmlRegist(Pairing pairing, QObject *parent = nullptr);
+    ~QmlRegist();
 
 signals:
-    void log(ChiakiLogLevel level, const QString &msg);
-    void failed();
-    void success(const RegisteredHost& host);
+    void log(QString msg);
+    void failed(QString reason);
+    void success(HostMAC mac);
 
 private:
-    static void log_cb(ChiakiLogLevel level, const char *msg, void *user);
-    static void regist_cb(ChiakiRegistEvent *event, void *user);
+    class Steps;
 
-    ChiakiLog chiaki_log;
-    ChiakiRegist chiaki_regist;
+    libchiaking::platform::StopSource stop;
+    QThread *thread = {};
 };
 
 class PsnConnectionWorker : public QObject
@@ -270,6 +275,7 @@ private:
     };
 
     DisplayServer displayServerAt(int index) const;
+    std::shared_ptr<libchiaking::consoles::Console> consoleToRegister(const QString &host, bool broadcast, libchiaking::consoles::Generation generation) const;
     bool sendWakeup(const DisplayServer &server);
     bool sendWakeup(const QString &host, const QByteArray &regist_key);
     void updateControllers();
