@@ -30,6 +30,7 @@ class CoreLibrary : public QObject
 		libchiaking::ChiakiNg &Chiaki() { return *chiaki; }
 		libchiaking::platform::DefaultPlatform &Platform() { return platform; }
 
+		static HostMAC MacOf(const libchiaking::consoles::Console &console);
 		std::shared_ptr<libchiaking::consoles::Console> FindConsole(const HostMAC &mac);
 		// The user whose pairing a console is played with, or null when it has none
 		std::shared_ptr<libchiaking::users::PsUser> PlayerOf(const libchiaking::consoles::Console &console);

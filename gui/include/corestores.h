@@ -32,6 +32,8 @@ struct StoredConsole
 	quint64 account = 0;
 	QString device_uid;
 	QString address;
+	// The core is saving a pairing, rather than new facts about a console already paired
+	bool new_pairing = false;
 };
 
 struct StoredHomeUser
@@ -81,7 +83,7 @@ class CoreConsoleStore final : public libchiaking::consoles::ConsoleStore
 			std::optional<libchiaking::consoles::SavedPairing> pairing;
 		};
 
-		void WriteIfComplete(const Row &row);
+		void WriteIfComplete(const Row &row, bool new_pairing);
 
 		CoreRecords &records;
 		std::mutex mutex;

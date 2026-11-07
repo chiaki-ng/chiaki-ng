@@ -176,6 +176,7 @@ class CoreStoresTest : public QObject
 			QCOMPARE(row.rp_key, rp_key);
 			QCOMPARE(row.rp_key_type, 2u);
 			QCOMPARE(row.account, 7u);
+			QVERIFY(row.new_pairing);
 		}
 
 		void ARenameKeepsThePairing()
@@ -191,6 +192,7 @@ class CoreStoresTest : public QObject
 
 			QCOMPARE(records.consoles.size(), 1);
 			QCOMPARE(records.consoles[0].nickname, QString("Bedroom"));
+			QVERIFY(!records.consoles[0].new_pairing);
 			QCOMPARE(records.consoles[0].regist_key, regist_key);
 		}
 

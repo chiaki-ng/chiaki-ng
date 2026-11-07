@@ -41,6 +41,9 @@ public:
     QmlRegist(Pairing pairing, QObject *parent = nullptr);
     ~QmlRegist();
 
+    // Ends the pairing now and reports that it failed, for when the core is about to close
+    void Cancel();
+
 signals:
     void log(QString msg);
     void failed(QString reason);
@@ -275,6 +278,7 @@ private:
     };
 
     DisplayServer displayServerAt(int index) const;
+    void cancelRegistrations();
     std::shared_ptr<libchiaking::consoles::Console> consoleToRegister(const QString &host, bool broadcast, libchiaking::consoles::Generation generation) const;
     bool sendWakeup(const DisplayServer &server);
     bool sendWakeup(const QString &host, const QByteArray &regist_key);

@@ -45,12 +45,6 @@ namespace
 		return DiscoveryHostState::Unknown;
 	}
 
-	QString MacText(const Console &console)
-	{
-		const auto &bytes = console.hardware_id().bytes();
-		return QByteArray(reinterpret_cast<const char *>(bytes.data()), static_cast<qsizetype>(bytes.size())).toHex();
-	}
-
 	DiscoveryHost HostOf(const Console &console, Presence presence)
 	{
 		DiscoveryHost host;
@@ -60,7 +54,7 @@ namespace
 		if(const auto address = console.last_address())
 			host.host_addr = QString::fromStdString(address->text());
 		host.host_name = QString::fromStdString(console.name());
-		host.host_id = MacText(console);
+		host.host_id = CoreLibrary::MacOf(console).ToString();
 		if(const auto title = console.running_title())
 		{
 			host.running_app_titleid = QString::fromStdString(title->title_id);
@@ -239,6 +233,10 @@ void DiscoveryManager::SearchLoop(platform::StopToken stop, quint64 generation)
 // Consoles at a manually entered address may be out of reach of the broadcast search
 void DiscoveryManager::ManualLoop(platform::StopToken stop, quint64 generation)
 {
+	// A console answers from its own address, which the core then keeps, so the entered address (a
+	// hostname, say) is only given back to the core after a check fails. Moving it back on every
+	// pass would save the console each time and fight the core over the address.
+	QSet<QString> reachable;
 	while(!stop.stop_requested())
 	{
 		QList<ManualTarget> targets;
@@ -252,20 +250,24 @@ void DiscoveryManager::ManualLoop(platform::StopToken stop, quint64 generation)
 		{
 			if(stop.stop_requested())
 				return;
-			const auto console = core->FindConsole(target.mac);
-			if(!console || nearby.contains(target.mac.ToString()))
-				continue;
-			auto address = Host::create(target.address.toStdString(), console->generation());
-			if(!address)
-				continue;
-			if(console->last_address() != address.value() && !console->moved_to(std::move(address.value())))
-				continue;
 			std::optional<DiscoveryHost> found;
-			const auto checked = console->check(stop);
-			if(checked && StateOf(checked.value()) != DiscoveryHostState::Unknown)
+			const auto console = core->FindConsole(target.mac);
+			// The search reports a console it can see, so there's nothing for this entry to add
+			if(console && !nearby.contains(target.mac.ToString()))
 			{
-				found = HostOf(*console, checked.value());
-				found->host_addr = target.address;
+				auto address = Host::create(target.address.toStdString(), console->generation());
+				const bool at_address = address && (reachable.contains(target.address)
+					|| console->last_address() == address.value()
+					|| console->moved_to(std::move(address.value())));
+				const auto checked = at_address ? console->check(stop) : libchiaking::Expected<Presence, consoles::Unreachable>(libchiaking::unexpected(consoles::Unreachable::no_address));
+				if(checked && StateOf(checked.value()) != DiscoveryHostState::Unknown)
+				{
+					reachable.insert(target.address);
+					found = HostOf(*console, checked.value());
+					found->host_addr = target.address;
+				}
+				else
+					reachable.remove(target.address);
 			}
 			QMetaObject::invokeMethod(this, [this, generation, address = target.address, found] { ManualHostFound(generation, address, found); }, Qt::QueuedConnection);
 		}
@@ -321,7 +323,8 @@ void DiscoveryManager::HostsFound(quint64 generation, QList<DiscoveryHost> hosts
 
 void DiscoveryManager::ManualHostFound(quint64 generation, const QString &address, std::optional<DiscoveryHost> host)
 {
-	if(generation != search_generation)
+	// A check already running when the entry was deleted still reports back
+	if(generation != search_generation || !manual_addresses.contains(address))
 		return;
 	const bool was_found = manual_hosts.contains(address);
 	if(host)
@@ -351,6 +354,7 @@ void DiscoveryManager::UpdateManualServices()
 		QMutexLocker lock(&watched_mutex);
 		manual_targets = std::move(targets);
 	}
+	manual_addresses = addresses;
 	for(auto it = manual_hosts.begin(); it != manual_hosts.end();)
 	{
 		if(addresses.contains(it.key()))
