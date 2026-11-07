@@ -165,7 +165,7 @@ public slots:
     void updateVSync();
     void updateVulkanDeferredSwap();
     void show();
-    void presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us = 0);
+    void presentFrame(VideoDecoderFrame frame, int32_t frames_lost, qint64 decoder_delivery_us = 0);
 
     AVBufferRef *vulkanHwDeviceCtx();
 
@@ -253,7 +253,7 @@ private:
     bool dropPendingFrameLocked();
     void resetQueueDepthTracking();
     bool promotePendingFrameFromOverflowLocked();
-    bool storePendingFrame(ChiakiFfmpegFrame &frame, bool take_ownership = false, bool synthetic_warmup = false);
+    bool storePendingFrame(VideoDecoderFrame &frame, bool take_ownership = false, bool synthetic_warmup = false);
     bool storeResetSeedFrame(const AVFrame *frame, double pts, float duration, quint64 generation);
     bool storeResetSeedFromPendingFrame(quint64 generation);
     bool cloneNewestPendingFrameLocked(AVFrame *&clone, double &pts, float &duration, uint64_t *stored_us = nullptr);

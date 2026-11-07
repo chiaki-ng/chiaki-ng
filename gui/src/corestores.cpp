@@ -3,6 +3,7 @@
 #include "corestores.h"
 
 #include <algorithm>
+#include <chrono>
 #include <span>
 #include <utility>
 
@@ -188,9 +189,31 @@ auto CoreConsoleStore::remove_console(HardwareId console) -> Expected<void, Erro
 	return {};
 }
 
+// The app logs in with the Remote Play client, which gives it Remote Play tokens and no NPSSO. The
+// core requires one, but only reaches for it on paths this app never takes: the store, the cloud
+// and the library. Remote Play access is renewed from its refresh token.
+static constexpr std::string_view no_npsso = "chiaki-ng-remote-play-sign-in";
+
 auto CoreCredentialStore::load_saved_users() -> Expected<std::vector<users::SavedSignIn>, Error>
 {
-	return std::vector<users::SavedSignIn>{};
+	const auto stored = records.LoadSignIn();
+	if(!stored)
+		return std::vector<users::SavedSignIn>{};
+
+	users::SavedSignIn saved{AccountId{stored->account}, stored->online_id.toStdString(), users::Npsso{no_npsso}};
+	if(!stored->token.isEmpty())
+		saved.remote_play.emplace(users::BearerToken{stored->token.toStdString()},
+			users::SavedSignIn::Time{std::chrono::milliseconds{stored->token_expires_ms}});
+	if(!stored->refresh_token.isEmpty())
+		saved.remote_play_refresh.emplace(users::RemotePlayRefreshToken{stored->refresh_token.toStdString()});
+	if(!stored->device_id.isEmpty())
+	{
+		if(auto device = users::DeviceId::parse(stored->device_id.toStdString()))
+			saved.device.emplace(std::move(*device));
+	}
+	std::vector<users::SavedSignIn> users;
+	users.push_back(std::move(saved));
+	return users;
 }
 
 auto CoreCredentialStore::load_home_users() -> Expected<std::vector<users::SavedHomeUser>, Error>
@@ -201,9 +224,22 @@ auto CoreCredentialStore::load_home_users() -> Expected<std::vector<users::Saved
 	return users;
 }
 
-auto CoreCredentialStore::save(const users::SavedSignIn &) -> Expected<void, Error>
+auto CoreCredentialStore::save(const users::SavedSignIn &user) -> Expected<void, Error>
 {
-	return unexpected(Error::unavailable);
+	StoredSignIn stored;
+	stored.account = user.account.value();
+	stored.online_id = QString::fromStdString(user.online_id);
+	if(user.remote_play)
+	{
+		stored.token = QString::fromUtf8(user.remote_play->token.view());
+		stored.token_expires_ms = std::chrono::duration_cast<std::chrono::milliseconds>(user.remote_play->expires_at.time_since_epoch()).count();
+	}
+	if(user.remote_play_refresh)
+		stored.refresh_token = QString::fromUtf8(user.remote_play_refresh->token.view());
+	if(user.device)
+		stored.device_id = QString::fromUtf8(user.device->view());
+	records.SaveSignIn(stored);
+	return {};
 }
 
 auto CoreCredentialStore::save(const users::SavedHomeUser &user) -> Expected<void, Error>

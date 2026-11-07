@@ -3,7 +3,7 @@
 #ifndef CHIAKI_CONTROLLERMANAGER_H
 #define CHIAKI_CONTROLLERMANAGER_H
 
-#include <chiaki/controller.h>
+#include "chiakitypes.h"
 
 #include <QObject>
 #include <QSet>
@@ -13,7 +13,6 @@
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 #include <SDL.h>
-#include <chiaki/orientation.h>
 #endif
 
 #define PS_TOUCHPAD_MAXX 1920
@@ -91,7 +90,7 @@ class Controller : public QObject
 		int ref;
 		ControllerManager *manager;
 		int id;
-		ChiakiOrientationTracker orientation_tracker;
+		libchiaking::controllers::OrientationTracker orientation_tracker;
 		ChiakiControllerState state;
 		bool updating_mapping_button;
 		bool enable_analog_stick_mapping;
@@ -107,8 +106,8 @@ class Controller : public QObject
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 		QMap<QPair<Sint64, Sint64>, uint8_t> touch_ids;
 		SDL_GameController *controller;
-		ChiakiAccelNewZero accel_zero;
-		ChiakiAccelNewZero real_accel;
+		libchiaking::controllers::AccelZero accel_zero;
+		libchiaking::controllers::AccelZero real_accel;
 		uint32_t last_motion_timestamp;
 #endif
 

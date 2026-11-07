@@ -27,6 +27,7 @@ namespace
 		public:
 			QList<StoredConsole> consoles;
 			QList<StoredHomeUser> home_users;
+			std::optional<StoredSignIn> sign_in;
 
 			QList<StoredConsole> LoadConsoles() override { return consoles; }
 			void SaveConsole(const StoredConsole &console) override
@@ -38,6 +39,8 @@ namespace
 			{
 				consoles.removeIf([&](const StoredConsole &c) { return c.mac == mac; });
 			}
+			std::optional<StoredSignIn> LoadSignIn() override { return sign_in; }
+			void SaveSignIn(const StoredSignIn &saved) override { sign_in = saved; }
 			QList<StoredHomeUser> LoadHomeUsers() override { return home_users; }
 			void SaveHomeUser(const StoredHomeUser &user) override { home_users.append(user); }
 			void RemoveHomeUser(quint64 account) override
@@ -257,6 +260,34 @@ class CoreStoresTest : public QObject
 
 			QVERIFY(store.remove(AccountId{9}).has_value());
 			QVERIFY(store.load_home_users()->empty());
+		}
+
+		void AnAppSignInBecomesARemotePlayUser()
+		{
+			FakeRecords records;
+			records.sign_in = StoredSignIn{42, "someone", "access", 4102444800000, "refresh", QString()};
+			CoreCredentialStore store(records);
+			CoreConsoleStore consoles(records);
+			CoreDatacenterStore datacenters;
+			QTemporaryDir directory;
+			libchiaking::platform::DefaultStorageProvider cached(directory.path().toStdString());
+
+			auto opened = libchiaking::ChiakiNg::open({store, consoles, datacenters, nullptr, cached});
+			QVERIFY(opened.has_value());
+			const auto users = opened->users().welcome_back();
+
+			QVERIFY(users.has_value());
+			QCOMPARE(users->rejected, 0u);
+			QCOMPARE(users->users.size(), 1u);
+			QVERIFY(users->users[0]->has_psn_account());
+			QVERIFY(!users->users[0]->is_off_psn());
+			QCOMPARE(users->users[0]->online_id(), std::string("someone"));
+			// The core gives a sign-in without a device id one, which it saves straight away
+			QVERIFY(records.sign_in.has_value());
+			QCOMPARE(records.sign_in->token, QString("access"));
+			QCOMPARE(records.sign_in->refresh_token, QString("refresh"));
+			QCOMPARE(records.sign_in->token_expires_ms, 4102444800000);
+			QVERIFY(!records.sign_in->device_id.isEmpty());
 		}
 
 		void ALibraryOpensOnTheseStores()

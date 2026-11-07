@@ -4,12 +4,7 @@
 #include <settings.h>
 #include <controllermanager.h>
 
-#include <chiaki/base64.h>
-#include <chiaki/streamconnection.h>
-#include <chiaki/remote/holepunch.h>
-#include <chiaki/session.h>
-#include <chiaki/time.h>
-#include "../../lib/src/utils.h"
+#include <corelibrary.h>
 
 #include <QKeyEvent>
 #include <QMutexLocker>
@@ -19,6 +14,14 @@
 #include <algorithm>
 
 #include <cstring>
+
+namespace consoles = libchiaking::consoles;
+namespace controllers = libchiaking::controllers;
+namespace media = libchiaking::media;
+namespace platform = libchiaking::platform;
+namespace play = libchiaking::play;
+namespace users = libchiaking::users;
+using controllers::AccelZero;
 
 #define SETSU_UPDATE_INTERVAL_MS 4
 #define STEAMDECK_UPDATE_INTERVAL_MS 4
@@ -37,8 +40,10 @@
 #define PS5_TOUCHPAD_MAX_Y 1079.0f
 #define SESSION_RETRY_SECONDS 20
 #define HAPTIC_RUMBLE_MIN_STRENGTH 100
+#define BITRATE_WINDOW_MS 1000
 
 #define MICROPHONE_SAMPLES 480
+#define FFMPEG_PACKET_PADDING 64
 #ifdef Q_OS_LINUX
 #define DUALSENSE_AUDIO_DEVICE_NEEDLE "DualSense"
 #else
@@ -324,8 +329,6 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->noise_suppress_level = settings->GetNoiseSuppressLevel();
 	this->echo_suppress_level = settings->GetEchoSuppressLevel();
 #endif
-	this->psn_token = settings->GetPsnAuthToken();
-	this->psn_account_id = settings->GetPsnAccountId();
 	this->duid = std::move(duid);
 	this->auto_regist = auto_regist;
 	this->dpad_touch_increment = settings->GetDpadTouchEnabled() ? settings->GetDpadTouchIncrement(): 0;
@@ -343,34 +346,199 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		this->dpad_touch_shortcut4 = 1 << (this->dpad_touch_shortcut4 - 1);
 }
 
-static void AudioSettingsCb(uint32_t channels, uint32_t rate, void *user);
-static void AudioFrameCb(int16_t *buf, size_t samples_count, void *user);
-static void HapticsFrameCb(uint8_t *buf, size_t buf_size, void *user);
 #ifdef Q_OS_MACOS
 static void MacMicRequestCb(Authorization authorization, void *user);
 #endif
-static void CantDisplayCb(void *user, bool cant_display);
-static void EventCb(ChiakiEvent *event, void *user);
 #if CHIAKI_GUI_ENABLE_SETSU
 static void SessionSetsuCb(SetsuEvent *event, void *user);
 #endif
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 static void SessionSDeckCb(SDeckEvent *event, void *user);
 #endif
-static void FfmpegFrameCb(ChiakiFfmpegDecoder *decoder, void *user);
+
+static play::Preferences PreferencesOf(const StreamSessionConnectInfo &connect_info)
+{
+	const ChiakiConnectVideoProfile &profile = connect_info.video_profile;
+	const media::VideoCodec codec = !chiaki_target_is_ps5(connect_info.target) || profile.codec == CHIAKI_CODEC_H264
+		? media::VideoCodec::h264
+		: profile.codec == CHIAKI_CODEC_H265_HDR ? media::VideoCodec::h265_hdr : media::VideoCodec::h265;
+	const auto picture = play::PictureRequest::create(profile.height, profile.max_fps,
+		std::clamp(profile.bitrate, play::PictureRequest::minimum_bitrate_kbps, play::PictureRequest::maximum_bitrate_kbps), codec);
+	if(!picture)
+		throw ChiakiException(QString("Unsupported video settings: %1p at %2 fps").arg(profile.height).arg(profile.max_fps));
+
+	const auto developer = play::DeveloperTuning::create({
+		.disable_audio = (connect_info.audio_video_disabled & CHIAKI_AUDIO_DISABLED) != 0,
+		.disable_video = (connect_info.audio_video_disabled & CHIAKI_VIDEO_DISABLED) != 0,
+		.packet_loss_max = connect_info.packet_loss_max,
+		.keyframe_on_lost_frame = connect_info.enable_idr_on_fec_failure,
+		.nat_probe_sockets = static_cast<std::size_t>(std::max(connect_info.port_guess_socket_count, 0)),
+	});
+	if(!developer)
+		throw ChiakiException("Invalid stream settings");
+	const auto internet = play::InternetOptions::create(connect_info.port_guessing_enabled,
+		static_cast<std::size_t>(std::max(connect_info.port_guess_count, 0)));
+	if(!internet)
+		throw ChiakiException("Invalid port guessing settings");
+
+	play::Preferences preferences;
+	preferences.picture = *picture;
+	preferences.developer = *developer;
+	preferences.internet = *internet;
+	// The app reconnects by itself, showing the user what is going on
+	preferences.reconnect_after_drop = false;
+	return preferences;
+}
+
+static ChiakiQuitReason QuitReasonOf(play::EndReason::Cause cause)
+{
+	using Cause = play::EndReason::Cause;
+	switch(cause)
+	{
+		case Cause::session_request_connection_refused:
+			return CHIAKI_QUIT_REASON_SESSION_REQUEST_CONNECTION_REFUSED;
+		case Cause::session_request_in_use:
+			return CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE;
+		case Cause::session_request_version_mismatch:
+			return CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_VERSION_MISMATCH;
+		case Cause::session_request_truncated:
+		case Cause::session_request_network_failure:
+		case Cause::session_request_timeout:
+		case Cause::session_request_invalid_response:
+		case Cause::session_request_too_large:
+		case Cause::session_request_refused:
+			return CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN;
+		case Cause::control_connection_refused:
+			return CHIAKI_QUIT_REASON_CTRL_CONNECTION_REFUSED;
+		case Cause::control_network_failure:
+		case Cause::control_timeout:
+			return CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED;
+		case Cause::control_failed:
+		case Cause::control_truncated:
+		case Cause::control_invalid_response:
+		case Cause::control_too_large:
+		case Cause::control_refused:
+		case Cause::control_handoff_failure:
+			return CHIAKI_QUIT_REASON_CTRL_UNKNOWN;
+		case Cause::pairing_rejected:
+		case Cause::unpaired_console:
+			return CHIAKI_QUIT_REASON_PSN_REGIST_FAILED;
+		case Cause::connection_lost:
+			return CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED;
+		default:
+			return CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN;
+	}
+}
+
+static ChiakiQuitReason QuitReasonOf(const play::Outcome &outcome)
+{
+	using Reason = play::ConsoleQuit::Reason;
+	if(outcome.quit())
+	{
+		switch(outcome.quit()->reason())
+		{
+			case Reason::stopped:
+			case Reason::time_limit_reached:
+			case Reason::trial_ended:
+				return CHIAKI_QUIT_REASON_STOPPED;
+			case Reason::session_request_unknown:
+				return CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN;
+			case Reason::session_request_connection_refused:
+				return CHIAKI_QUIT_REASON_SESSION_REQUEST_CONNECTION_REFUSED;
+			case Reason::console_in_use:
+				return CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE;
+			case Reason::remote_play_crashed:
+				return CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_CRASH;
+			case Reason::remote_play_version_mismatch:
+				return CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_VERSION_MISMATCH;
+			case Reason::control_unknown:
+				return CHIAKI_QUIT_REASON_CTRL_UNKNOWN;
+			case Reason::control_connect_failed:
+				return CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED;
+			case Reason::control_connection_refused:
+				return CHIAKI_QUIT_REASON_CTRL_CONNECTION_REFUSED;
+			case Reason::stream_unknown:
+				return CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN;
+			case Reason::console_disconnected:
+				return CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED;
+			case Reason::console_shut_down:
+				return CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN;
+			case Reason::internet_pairing_failed:
+				return CHIAKI_QUIT_REASON_PSN_REGIST_FAILED;
+		}
+	}
+	if(outcome.succeeded() || outcome.was_left())
+		return CHIAKI_QUIT_REASON_STOPPED;
+	return outcome.cause() ? QuitReasonOf(*outcome.cause()) : CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN;
+}
+
+static QString QuitTextOf(const play::Outcome &outcome)
+{
+	if(outcome.quit() && !outcome.quit()->text().empty())
+		return QString::fromStdString(outcome.quit()->text());
+	const play::EndReason *reason = outcome.reason();
+	return reason ? QString::fromStdString(reason->detail()) : QString();
+}
+
+static ChiakiQuitReason QuitReasonOf(const play::StartRefusal &refusal)
+{
+	using Kind = play::StartRefusal::Kind;
+	switch(refusal.kind())
+	{
+		case Kind::cancelled:
+			return CHIAKI_QUIT_REASON_STOPPED;
+		case Kind::not_paired:
+			return CHIAKI_QUIT_REASON_PSN_REGIST_FAILED;
+		case Kind::console_unreachable:
+			return CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED;
+		default:
+			return CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN;
+	}
+}
+
+static QString QuitTextOf(const play::StartRefusal &refusal)
+{
+	using Kind = play::StartRefusal::Kind;
+	switch(refusal.kind())
+	{
+		case Kind::busy:
+			return QStringLiteral("Another session is running");
+		case Kind::not_paired:
+			return QStringLiteral("The console is not registered");
+		case Kind::console_unreachable:
+			return QStringLiteral("The console could not be reached");
+		case Kind::remote_play_disabled:
+			return QStringLiteral("Remote Play is turned off on the console");
+		case Kind::sign_in_expired:
+			return QStringLiteral("The PSN sign-in has expired");
+		case Kind::needs_psn_sign_in:
+			return QStringLiteral("Connecting over the internet needs a PSN sign-in");
+		case Kind::invalid_preferences:
+			return QStringLiteral("The stream settings aren't supported by this console");
+		case Kind::host_refused:
+			return QStringLiteral("The session could not be started");
+		case Kind::launch_refused:
+		case Kind::cancelled:
+			break;
+	}
+	return {};
+}
 
 StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObject *parent)
 	: QObject(parent),
 		log(this, connect_info.log_level_mask, connect_info.log_file, connect_info.log_sanitize),
-	ffmpeg_decoder(nullptr),
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-	pi_decoder(nullptr),
-#endif
+	core(connect_info.core),
+	preferences(PreferencesOf(connect_info)),
+	target(connect_info.target),
+	nickname(connect_info.nickname),
+	regist_key(connect_info.regist_key),
+	morning(connect_info.morning),
+	duid(connect_info.duid),
+	auto_regist(connect_info.auto_regist),
 	audio_out(0),
 	audio_in(0),
 	haptics_output(0),
 	haptics_handheld(0),
-	session_started(false),
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	sdeck(nullptr),
 #endif
@@ -379,7 +547,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		mic_resampler_buf(nullptr),
 #endif
 	haptics_resampler_buf(nullptr),
-	holepunch_session(nullptr),
 	rumble_multiplier(1),
 	ps5_rumble_intensity(0x00),
 	ps5_trigger_intensity(0x00),
@@ -390,9 +557,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	connected = false;
 	muted = true;
 	mic_connected = false;
-	port_guessing_enabled = connect_info.port_guessing_enabled;
-	port_guess_count = connect_info.port_guess_count;
-	port_guess_socket_count = connect_info.port_guess_socket_count;
 #ifdef Q_OS_MACOS
 	mic_authorization = false;
 #endif
@@ -404,44 +568,30 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	player_index = 0;
 	memset(led_color, 0, sizeof(led_color));
 	packet_loss_max = connect_info.packet_loss_max;
-	ChiakiErrorCode err;
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-	if(connect_info.decoder == Decoder::Pi)
+	try
 	{
-		pi_decoder = CHIAKI_NEW(ChiakiPiDecoder);
-		if(chiaki_pi_decoder_init(pi_decoder, log.GetChiakiLog()) != CHIAKI_ERR_SUCCESS)
-			throw ChiakiException("Failed to initialize Raspberry Pi Decoder");
-	}
-	else
-	{
-#endif
-		ffmpeg_decoder = new ChiakiFfmpegDecoder;
-		ChiakiLogSniffer sniffer;
-		chiaki_log_sniffer_init(&sniffer, CHIAKI_LOG_ALL, GetChiakiLog());
-		err = chiaki_ffmpeg_decoder_init(ffmpeg_decoder,
-				chiaki_log_sniffer_get_log(&sniffer),
+		video_decoder = std::make_unique<VideoDecoder>(GetChiakiLog(),
 				chiaki_target_is_ps5(connect_info.target) ? connect_info.video_profile.codec : CHIAKI_CODEC_H264,
-				connect_info.video_profile.max_fps,
-				connect_info.hw_decoder.isEmpty() ? NULL : connect_info.hw_decoder.toUtf8().constData(),
-				connect_info.hw_device_ctx, FfmpegFrameCb, this);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			QString log = QString::fromUtf8(chiaki_log_sniffer_get_buffer(&sniffer));
-			chiaki_log_sniffer_fini(&sniffer);
-			throw ChiakiException("Failed to initialize FFMPEG Decoder:\n" + log);
-		}
-		chiaki_log_sniffer_fini(&sniffer);
-		ffmpeg_decoder->log = GetChiakiLog();
-#if CHIAKI_LIB_ENABLE_PI_DECODER
+				connect_info.video_profile.max_fps, connect_info.hw_decoder, connect_info.hw_device_ctx,
+				[this] { emit FfmpegFrameAvailable(); },
+				[this](uint16_t frame, int cause) {
+					if(const auto active = ActiveSession())
+						active->video_rejected(frame, cause);
+				});
 	}
-#endif
+	catch(const Exception &e)
+	{
+		throw ChiakiException(QString("Failed to initialize FFMPEG Decoder:\n") + e.what());
+	}
 	audio_volume = connect_info.audio_volume;
 	start_mic_unmuted = connect_info.start_mic_unmuted;
 	audio_out_device_name = connect_info.audio_out_device;
 	audio_in_device_name = connect_info.audio_in_device;
 
-	chiaki_opus_decoder_init(&opus_decoder, log.GetChiakiLog());
-	chiaki_opus_encoder_init(&opus_encoder, log.GetChiakiLog());
+	if(auto encoder = media::MicrophoneEncoder::create())
+		mic_encoder.emplace(std::move(encoder.value()));
+	else
+		CHIAKI_LOGE(GetChiakiLog(), "The microphone encoder could not be created");
 #if CHIAKI_GUI_ENABLE_SPEEX
 	speech_processing_enabled = connect_info.speech_processing_enabled;
 	if(speech_processing_enabled)
@@ -464,44 +614,20 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	mouse_touch_enabled = connect_info.mouse_touch_enabled;
 	keyboard_controller_enabled = connect_info.keyboard_controller_enabled;
 	host = connect_info.host;
-	QByteArray host_str = connect_info.host.toUtf8();
-
-	ChiakiConnectInfo chiaki_connect_info = {};
-	chiaki_connect_info.ps5 = chiaki_target_is_ps5(connect_info.target);
-	chiaki_connect_info.host = host_str.constData();
-	chiaki_connect_info.video_profile = connect_info.video_profile;
-	chiaki_connect_info.video_profile_auto_downgrade = true;
-	chiaki_connect_info.enable_keyboard = false;
-	chiaki_connect_info.enable_idr_on_fec_failure = connect_info.enable_idr_on_fec_failure;
-	chiaki_connect_info.enable_dualsense = connect_info.enable_dualsense;
-	chiaki_connect_info.packet_loss_max = connect_info.packet_loss_max;
-	chiaki_connect_info.auto_regist = connect_info.auto_regist;
-	chiaki_connect_info.audio_video_disabled = connect_info.audio_video_disabled;
-
 	dpad_touch_shortcut1 = connect_info.dpad_touch_shortcut1;
 	dpad_touch_shortcut2 = connect_info.dpad_touch_shortcut2;
 	dpad_touch_shortcut3 = connect_info.dpad_touch_shortcut3;
 	dpad_touch_shortcut4 = connect_info.dpad_touch_shortcut4;
 	haptic_override = connect_info.haptic_override;
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-	if(connect_info.decoder == Decoder::Pi && chiaki_connect_info.video_profile.codec != CHIAKI_CODEC_H264)
-	{
-		CHIAKI_LOGW(GetChiakiLog(), "A codec other than H264 was requested for Pi Decoder. Falling back to it.");
-		chiaki_connect_info.video_profile.codec = CHIAKI_CODEC_H264;
-	}
-#endif
 	if(connect_info.duid.isEmpty())
 	{
-		if(connect_info.regist_key.size() != sizeof(chiaki_connect_info.regist_key))
+		if(connect_info.regist_key.size() != consoles::PairingKeys::registration_key_size)
 			throw ChiakiException("RegistKey invalid");
-		memcpy(chiaki_connect_info.regist_key, connect_info.regist_key.constData(), sizeof(chiaki_connect_info.regist_key));
-
-		if(connect_info.morning.size() != sizeof(chiaki_connect_info.morning))
+		if(connect_info.morning.size() != consoles::PairingKeys::remote_play_key_size)
 			throw ChiakiException("Morning invalid");
-		memcpy(chiaki_connect_info.morning, connect_info.morning.constData(), sizeof(chiaki_connect_info.morning));
 	}
 
-	if(chiaki_connect_info.ps5)
+	if(chiaki_target_is_ps5(connect_info.target))
 	{
 		PS_TOUCHPAD_MAX_X = PS5_TOUCHPAD_MAX_X;
 		PS_TOUCHPAD_MAX_Y = PS5_TOUCHPAD_MAX_Y;
@@ -512,12 +638,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		PS_TOUCHPAD_MAX_Y = PS4_TOUCHPAD_MAX_Y;
 	}
 
-	chiaki_controller_state_set_idle(&keyboard_state);
-	chiaki_controller_state_set_idle(&touch_state);
+	keyboard_state.set_idle();
+	touch_state.set_idle();
 	touch_tracker=QMap<int, uint8_t>();
 	mouse_touch_id=-1;
 	dpad_touch_id =-1;
-	chiaki_controller_state_set_idle(&dpad_touch_state);
+	dpad_touch_state.set_idle();
 	dpad_touch_value = QPair<uint16_t, uint16_t>(0,0);
 	dpad_touch_increment = connect_info.dpad_touch_increment;
 	dpad_touch_timer = new QTimer(this);
@@ -529,65 +655,14 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		if(dpad_touch_id >= 0)
 		{
 			dpad_touch_timer->stop();
-			chiaki_controller_state_stop_touch(&dpad_touch_state, (uint8_t)dpad_touch_id);
+			dpad_touch_state.stop_touch((uint8_t)dpad_touch_id);
 			dpad_touch_id = -1;
 			SendFeedbackState();
 		}
 	});
-	// If duid isn't empty connect with psn
-	chiaki_connect_info.holepunch_session = NULL;
-	if(!connect_info.duid.isEmpty())
-	{
-		err = InitiatePsnConnection(connect_info.psn_token);
-		if (err != CHIAKI_ERR_SUCCESS)
-			throw ChiakiException("Psn Connection Failed " + QString::fromLocal8Bit(chiaki_error_string(err)));
-		chiaki_connect_info.holepunch_session = holepunch_session;
-        QByteArray psn_account_id = QByteArray::fromBase64(connect_info.psn_account_id.toUtf8());
-        if (psn_account_id.size() != CHIAKI_PSN_ACCOUNT_ID_SIZE) {
-            throw ChiakiException((tr("Invalid Account-ID"), tr("The PSN Account-ID must be exactly %1 bytes encoded as base64.")).arg(CHIAKI_PSN_ACCOUNT_ID_SIZE));
-        }
-        memcpy(chiaki_connect_info.psn_account_id, psn_account_id.constData(), CHIAKI_PSN_ACCOUNT_ID_SIZE);
-	}
-	err = chiaki_session_init(&session, &chiaki_connect_info, GetChiakiLog());
-	if(err != CHIAKI_ERR_SUCCESS)
-		throw ChiakiException("Chiaki Session Init failed: " + QString::fromLocal8Bit(chiaki_error_string(err)));
-	ChiakiCtrlDisplaySink display_sink;
-	display_sink.user = this;
-	display_sink.cantdisplay_cb = CantDisplayCb;
-	chiaki_session_ctrl_set_display_sink(&session, &display_sink);
-	chiaki_opus_decoder_set_cb(&opus_decoder, AudioSettingsCb, AudioFrameCb, this);
-	ChiakiAudioSink audio_sink;
-	chiaki_opus_decoder_get_sink(&opus_decoder, &audio_sink);
-	chiaki_session_set_audio_sink(&session, &audio_sink);
-	ChiakiAudioHeader audio_header;
-	chiaki_audio_header_set(&audio_header, 2, 16, MICROPHONE_SAMPLES * 100, MICROPHONE_SAMPLES);
-	chiaki_opus_encoder_header(&audio_header, &opus_encoder, &session);
-
-	if (connect_info.enable_dualsense)
-	{
-		ChiakiAudioSink haptics_sink;
-		haptics_sink.user = this;
-		haptics_sink.frame_cb = HapticsFrameCb;
-		chiaki_session_set_haptics_sink(&session, &haptics_sink);
-	}
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-	if (connect_info.enable_steamdeck_haptics)
-		enable_steamdeck_haptics = true;
-	else
-		enable_steamdeck_haptics = false;
+	enable_steamdeck_haptics = connect_info.enable_steamdeck_haptics;
 #endif
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-	if(pi_decoder)
-		chiaki_session_set_video_sample_cb(&session, chiaki_pi_decoder_video_sample_cb, pi_decoder);
-	else
-	{
-#endif
-		chiaki_session_set_video_sample_cb(&session, chiaki_ffmpeg_decoder_video_sample_cb, ffmpeg_decoder);
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-	}
-#endif
-
-	chiaki_session_set_event_cb(&session, EventCb, this);
 
 #if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	connect(ControllerManager::GetInstance(), &ControllerManager::AvailableControllersUpdated, this, &StreamSession::UpdateGamepads);
@@ -612,19 +687,19 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 #endif
 #if CHIAKI_GUI_ENABLE_SETSU
 	setsu_motion_device = nullptr;
-	chiaki_controller_state_set_idle(&setsu_state);
-	chiaki_accel_new_zero_set_inactive(&setsu_accel_zero, false);
-	chiaki_accel_new_zero_set_inactive(&setsu_real_accel, true);
+	setsu_state.set_idle();
+	setsu_accel_zero = AccelZero::inactive(false);
+	setsu_real_accel = AccelZero::inactive(true);
 	setsu_ids=QMap<QPair<QString, SetsuTrackingId>, uint8_t>();
 	orient_dirty = true;
-	chiaki_orientation_tracker_init(&orient_tracker);
+	orient_tracker = {};
 	setsu = setsu_new();
 	auto timer = new QTimer(this);
 	connect(timer, &QTimer::timeout, this, [this]{
 		setsu_poll(setsu, SessionSetsuCb, this);
 		if(orient_dirty)
 		{
-			chiaki_orientation_tracker_apply_to_controller_state(&orient_tracker, &setsu_state);
+			orient_tracker.apply(setsu_state.state());
 			SendFeedbackState();
 			orient_dirty = false;
 		}
@@ -633,7 +708,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 #endif
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-	chiaki_controller_state_set_idle(&sdeck_state);
+	sdeck_state.set_idle();
 	sdeck = sdeck_new();
 	// no concept of hotplug for Steam Deck so turn off if not detected immediately
 	if(!sdeck)
@@ -642,9 +717,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	{
 		CHIAKI_LOGI(GetChiakiLog(), "Connected Steam Deck ... gyro online\n\n");
 		vertical_sdeck = connect_info.vertical_sdeck;
-		chiaki_accel_new_zero_set_inactive(&sdeck_accel_zero, false);
-		chiaki_accel_new_zero_set_inactive(&sdeck_real_accel, true);
-		chiaki_orientation_tracker_init(&sdeck_orient_tracker);
+		sdeck_accel_zero = AccelZero::inactive(false);
+		sdeck_real_accel = AccelZero::inactive(true);
+		sdeck_orient_tracker = {};
 		sdeck_orient_dirty = true;
 
 		auto sdeck_timer = new QTimer(this);
@@ -657,7 +732,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			sdeck_mutex.unlock();
 			if(sdeck_orient_dirty)
 			{
-				chiaki_orientation_tracker_apply_to_controller_state(&sdeck_orient_tracker, &sdeck_state);
+				sdeck_orient_tracker.apply(sdeck_state.state());
 				SendFeedbackState();
 				sdeck_orient_dirty = false;
 			}
@@ -684,29 +759,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	QTimer *packet_loss_timer = new QTimer(this);
 	packet_loss_timer->setInterval(200);
 	packet_loss_timer->start();
-	connect(packet_loss_timer, &QTimer::timeout, this, [this]() {
-		if(packet_loss_history.size() > 10)
-			packet_loss_history.takeFirst();
-		packet_loss_history.append(session.stream_connection.congestion_control.packet_loss);
-		double packet_loss = 0;
-		for(auto v : std::as_const(packet_loss_history))
-			packet_loss += v / packet_loss_history.size();
-		if(packet_loss != average_packet_loss)
-		{
-			average_packet_loss = packet_loss;
-			emit AveragePacketLossChanged();
-		}
-		if(session.stream_connection.video_receiver)
-		{
-			int32_t total = chiaki_video_receiver_get_frames_lost_total(session.stream_connection.video_receiver);
-			if(total > pending_frames_lost)
-			{
-				frames_lost += total - pending_frames_lost;
-				emit FramesLostChanged();
-			}
-			pending_frames_lost = total;
-		}
-	});
+	connect(packet_loss_timer, &QTimer::timeout, this, &StreamSession::UpdateStatistics);
 
 	StartAudioOutDrainThread();
 }
@@ -736,16 +789,14 @@ StreamSession::~StreamSession()
 	// This prevents crashes from log callbacks during shutdown
 	log.PrepareShutdown();
 
-	if(session_started)
+	// Quitting the app while streaming (Cmd-Q, for one) deletes the session without Stop() first,
+	// and the wait would otherwise never end. Everything the core calls has to outlive this.
+	if(session_thread)
 	{
-		// Quitting the app while streaming (Cmd-Q, for one) deletes the session without Stop()
-		// first, and the join then waited forever for a session nothing had told to stop
-		chiaki_session_stop(&session);
-		chiaki_session_join(&session);
+		Stop();
+		session_thread->wait();
+		delete session_thread;
 	}
-	chiaki_session_fini(&session);
-	chiaki_opus_decoder_fini(&opus_decoder);
-	chiaki_opus_encoder_fini(&opus_encoder);
 #if CHIAKI_GUI_ENABLE_SPEEX
 	if(speech_processing_enabled)
 	{
@@ -770,18 +821,6 @@ StreamSession::~StreamSession()
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	sdeck_free(sdeck);
 #endif
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-	if(pi_decoder)
-	{
-		chiaki_pi_decoder_fini(pi_decoder);
-		free(pi_decoder);
-	}
-#endif
-	if(ffmpeg_decoder)
-	{
-		chiaki_ffmpeg_decoder_fini(ffmpeg_decoder);
-		delete ffmpeg_decoder;
-	}
 	if (haptics_output > 0)
 	{
 		SDL_CloseAudioDevice(haptics_output);
@@ -822,29 +861,129 @@ void StreamSession::Start()
 {
 	if(!connect_timer.isValid())
 		connect_timer.start();
-	ChiakiErrorCode err = chiaki_session_start(&session);
-	if(err != CHIAKI_ERR_SUCCESS)
+	if(session_thread)
 	{
-		throw ChiakiException("Chiaki Session Start failed");
+		// A retry: the session it replaces has ended and this is only the thread finishing
+		session_thread->wait();
+		delete session_thread;
 	}
-	session_started = true;
+	if(!duid.isEmpty())
+		core->ReloadSignIn();
+	// Settings can only be read from this thread
+	if(!console_to_play && !regist_key.isEmpty())
+		console_to_play = core->ConsoleWithKeys(regist_key, morning, target, nickname, host);
+	start_stop = {};
+	session_thread = QThread::create([this, stop = start_stop.token()] { RunSession(stop); });
+	session_thread->setObjectName("stream-session");
+	session_thread->start();
+}
+
+std::shared_ptr<consoles::Console> StreamSession::PairOverInternet(const platform::StopToken &stop, users::PsUser &user)
+{
+	const auto device = consoles::DeviceUid::parse(duid.toStdString());
+	const auto generation = chiaki_target_is_ps5(target) ? consoles::Generation::ps5 : consoles::Generation::ps4;
+	const std::string name = nickname.isEmpty() ? consoles::ConsoleName::of(generation).text() : nickname.toStdString();
+	const auto listed = !device ? std::nullopt : device->is_main_ps4()
+		? std::optional<consoles::AccountConsole>(consoles::AccountConsole::main_ps4())
+		: consoles::AccountConsole::create(*device, name, generation, true);
+	if(!listed)
+	{
+		CHIAKI_LOGE(GetChiakiLog(), "The console's PSN id is not valid: %s", qPrintable(duid));
+		return nullptr;
+	}
+	auto paired = core->Chiaki().consoles().pair_over_the_internet(user, *listed, nullptr, stop);
+	if(!paired)
+	{
+		CHIAKI_LOGE(GetChiakiLog(), "Registering over PSN failed");
+		return nullptr;
+	}
+	return paired.value();
+}
+
+auto StreamSession::StartOnCore(const platform::StopToken &stop)
+	-> libchiaking::Expected<std::shared_ptr<play::Session>, play::StartRefusal>
+{
+	using play::StartRefusal;
+	if(duid.isEmpty())
+	{
+		const auto player = console_to_play ? core->PlayerOf(*console_to_play) : nullptr;
+		if(!player)
+			return libchiaking::unexpected(StartRefusal::not_paired());
+		auto address = consoles::Host::create(host.toStdString(), console_to_play->generation());
+		if(address && console_to_play->last_address() != address.value())
+			static_cast<void>(console_to_play->moved_to(std::move(address.value())));
+		return console_to_play->start(player, preferences, *this, *this, consoles::Route::home, stop);
+	}
+
+	const auto player = core->PsnUser();
+	if(!player)
+		return libchiaking::unexpected(StartRefusal::needs_psn_sign_in());
+	const auto console = console_to_play ? console_to_play : PairOverInternet(stop, *player);
+	if(!console)
+		return libchiaking::unexpected(StartRefusal::not_paired());
+	if(auto_regist)
+	{
+		emit AutoRegistSucceeded(CoreLibrary::MacOf(*console), QString::fromStdString(console->name()));
+		return libchiaking::unexpected(StartRefusal::cancelled());
+	}
+	emit NicknameReceived(QString::fromStdString(console->name()));
+	return console->start(player, preferences, *this, *this, consoles::Route::internet, stop);
+}
+
+void StreamSession::RunSession(platform::StopToken stop)
+{
+	auto started = StartOnCore(stop);
+	if(!started)
+	{
+		const ChiakiQuitReason reason = QuitReasonOf(started.error());
+		const QString text = QuitTextOf(started.error());
+		const PsnFailure failure = started.error().kind() == play::StartRefusal::Kind::cancelled ? PsnFailure::None
+			: started.error().kind() == play::StartRefusal::Kind::console_unreachable ? PsnFailure::ConsoleUnreachable : PsnFailure::Other;
+		QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure); }, Qt::QueuedConnection);
+		return;
+	}
+	const auto active = std::move(started.value());
+	{
+		QMutexLocker lock(&core_session_mutex);
+		core_session = active;
+	}
+	if(stop.stop_requested())
+		static_cast<void>(active->leave());
+	active->wait_until_ended();
+	QMutexLocker lock(&core_session_mutex);
+	core_session.reset();
+}
+
+std::shared_ptr<play::Session> StreamSession::ActiveSession() const
+{
+	{
+		QMutexLocker lock(&core_session_mutex);
+		if(core_session)
+			return core_session;
+	}
+	// Callbacks can arrive before Start's thread has been given the session it started
+	return core && core->IsOpen() ? core->Chiaki().play().live() : nullptr;
 }
 
 void StreamSession::Stop()
 {
 	mic_active.storeRelaxed(false);
-	chiaki_session_stop(&session);
+	start_stop.request_stop();
+	if(const auto active = ActiveSession())
+		static_cast<void>(active->leave());
 }
 
 void StreamSession::GoToBed()
 {
-	chiaki_session_goto_bed(&session);
+	if(const auto active = ActiveSession())
+		static_cast<void>(active->leave(play::Leave::rest_console));
 }
 
 void StreamSession::ToggleMute()
 {
 	if(!allow_unmute)
 		return;
+	const auto active = ActiveSession();
 	if(!mic_connected)
 	{
 #ifdef Q_OS_MACOS
@@ -858,26 +997,31 @@ void StreamSession::ToggleMute()
 		if(speech_processing_enabled)
 		{
 			//Use 1 channel for SPEEX processing and then mix to 2 channels
-			InitMic(1, opus_encoder.audio_header.rate);
+			InitMic(1, media::MicrophoneEncoder::sample_rate);
 		}
 		else
-			InitMic(2, opus_encoder.audio_header.rate);
+			InitMic(2, media::MicrophoneEncoder::sample_rate);
 #else
-		InitMic(2, opus_encoder.audio_header.rate);
+		InitMic(2, media::MicrophoneEncoder::sample_rate);
 #endif
 			if(!audio_in)
 			{
 				CHIAKI_LOGE(GetChiakiLog(), "Microphone initialization failed, leaving microphone muted");
 				return;
 			}
-			chiaki_session_connect_microphone(&session);
+			if(!active || !active->microphone().connect())
+			{
+				CHIAKI_LOGE(GetChiakiLog(), "The console's microphone channel could not be opened");
+				return;
+			}
 			mic_connected = true;
 		}
-	chiaki_session_toggle_microphone(&session, muted);
-	if (muted)
-		muted = false;
-	else
-		muted = true;
+	if(!active || !active->microphone().set_muted(!muted))
+	{
+		CHIAKI_LOGE(GetChiakiLog(), "The microphone could not be switched");
+		return;
+	}
+	muted = !muted;
 	QMetaObject::invokeMethod(this, [this]() {
 		for(auto controller : controllers)
 			controller->SetDualsenseMic(muted);
@@ -889,13 +1033,21 @@ void StreamSession::ToggleMute()
 
 void StreamSession::SetLoginPIN(const QString &pin)
 {
-	QByteArray data = pin.toUtf8();
-	chiaki_session_set_login_pin(&session, (const uint8_t *)data.constData(), data.size());
+	const auto active = ActiveSession();
+	auto code = libchiaking::AccessCode::parse(pin.toStdString());
+	if(!code)
+	{
+		CHIAKI_LOGE(GetChiakiLog(), "Login PIN is not %zu digits", libchiaking::AccessCode::digits);
+		return;
+	}
+	if(!active || !active->login_pin().submit(std::move(*code)))
+		CHIAKI_LOGE(GetChiakiLog(), "Login PIN could not be sent");
 }
 
 void StreamSession::GoHome()
 {
-	chiaki_session_go_home(&session);
+	if(const auto active = ActiveSession())
+		static_cast<void>(active->go_home());
 }
 
 void StreamSession::HandleMousePressEvent(QMouseEvent *event)
@@ -904,7 +1056,7 @@ void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 		return;
 	// left button for touchpad gestures, others => touchpad click
 	if (event->button() != Qt::MouseButton::LeftButton)
-		keyboard_state.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+		keyboard_state.state().buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 	SendFeedbackState();
 }
 
@@ -917,11 +1069,11 @@ void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 	{
 		if(mouse_touch_id >= 0)
 		{
-			chiaki_controller_state_stop_touch(&keyboard_state, (uint8_t)mouse_touch_id);
+			keyboard_state.stop_touch((uint8_t)mouse_touch_id);
 			mouse_touch_id = -1;
 		}
 	}
-	keyboard_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+	keyboard_state.state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 	SendFeedbackState();
 }
 
@@ -938,9 +1090,9 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 		float psy = y * (PS_TOUCHPAD_MAX_Y / height);
 		// if touch id is set, move, otherwise start
 		if(mouse_touch_id >= 0)
-			chiaki_controller_state_set_touch_pos(&keyboard_state, (uint8_t)mouse_touch_id, (uint16_t)psx, (uint16_t)psy);
+			keyboard_state.move_touch((uint8_t)mouse_touch_id, (uint16_t)psx, (uint16_t)psy);
 		else
-			mouse_touch_id=chiaki_controller_state_start_touch(&keyboard_state, (uint16_t)psx, (uint16_t)psy);	
+			mouse_touch_id=chiaki_touch_id(keyboard_state.start_touch((uint16_t)psx, (uint16_t)psy));	
 	}
 	SendFeedbackState();
 }
@@ -961,40 +1113,40 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	switch(button)
 	{
 		case CHIAKI_CONTROLLER_ANALOG_BUTTON_L2:
-			keyboard_state.l2_state = press_event ? 0xff : 0;
+			keyboard_state.state().l2 = press_event ? 0xff : 0;
 			break;
 		case CHIAKI_CONTROLLER_ANALOG_BUTTON_R2:
-			keyboard_state.r2_state = press_event ? 0xff : 0;
+			keyboard_state.state().r2 = press_event ? 0xff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_UP):
-			keyboard_state.right_y = press_event ? -0x7fff : 0;
+			keyboard_state.state().right_y = press_event ? -0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_DOWN):
-			keyboard_state.right_y = press_event ? 0x7fff : 0;
+			keyboard_state.state().right_y = press_event ? 0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_UP):
-			keyboard_state.right_x = press_event ? 0x7fff : 0;
+			keyboard_state.state().right_x = press_event ? 0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_DOWN):
-			keyboard_state.right_x = press_event ? -0x7fff : 0;
+			keyboard_state.state().right_x = press_event ? -0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP):
-			keyboard_state.left_y = press_event ? -0x7fff : 0;
+			keyboard_state.state().left_y = press_event ? -0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN):
-			keyboard_state.left_y = press_event ? 0x7fff : 0;
+			keyboard_state.state().left_y = press_event ? 0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP):
-			keyboard_state.left_x = press_event ? 0x7fff : 0;
+			keyboard_state.state().left_x = press_event ? 0x7fff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN):
-			keyboard_state.left_x = press_event ? -0x7fff : 0;
+			keyboard_state.state().left_x = press_event ? -0x7fff : 0;
 			break;
 		default:
 			if(press_event)
-				keyboard_state.buttons |= button;
+				keyboard_state.state().buttons |= button;
 			else
-				keyboard_state.buttons &= ~button;
+				keyboard_state.state().buttons &= ~button;
 			break;
 	}
 
@@ -1004,7 +1156,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal height)
 {
 	//unset touchpad (we will set it if user touches edge of screen)
-	touch_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+	touch_state.state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 
 	const QList<QTouchEvent::TouchPoint> touchPoints = event->points();
 
@@ -1024,11 +1176,11 @@ void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal heig
 
 				// Touching edges of screen is a touchpad click
 				if(norm_x <= 0.05 || norm_x >= 0.95 || norm_y <= 0.05 || norm_y >= 0.95)
-					touch_state.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+					touch_state.state().buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 				else if(touch_tracker.empty()) // Double tap is a touchpad click
 				{
 					if(double_tap_timer.isValid() && double_tap_timer.elapsed() < 500)
-						touch_state.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+						touch_state.state().buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 					double_tap_timer.restart();
 				}
 				// Scale to PS TouchPad since that's what PS Console expects
@@ -1037,7 +1189,7 @@ void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal heig
 				auto it = touch_tracker.find(id);
 				if(it == touch_tracker.end())
 				{
-					int8_t cid = chiaki_controller_state_start_touch(&touch_state, (uint16_t)psx, (uint16_t)psy);
+					int8_t cid = chiaki_touch_id(touch_state.start_touch((uint16_t)psx, (uint16_t)psy));
 					// if cid < 0 => already too many multi-touches
 					if(cid >= 0)
 						touch_tracker[id] = (uint8_t)cid;
@@ -1045,7 +1197,7 @@ void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal heig
 						break;
 				}
 				else
-					chiaki_controller_state_set_touch_pos(&touch_state, it.value(), (uint16_t)psx, (uint16_t)psy);
+					touch_state.move_touch(it.value(), (uint16_t)psx, (uint16_t)psy);
 				break;
 			}
 			case QEventPoint::State::Released:
@@ -1054,7 +1206,7 @@ void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal heig
 				{
 					if(it.key() == id)
 					{
-						chiaki_controller_state_stop_touch(&touch_state, it.value());
+						touch_state.stop_touch(it.value());
 						touch_tracker.erase(it);
 						break;
 					}
@@ -1071,13 +1223,13 @@ void StreamSession::HandleDpadTouchEvent(ChiakiControllerState *state, bool plac
 	ChiakiControllerState placeholder_touch_state;
 	if(!placeholder)
 		dpad_touch_timer->start();
-	if(state->buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT)
+	if(state->state().buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT)
 	{
-		state->buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT;
+		state->state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT;
 		if(dpad_touch_id < 0)
 		{
 			dpad_touch_value = QPair<uint16_t, uint16_t>((uint16_t)(0), (uint16_t)(PS_TOUCHPAD_MAXY / 2));
-			dpad_touch_id = chiaki_controller_state_start_touch(&dpad_touch_state, dpad_touch_value.first, dpad_touch_value.second);
+			dpad_touch_id = chiaki_touch_id(dpad_touch_state.start_touch(dpad_touch_value.first, dpad_touch_value.second));
 			if(dpad_touch_stop_timer->isActive() && !placeholder)
 				dpad_touch_stop_timer->stop();
 			return;
@@ -1088,17 +1240,17 @@ void StreamSession::HandleDpadTouchEvent(ChiakiControllerState *state, bool plac
 			dpad_touch_value.first = 0;
 		else
 			dpad_touch_value.first -= dpad_touch_increment;
-		chiaki_controller_state_set_touch_pos(&dpad_touch_state, dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
+		dpad_touch_state.move_touch(dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
 		return;
 	}
-	if(state->buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT)
+	if(state->state().buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT)
 	{
-		state->buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT;
+		state->state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT;
 		// starting new touch
 		if(dpad_touch_id < 0)
 		{
 			dpad_touch_value = QPair<uint16_t, uint16_t>((uint16_t)(PS_TOUCHPAD_MAXX), (uint16_t)(PS_TOUCHPAD_MAXY / 2));
-			dpad_touch_id = chiaki_controller_state_start_touch(&dpad_touch_state, dpad_touch_value.first, dpad_touch_value.second);
+			dpad_touch_id = chiaki_touch_id(dpad_touch_state.start_touch(dpad_touch_value.first, dpad_touch_value.second));
 			if(dpad_touch_stop_timer->isActive() && !placeholder)
 				dpad_touch_stop_timer->stop();
 			return;
@@ -1109,17 +1261,17 @@ void StreamSession::HandleDpadTouchEvent(ChiakiControllerState *state, bool plac
 			dpad_touch_value.first = PS_TOUCHPAD_MAXX;
 		else
 			dpad_touch_value.first += dpad_touch_increment;
-		chiaki_controller_state_set_touch_pos(&dpad_touch_state, dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
+		dpad_touch_state.move_touch(dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
 		return;
 	}
-	if(state->buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN)
+	if(state->state().buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN)
 	{
-		state->buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN;
+		state->state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN;
 		// starting new touch
 		if(dpad_touch_id < 0)
 		{
 			dpad_touch_value = QPair<uint16_t, uint16_t>((uint16_t)(PS_TOUCHPAD_MAXX / 2), (uint16_t)(PS_TOUCHPAD_MAXY));
-			dpad_touch_id = chiaki_controller_state_start_touch(&dpad_touch_state, dpad_touch_value.first, dpad_touch_value.second);
+			dpad_touch_id = chiaki_touch_id(dpad_touch_state.start_touch(dpad_touch_value.first, dpad_touch_value.second));
 			if(dpad_touch_stop_timer->isActive() && !placeholder)
 				dpad_touch_stop_timer->stop();
 			return;
@@ -1130,17 +1282,17 @@ void StreamSession::HandleDpadTouchEvent(ChiakiControllerState *state, bool plac
 			dpad_touch_value.second = PS_TOUCHPAD_MAXY;
 		else
 			dpad_touch_value.second += dpad_touch_increment;
-		chiaki_controller_state_set_touch_pos(&dpad_touch_state, dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
+		dpad_touch_state.move_touch(dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
 		return;
 	}
-	if(state->buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_UP)
+	if(state->state().buttons & CHIAKI_CONTROLLER_BUTTON_DPAD_UP)
 	{
-		state->buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_UP;
+		state->state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_DPAD_UP;
 		// starting new touch
 		if(dpad_touch_id < 0)
 		{
 			dpad_touch_value = QPair<uint16_t, uint16_t>((uint16_t)(PS_TOUCHPAD_MAXX / 2), (uint16_t)(0));
-			dpad_touch_id = chiaki_controller_state_start_touch(&dpad_touch_state, dpad_touch_value.first, dpad_touch_value.second);
+			dpad_touch_id = chiaki_touch_id(dpad_touch_state.start_touch(dpad_touch_value.first, dpad_touch_value.second));
 			if(dpad_touch_stop_timer->isActive() && !placeholder)
 				dpad_touch_stop_timer->stop();
 			return;
@@ -1151,7 +1303,7 @@ void StreamSession::HandleDpadTouchEvent(ChiakiControllerState *state, bool plac
 			dpad_touch_value.second = 0;
 		else
 			dpad_touch_value.second -= dpad_touch_increment;
-		chiaki_controller_state_set_touch_pos(&dpad_touch_state, dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
+		dpad_touch_state.move_touch(dpad_touch_id, dpad_touch_value.first, dpad_touch_value.second);
 		return;
 	}
 	CHIAKI_LOGW(GetChiakiLog(), "Dpad Touch event called without dpad press, ignoring...");
@@ -1267,7 +1419,7 @@ void StreamSession::RetryHaptics(quint64 generation)
 void StreamSession::DpadSendFeedbackState()
 {
 	ChiakiControllerState state;
-	chiaki_controller_state_set_idle(&state);
+	state.set_idle();
 
 #if CHIAKI_GUI_ENABLE_SETSU
 	// setsu is the one that potentially has gyro/accel/orient so copy that directly first
@@ -1277,27 +1429,27 @@ void StreamSession::DpadSendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
-		chiaki_controller_state_or(&state, &state, &controller_state);
+		state = state.merged(controller_state);
 	}
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-	chiaki_controller_state_or(&state, &state, &sdeck_state);
+	state = state.merged(sdeck_state);
 #endif
-	chiaki_controller_state_or(&state, &state, &keyboard_state);
-	chiaki_controller_state_or(&state, &state, &touch_state);
+	state = state.merged(keyboard_state);
+	state = state.merged(touch_state);
 
 	if(input_block)
 	{
 		// Only unblock input after all buttons were released
-		if(input_block == 2 && !state.buttons)
+		if(input_block == 2 && !state.state().buttons)
 			input_block = 0;
 		else
 		{
-			chiaki_controller_state_set_idle(&state);
-			chiaki_controller_state_set_idle(&keyboard_state);
+			state.set_idle();
+			keyboard_state.set_idle();
 		}
 	}
-	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.buttons & dpad_touch_shortcut4)))
+	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
 	{
 		if(!dpad_regular_touch_switched)
 		{
@@ -1307,7 +1459,7 @@ void StreamSession::DpadSendFeedbackState()
 	}
 	else
 		dpad_regular_touch_switched = false;
-	if(dpad_touch_increment && !dpad_regular && (state.buttons & (CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN | CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT | CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT | CHIAKI_CONTROLLER_BUTTON_DPAD_UP)))
+	if(dpad_touch_increment && !dpad_regular && (state.state().buttons & (CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN | CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT | CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT | CHIAKI_CONTROLLER_BUTTON_DPAD_UP)))
 	{
 		HandleDpadTouchEvent(&state, true);
 	}
@@ -1316,14 +1468,14 @@ void StreamSession::DpadSendFeedbackState()
 		if(dpad_touch_id >= 0 && !dpad_touch_stop_timer->isActive())
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
-	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
-	chiaki_session_set_controller_state(&session, &state);
+	state = state.merged(dpad_touch_state);
+	SendControllerState(state);
 }
 
 void StreamSession::SendFeedbackState()
 {
 	ChiakiControllerState state;
-	chiaki_controller_state_set_idle(&state);
+	state.set_idle();
 
 #if CHIAKI_GUI_ENABLE_SETSU
 	// setsu is the one that potentially has gyro/accel/orient so copy that directly first
@@ -1333,27 +1485,27 @@ void StreamSession::SendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
-		chiaki_controller_state_or(&state, &state, &controller_state);
+		state = state.merged(controller_state);
 	}
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-	chiaki_controller_state_or(&state, &state, &sdeck_state);
+	state = state.merged(sdeck_state);
 #endif
-	chiaki_controller_state_or(&state, &state, &keyboard_state);
-	chiaki_controller_state_or(&state, &state, &touch_state);
+	state = state.merged(keyboard_state);
+	state = state.merged(touch_state);
 
 	if(input_block)
 	{
 		// Only unblock input after all buttons were released
-		if(input_block == 2 && !state.buttons)
+		if(input_block == 2 && !state.state().buttons)
 			input_block = 0;
 		else
 		{
-			chiaki_controller_state_set_idle(&state);
-			chiaki_controller_state_set_idle(&keyboard_state);
+			state.set_idle();
+			keyboard_state.set_idle();
 		}
 	}
-	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.buttons & dpad_touch_shortcut4)))
+	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
 	{
 		if(!dpad_regular_touch_switched)
 		{
@@ -1363,7 +1515,7 @@ void StreamSession::SendFeedbackState()
 	}
 	else
 		dpad_regular_touch_switched = false;
-	if(dpad_touch_increment && !dpad_regular && (state.buttons & (CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN | CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT | CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT | CHIAKI_CONTROLLER_BUTTON_DPAD_UP)))
+	if(dpad_touch_increment && !dpad_regular && (state.state().buttons & (CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN | CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT | CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT | CHIAKI_CONTROLLER_BUTTON_DPAD_UP)))
 	{
 		HandleDpadTouchEvent(&state);
 	}
@@ -1372,8 +1524,8 @@ void StreamSession::SendFeedbackState()
 		if(dpad_touch_id >= 0 && !dpad_touch_stop_timer->isActive())
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
-	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
-	chiaki_session_set_controller_state(&session, &state);
+	state = state.merged(dpad_touch_state);
+	SendControllerState(state);
 }
 
 void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
@@ -1437,6 +1589,7 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 
 	SDL_PauseAudioDevice(audio_out, 0);
 	StartAudioOutDrainThread();
+	audio_ready.store(true);
 
 	CHIAKI_LOGI(log.GetChiakiLog(), "Audio Device '%s' opened with %u channels @ %d Hz, buffer size %u",
 				qPrintable(audio_out_device_name), obtained.channels, obtained.freq, obtained.size);
@@ -1678,7 +1831,7 @@ bool StreamSession::ProcessMicFrame(int16_t *echo_buf)
 {
 	if(!speech_processing_enabled)
 	{
-		chiaki_opus_encoder_frame(mic_buf.buf, &opus_encoder);
+		SendMicFrame(mic_buf.buf);
 		return true;
 	}
 
@@ -1712,7 +1865,7 @@ bool StreamSession::ProcessMicFrame(int16_t *echo_buf)
 		return false;
 	}
 
-	chiaki_opus_encoder_frame(reinterpret_cast<int16_t *>(mic_resampler_buf), &opus_encoder);
+	SendMicFrame(reinterpret_cast<int16_t *>(mic_resampler_buf));
 	return true;
 }
 #endif
@@ -1746,7 +1899,7 @@ void StreamSession::ReadMic(const QByteArray &micdata)
 		if(!ProcessMicFrame(echo_buf))
 			return;
 #else
-	    chiaki_opus_encoder_frame(mic_buf.buf, &opus_encoder);
+	    SendMicFrame(mic_buf.buf);
 #endif
 		bytes_read -= mic_bytes_left;
 		uint32_t frames = bytes_read / mic_buf.size_bytes;
@@ -1757,7 +1910,7 @@ void StreamSession::ReadMic(const QByteArray &micdata)
 			if(!ProcessMicFrame(echo_buf))
 				return;
 #else
-	    chiaki_opus_encoder_frame(mic_buf.buf, &opus_encoder);
+	    SendMicFrame(mic_buf.buf);
 #endif
 		}
 		mic_buf.current_byte = bytes_read % mic_buf.size_bytes;
@@ -1956,9 +2109,9 @@ void StreamSession::StopSdeckHaptics()
 }
 #endif
 
-void StreamSession::PushAudioFrame(int16_t *og_buf, size_t samples_count)
+void StreamSession::PushAudioFrame(const int16_t *og_buf, size_t samples_count)
 {
-	if(!audio_out || !audio_volume)
+	if(!audio_ready.load() || !audio_out || !audio_volume)
 		return;
 
 	QByteArray buf((int)(samples_count * audio_out_sample_size), 0);
@@ -1976,7 +2129,7 @@ void StreamSession::PushAudioFrame(int16_t *og_buf, size_t samples_count)
 		audio_out_overflow_logged = false;
 	}
 	if(audio_volume < SDL_MIX_MAXVOLUME)
-		SDL_MixAudioFormat((uint8_t *)buf.data(), (uint8_t *)og_buf, AUDIO_S16SYS, buf.size(), audio_volume);
+		SDL_MixAudioFormat((uint8_t *)buf.data(), reinterpret_cast<const uint8_t *>(og_buf), AUDIO_S16SYS, buf.size(), audio_volume);
 	else
 		memcpy(buf.data(), og_buf, (size_t)buf.size());
 #if CHIAKI_GUI_ENABLE_SPEEX
@@ -2197,7 +2350,7 @@ void StreamSession::SetMicAuthorization(Authorization authorization)
 }
 #endif
 
-void StreamSession::PushHapticsFrame(uint8_t *buf, size_t buf_size)
+void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 {
 	if(buf_size == 0)
 	{
@@ -2380,189 +2533,349 @@ void StreamSession::PushHapticsFrame(uint8_t *buf, size_t buf_size)
 	}
 }
 
-void StreamSession::Event(ChiakiEvent *event)
+void StreamSession::on_state(play::SessionState state)
 {
-	switch(event->type)
+	if(state != play::SessionState::playing)
+		return;
+	QMetaObject::invokeMethod(this, [this] {
+		connect_timer.invalidate();
+		connected = true;
+		emit ConnectedChanged();
+	}, Qt::QueuedConnection);
+}
+
+void StreamSession::on_ended(const play::Outcome &outcome)
+{
+	const ChiakiQuitReason reason = QuitReasonOf(outcome);
+	const QString text = QuitTextOf(outcome);
+	CHIAKI_LOGI(GetChiakiLog(), "Session ended: %s", outcome.trace().c_str());
+	const PsnFailure failure = chiaki_quit_reason_is_error(reason) ? PsnFailure::Other : PsnFailure::None;
+	QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure); }, Qt::QueuedConnection);
+}
+
+void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_str, PsnFailure psn_failure)
+{
+	if(!connected && duid.isEmpty() && chiaki_quit_reason_is_error(reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 	{
-		case CHIAKI_EVENT_CONNECTED:
-			connect_timer.invalidate();
-			connected = true;
-			emit ConnectedChanged();
+		QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
+		return;
+	}
+	if(!connected && !duid.isEmpty() && psn_failure != PsnFailure::None)
+		emit PsnConnectFailed(psn_failure == PsnFailure::ConsoleUnreachable);
+	connected = false;
+	emit ConnectedChanged();
+	emit SessionQuit(reason, reason_str);
+}
+
+void StreamSession::on_connect_progress(const play::ConnectProgress &progress)
+{
+	if(duid.isEmpty())
+		return;
+	switch(progress.step)
+	{
+		case play::ConnectStep::requesting_session:
+		case play::ConnectStep::opening_control:
+			emit ConsoleLinking();
 			break;
-		case CHIAKI_EVENT_QUIT:
-			if(!connected && !holepunch_session && chiaki_quit_reason_is_error(event->quit.reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
-			{
-				QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
-				return;
-			}
-			connected = false;
-			emit ConnectedChanged();
-			emit SessionQuit(event->quit.reason, event->quit.reason_str ? QString::fromUtf8(event->quit.reason_str) : QString());
+		case play::ConnectStep::opening_stream_route:
+		case play::ConnectStep::measuring_connection:
+			emit DataHolepunchProgress(false);
 			break;
-		case CHIAKI_EVENT_REGIST:
-			emit AutoRegistSucceeded(event->host);
+		case play::ConnectStep::starting_stream:
+			emit DataHolepunchProgress(true);
 			break;
-		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
-			emit LoginPINRequested(event->login_pin_request.pin_incorrect);
-			break;
-		case CHIAKI_EVENT_HOLEPUNCH:
-			emit DataHolepunchProgress(event->data_holepunch.finished);
-			break;
-		case CHIAKI_EVENT_NICKNAME_RECEIVED:
-			emit NicknameReceived(event->server_nickname);
-			break;
-		case CHIAKI_EVENT_RUMBLE: {
-			if(ps5_rumble_intensity < 0)
-				return;
-			uint8_t left = event->rumble.left;
-			uint8_t right = event->rumble.right;
-			uint8_t left_adj = left * rumble_multiplier;
-			uint8_t right_adj = right * rumble_multiplier;
-			QMetaObject::invokeMethod(this, [this, left, right, left_adj, right_adj]() {
-				for(auto controller : controllers)
-				{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-					if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
-#else
-					if(haptics_handheld < 1 && controller->IsHandheld())
-#endif
-						continue;
-					if(controller->IsDualSense() || controller->IsDualSenseEdge())
-						controller->SetRumble(left, right);
-					else
-						controller->SetRumble(left_adj, right_adj);
-				}
-			});
-			break;
-		}
-		case CHIAKI_EVENT_LED_COLOR: {
-			memcpy(led_color, event->led_state, 3);
-			uint8_t led_state[3];
-			memcpy(led_state, led_color, 3);
-			QMetaObject::invokeMethod(this, [this, led_state]() {
-				for(auto controller : controllers)
-					controller->ChangeLEDColor(led_state);
-			});
-			break;
-		}
-		case CHIAKI_EVENT_PLAYER_INDEX: {
-			player_index = event->player_index;
-			QMetaObject::invokeMethod(this, [this]() {
-				for(auto controller : controllers)
-					controller->ChangePlayerIndex(player_index);
-			});
-			break;
-		}
-		case CHIAKI_EVENT_VIDEO_FEC_FAILURE: {
-			if(event->video_fec_failure.idr_request_sent)
-			{
-				CHIAKI_LOGW(log.GetChiakiLog(), "Video FEC failure, waiting for requested IDR");
-			}
-			else
-			{
-				CHIAKI_LOGW(log.GetChiakiLog(), "Video FEC failure, retrying IDR request after send failure");
-				RequestIDR();
-			}
-			emit FecFailure();
-			break;
-		}
-		case CHIAKI_EVENT_MOTION_RESET: {
-			QMetaObject::invokeMethod(this, [this]() {
-				for(auto controller : controllers)
-					controller->resetMotionControls();
-			});
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-			if(sdeck)
-			{
-				chiaki_accel_new_zero_set_active(&sdeck_accel_zero, sdeck_real_accel.accel_x, sdeck_real_accel.accel_y, sdeck_real_accel.accel_z, false);
-				chiaki_orientation_tracker_init(&sdeck_orient_tracker);
-				chiaki_orientation_tracker_update(
-					&sdeck_orient_tracker, sdeck_state.gyro_x, sdeck_state.gyro_y, sdeck_state.gyro_z,
-					sdeck_real_accel.accel_x, sdeck_real_accel.accel_y, sdeck_real_accel.accel_z, &sdeck_accel_zero, false, chiaki_time_now_monotonic_us());
-				chiaki_orientation_tracker_apply_to_controller_state(&sdeck_orient_tracker, &sdeck_state);
-			}
-#endif
-#if CHIAKI_GUI_ENABLE_SETSU
-			chiaki_accel_new_zero_set_active(&setsu_accel_zero, setsu_real_accel.accel_x, setsu_real_accel.accel_y, setsu_real_accel.accel_z, false);
-			chiaki_orientation_tracker_init(&orient_tracker);
-			chiaki_orientation_tracker_update(
-				&orient_tracker, setsu_state.gyro_x, setsu_state.gyro_y, setsu_state.gyro_z,
-				setsu_real_accel.accel_x, setsu_real_accel.accel_y, setsu_real_accel.accel_z, &setsu_accel_zero, false, chiaki_time_now_monotonic_us());
-			chiaki_orientation_tracker_apply_to_controller_state(&orient_tracker, &setsu_state);
-#endif
-			break;
-		}
-		case CHIAKI_EVENT_HAPTIC_INTENSITY: {
-			switch(event->intensity)
-			{
-				case Off: {
-					ps5_rumble_intensity = -1;
-					rumble_multiplier = 0;
-					break;
-				}
-				case Strong: {
-					ps5_rumble_intensity = 0x00;
-					rumble_multiplier = 1.0;
-					break;
-				}
-				case Weak: {
-					ps5_rumble_intensity = 0x03;
-					rumble_multiplier = 0.33;
-					break;
-				}
-				case Medium: {
-					ps5_rumble_intensity = 0x02;
-					rumble_multiplier = 0.5;
-					break;
-				}
-			}
-			uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
-			uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
-			emit DualSenseIntensityChanged(trigger_intensity | rumble_intensity);
-			break;
-		}
-		case CHIAKI_EVENT_TRIGGER_INTENSITY: {
-			switch(event->intensity)
-			{
-				case Off: {
-					ps5_trigger_intensity = -1;
-					break;
-				}
-				case Strong: {
-					ps5_trigger_intensity = 0x00;
-					break;
-				}
-				case Weak: {
-					ps5_trigger_intensity = 0x90;
-					break;
-				}
-				case Medium: {
-					ps5_trigger_intensity = 0x60;
-					break;
-				}
-			}
-			uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
-			uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
-			emit DualSenseIntensityChanged(trigger_intensity | rumble_intensity);
-			break;
-		}
-		case CHIAKI_EVENT_TRIGGER_EFFECTS: {
-			if(ps5_trigger_intensity < 0)
-				return;
-			uint8_t type_left = event->trigger_effects.type_left;
-			uint8_t data_left[10];
-			memcpy(data_left, event->trigger_effects.left, 10);
-			uint8_t data_right[10];
-			memcpy(data_right, event->trigger_effects.right, 10);
-			uint8_t type_right = event->trigger_effects.type_right;
-			QMetaObject::invokeMethod(this, [this, type_left, data_left, type_right, data_right]() {
-				for(auto controller : controllers)
-					controller->SetTriggerEffects(type_left, data_left, type_right, data_right);
-			});
-			break;
-		}
 		default:
 			break;
+	}
+}
+
+void StreamSession::on_login_pin_needed(bool previous_was_wrong)
+{
+	emit LoginPINRequested(previous_was_wrong);
+}
+
+void StreamSession::on_picture_blocked(bool blocked)
+{
+	CantDisplayMessage(blocked);
+}
+
+void StreamSession::on_stream_description(const media::StreamDescription &description)
+{
+	ConfigureAudio(description.audio, false);
+}
+
+bool StreamSession::ConfigureAudio(const media::AudioFormat &format, bool raw_pcm)
+{
+	if(format.channels == 0)
+		return true;
+	if(audio_decoder && format == audio_format && raw_pcm == audio_raw_pcm)
+		return true;
+	auto decoder = media::AudioDecoder::create(format, raw_pcm);
+	if(!decoder)
+	{
+		CHIAKI_LOGE(GetChiakiLog(), "The audio decoder could not be created for %u channels at %u Hz", format.channels, format.rate);
+		return false;
+	}
+	// This thread is the only one that pushes audio, so nothing is pushing once this is false and
+	// the device can be reopened. Waiting here instead could stop the session from ending.
+	audio_ready.store(false);
+	audio_decoder.emplace(std::move(decoder.value()));
+	audio_format = format;
+	audio_raw_pcm = raw_pcm;
+	QMetaObject::invokeMethod(this, "InitAudio", Qt::QueuedConnection,
+		Q_ARG(unsigned int, static_cast<unsigned int>(audio_decoder->output_channels())),
+		Q_ARG(unsigned int, audio_decoder->sample_rate()));
+	return true;
+}
+
+media::AudioResult StreamSession::on_audio(const media::AudioUnit &unit)
+{
+	if(unit.controller_speaker || unit.voice)
+		return {};
+	if(unit.kind == media::AudioUnit::Kind::format)
+	{
+		if(ConfigureAudio(unit.format, unit.raw_pcm))
+			return {};
+		return {media::AudioVerdict::failed, 0};
+	}
+	if(!audio_decoder)
+		return {};
+	const auto pcm = audio_decoder->decode(unit.bytes);
+	if(!pcm)
+		return {media::AudioVerdict::failed, static_cast<int>(pcm.error())};
+	const size_t channels = audio_decoder->output_channels();
+	if(channels)
+		PushAudioFrame(pcm->data(), pcm->size() / channels);
+	return {};
+}
+
+media::VideoResult StreamSession::on_video(const media::VideoUnit &unit)
+{
+	const media::VideoFrame &frame = unit.frame();
+	// The core counts a frame as seen once this returns, so a change of profile can't be dropped:
+	// nothing would send the decoder this header again
+	const bool profile_changed = unit.profile_changed();
+	if(profile_changed && !frame.profile_header())
+	{
+		const auto header = unit.profile_header();
+		QByteArray padded(static_cast<qsizetype>(header.size()) + FFMPEG_PACKET_PADDING, '\0');
+		memcpy(padded.data(), header.data(), header.size());
+		video_decoder->Queue(std::as_bytes(std::span<const char>(padded.constData(), static_cast<size_t>(padded.size()))),
+			header.size(), frame.frame_index(), 0, false, true);
+	}
+	const bool queued = video_decoder->Queue(frame.padded_bytes(), frame.size(), frame.frame_index(),
+		frame.frames_lost(), frame.recovered(), profile_changed);
+	return {queued ? media::VideoVerdict::accepted : media::VideoVerdict::dropped, 0};
+}
+
+void StreamSession::on_video_gap()
+{
+	CHIAKI_LOGW(GetChiakiLog(), "A video frame could not be rebuilt");
+	emit FecFailure();
+}
+
+bool StreamSession::VideoPresented()
+{
+	const auto active = ActiveSession();
+	return active && active->video_presented().has_value();
+}
+
+void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
+{
+	if(!feedback.seat.is_first())
+		return;
+	using controllers::FeedbackIntensity;
+
+	if(const auto *haptics = feedback.get<controllers::HapticAudio>())
+	{
+		PushHapticsFrame(reinterpret_cast<const uint8_t *>(haptics->pcm.data()), haptics->pcm.size());
+	}
+	else if(const auto *rumble = feedback.get<controllers::Rumble>())
+	{
+		if(ps5_rumble_intensity < 0)
+			return;
+		uint8_t left = rumble->left;
+		uint8_t right = rumble->right;
+		uint8_t left_adj = left * rumble_multiplier;
+		uint8_t right_adj = right * rumble_multiplier;
+		QMetaObject::invokeMethod(this, [this, left, right, left_adj, right_adj]() {
+			for(auto controller : controllers)
+			{
+#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
+				if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
+#else
+				if(haptics_handheld < 1 && controller->IsHandheld())
+#endif
+					continue;
+				if(controller->IsDualSense() || controller->IsDualSenseEdge())
+					controller->SetRumble(left, right);
+				else
+					controller->SetRumble(left_adj, right_adj);
+			}
+		});
+	}
+	else if(const auto *lightbar = feedback.get<controllers::Lightbar>())
+	{
+		led_color[0] = lightbar->colour.red;
+		led_color[1] = lightbar->colour.green;
+		led_color[2] = lightbar->colour.blue;
+		uint8_t led_state[3];
+		memcpy(led_state, led_color, 3);
+		QMetaObject::invokeMethod(this, [this, led_state]() {
+			for(auto controller : controllers)
+				controller->ChangeLEDColor(led_state);
+		});
+	}
+	else if(const auto *player = feedback.get<controllers::PlayerLeds>())
+	{
+		player_index = player->player;
+		QMetaObject::invokeMethod(this, [this]() {
+			for(auto controller : controllers)
+				controller->ChangePlayerIndex(player_index);
+		});
+	}
+	else if(feedback.get<controllers::MotionReset>())
+	{
+	QMetaObject::invokeMethod(this, [this]() {
+		for(auto controller : controllers)
+			controller->resetMotionControls();
+	});
+#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
+	if(sdeck)
+	{
+		sdeck_accel_zero = AccelZero::active({sdeck_real_accel.offset().x, sdeck_real_accel.offset().y, sdeck_real_accel.offset().z}, false);
+		sdeck_orient_tracker = {};
+		sdeck_orient_tracker.update({sdeck_state.state().gyro_x, sdeck_state.state().gyro_y, sdeck_state.state().gyro_z}, {sdeck_real_accel.offset().x, sdeck_real_accel.offset().y, sdeck_real_accel.offset().z}, sdeck_accel_zero, static_cast<uint32_t>(chiaki_time_now_monotonic_us()));
+		sdeck_orient_tracker.apply(sdeck_state.state());
+	}
+#endif
+#if CHIAKI_GUI_ENABLE_SETSU
+	setsu_accel_zero = AccelZero::active({setsu_real_accel.offset().x, setsu_real_accel.offset().y, setsu_real_accel.offset().z}, false);
+	orient_tracker = {};
+	orient_tracker.update({setsu_state.state().gyro_x, setsu_state.state().gyro_y, setsu_state.state().gyro_z}, {setsu_real_accel.offset().x, setsu_real_accel.offset().y, setsu_real_accel.offset().z}, setsu_accel_zero, static_cast<uint32_t>(chiaki_time_now_monotonic_us()));
+	orient_tracker.apply(setsu_state.state());
+#endif
+	}
+	else if(const auto *haptic_intensity = feedback.get<controllers::HapticIntensity>())
+	{
+		switch(haptic_intensity->level)
+		{
+			case FeedbackIntensity::off:
+				ps5_rumble_intensity = -1;
+				rumble_multiplier = 0;
+				break;
+			case FeedbackIntensity::strong:
+				ps5_rumble_intensity = 0x00;
+				rumble_multiplier = 1.0;
+				break;
+			case FeedbackIntensity::weak:
+				ps5_rumble_intensity = 0x03;
+				rumble_multiplier = 0.33;
+				break;
+			case FeedbackIntensity::medium:
+				ps5_rumble_intensity = 0x02;
+				rumble_multiplier = 0.5;
+				break;
+		}
+		uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
+		uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
+		emit DualSenseIntensityChanged(trigger_intensity | rumble_intensity);
+	}
+	else if(const auto *trigger = feedback.get<controllers::TriggerIntensity>())
+	{
+		switch(trigger->level)
+		{
+			case FeedbackIntensity::off:
+				ps5_trigger_intensity = -1;
+				break;
+			case FeedbackIntensity::strong:
+				ps5_trigger_intensity = 0x00;
+				break;
+			case FeedbackIntensity::weak:
+				ps5_trigger_intensity = 0x90;
+				break;
+			case FeedbackIntensity::medium:
+				ps5_trigger_intensity = 0x60;
+				break;
+		}
+		uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
+		uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
+		emit DualSenseIntensityChanged(trigger_intensity | rumble_intensity);
+	}
+	else if(const auto *effects = feedback.get<controllers::TriggerEffects>())
+	{
+		if(ps5_trigger_intensity < 0)
+			return;
+		const controllers::TriggerEffects held = *effects;
+		QMetaObject::invokeMethod(this, [this, held]() {
+			for(auto controller : controllers)
+				controller->SetTriggerEffects(held.left.mode, held.left.parameters.data(), held.right.mode, held.right.parameters.data());
+		});
+	}
+}
+
+void StreamSession::SendControllerState(const ChiakiControllerState &state)
+{
+	// The session refuses input until it runs, and the next change sends the whole state anyway
+	if(const auto active = ActiveSession())
+		static_cast<void>(active->controllers().send(controllers::SeatNumber::first(), state.state()));
+}
+
+void StreamSession::SendMicFrame(const int16_t *pcm)
+{
+	if(!mic_encoder)
+		return;
+	const auto frame = mic_encoder->encode(media::MicrophoneEncoder::Pcm(pcm, media::MicrophoneEncoder::samples_per_frame * media::MicrophoneEncoder::channels));
+	if(!frame)
+	{
+		CHIAKI_LOGE(GetChiakiLog(), "Encoding microphone audio failed");
+		return;
+	}
+	if(const auto active = ActiveSession())
+		static_cast<void>(active->microphone().push(*frame));
+}
+
+void StreamSession::UpdateStatistics()
+{
+	const auto active = ActiveSession();
+	if(!active)
+		return;
+	const play::Statistics statistics = active->statistics();
+
+	const auto &link = statistics.link;
+	const double loss = link.reception.present ? link.reception.loss_ratio : link.video_metrics.loss_ratio;
+	if(packet_loss_history.size() > 10)
+		packet_loss_history.takeFirst();
+	packet_loss_history.append(loss);
+	double packet_loss = 0;
+	for(auto v : std::as_const(packet_loss_history))
+		packet_loss += v / packet_loss_history.size();
+	if(packet_loss != average_packet_loss)
+	{
+		average_packet_loss = packet_loss;
+		emit AveragePacketLossChanged();
+	}
+
+	const int32_t total = static_cast<int32_t>(statistics.video.lost);
+	if(total > pending_frames_lost)
+	{
+		frames_lost += total - pending_frames_lost;
+		emit FramesLostChanged();
+	}
+	pending_frames_lost = total;
+
+	if(!bitrate_timer.isValid())
+		bitrate_timer.start();
+	else if(bitrate_timer.elapsed() >= BITRATE_WINDOW_MS)
+	{
+		const double bits = static_cast<double>(statistics.video.bytes - bitrate_bytes) * 8.0;
+		const double bitrate = bits / static_cast<double>(bitrate_timer.restart()) / 1000.0;
+		bitrate_bytes = statistics.video.bytes;
+		if(bitrate != measured_bitrate)
+		{
+			measured_bitrate = bitrate;
+			emit MeasuredBitrateChanged();
+		}
 	}
 }
 
@@ -2580,22 +2893,14 @@ void StreamSession::HandleSDeckEvent(SDeckEvent *event)
 		case SDECK_EVENT_MOTION:
 			if(!vertical_sdeck)
 			{
-				chiaki_accel_new_zero_set_active(&sdeck_real_accel, event->motion.accel_x,
-				event->motion.accel_y, event->motion.accel_z, true);
-				chiaki_orientation_tracker_update(&sdeck_orient_tracker,
-					event->motion.gyro_x, event->motion.gyro_y, event->motion.gyro_z,
-					event->motion.accel_x, event->motion.accel_y, event->motion.accel_z,
-					&sdeck_accel_zero, false, chiaki_time_now_monotonic_us());
+				sdeck_real_accel = AccelZero::active({event->motion.accel_x, event->motion.accel_y, event->motion.accel_z}, true);
+				sdeck_orient_tracker.update({event->motion.gyro_x, event->motion.gyro_y, event->motion.gyro_z}, {event->motion.accel_x, event->motion.accel_y, event->motion.accel_z}, sdeck_accel_zero, static_cast<uint32_t>(chiaki_time_now_monotonic_us()));
 			}
 			else // swap y with z axis to use roll instead of yaw
 			{
 				// use calculated orient
-				chiaki_accel_new_zero_set_active(&sdeck_real_accel, event->motion.accel_x,
-				-event->motion.accel_z, event->motion.accel_y, true);
-				chiaki_orientation_tracker_update(&sdeck_orient_tracker,
-					event->motion.gyro_x, -event->motion.gyro_z, event->motion.gyro_y,
-					event->motion.accel_x, -event->motion.accel_z, event->motion.accel_y,
-					&sdeck_accel_zero, false, chiaki_time_now_monotonic_us());
+				sdeck_real_accel = AccelZero::active({event->motion.accel_x, -event->motion.accel_z, event->motion.accel_y}, true);
+				sdeck_orient_tracker.update({event->motion.gyro_x, -event->motion.gyro_z, event->motion.gyro_y}, {event->motion.accel_x, -event->motion.accel_z, event->motion.accel_y}, sdeck_accel_zero, static_cast<uint32_t>(chiaki_time_now_monotonic_us()));
 			}
 			sdeck_orient_dirty = true;
 			break;
@@ -2657,7 +2962,7 @@ void StreamSession::HandleSetsuEvent(SetsuEvent *event)
 					{
 						if(it.key().first == event->path)
 						{
-							chiaki_controller_state_stop_touch(&setsu_state, it.value());
+							setsu_state.stop_touch(it.value());
 							setsu_ids.erase(it++);
 						}
 						else
@@ -2670,7 +2975,7 @@ void StreamSession::HandleSetsuEvent(SetsuEvent *event)
 						break;
 					CHIAKI_LOGI(GetChiakiLog(), "Setsu Motion Device %s disconnected", event->path);
 					setsu_motion_device = nullptr;
-					chiaki_orientation_tracker_init(&orient_tracker);
+					orient_tracker = {};
 					orient_dirty = true;
 					break;
 			}
@@ -2682,7 +2987,7 @@ void StreamSession::HandleSetsuEvent(SetsuEvent *event)
 			{
 				if(it.key().first == setsu_device_get_path(event->dev) && it.key().second == event->touch.tracking_id)
 				{
-					chiaki_controller_state_stop_touch(&setsu_state, it.value());
+					setsu_state.stop_touch(it.value());
 					setsu_ids.erase(it);
 					break;
 				}
@@ -2694,180 +2999,59 @@ void StreamSession::HandleSetsuEvent(SetsuEvent *event)
 			auto it = setsu_ids.find(k);
 			if(it == setsu_ids.end())
 			{
-				int8_t cid = chiaki_controller_state_start_touch(&setsu_state, event->touch.x, event->touch.y);
+				int8_t cid = chiaki_touch_id(setsu_state.start_touch(event->touch.x, event->touch.y));
 				if(cid >= 0)
 					setsu_ids[k] = (uint8_t)cid;
 				else
 					break;
 			}
 			else
-				chiaki_controller_state_set_touch_pos(&setsu_state, it.value(), event->touch.x, event->touch.y);
+				setsu_state.move_touch(it.value(), event->touch.x, event->touch.y);
 			SendFeedbackState();
 			break;
 		}
 		case SETSU_EVENT_BUTTON_DOWN:
-			setsu_state.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+			setsu_state.state().buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 			break;
 		case SETSU_EVENT_BUTTON_UP:
-			setsu_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+			setsu_state.state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 			break;
 		case SETSU_EVENT_MOTION:
-			chiaki_accel_new_zero_set_active(&sdeck_real_accel, event->motion.accel_x,
-			event->motion.accel_y, event->motion.accel_z, true);
-			chiaki_orientation_tracker_update(&orient_tracker,
-					event->motion.gyro_x, event->motion.gyro_y, event->motion.gyro_z,
-					event->motion.accel_x, event->motion.accel_y, event->motion.accel_z,
-					&setsu_accel_zero, false, event->motion.timestamp);
+			sdeck_real_accel = AccelZero::active({event->motion.accel_x, event->motion.accel_y, event->motion.accel_z}, true);
+			orient_tracker.update({event->motion.gyro_x, event->motion.gyro_y, event->motion.gyro_z}, {event->motion.accel_x, event->motion.accel_y, event->motion.accel_z}, setsu_accel_zero, static_cast<uint32_t>(event->motion.timestamp));
 			orient_dirty = true;
 			break;
 	}
 }
 #endif
 
-ChiakiErrorCode StreamSession::InitiatePsnConnection(QString psn_token)
-{
-	ChiakiLog *log = GetChiakiLog();
-	holepunch_session = chiaki_holepunch_session_init(psn_token.toUtf8().constData(), log);
-	if(!holepunch_session)
-	{
-		CHIAKI_LOGE(log, "!! Failed to initialize session");
-		return CHIAKI_ERR_MEMORY;
-	}
-	chiaki_holepunch_session_force_port_guessing(
-			holepunch_session,
-			port_guessing_enabled);
-	chiaki_holepunch_session_set_port_guessing_ports(
-				holepunch_session,
-				port_guess_count);
-	chiaki_holepunch_session_set_port_guessing_socks(
-			holepunch_session,
-			port_guess_socket_count);
-	return CHIAKI_ERR_SUCCESS;
-}
-
-ChiakiErrorCode StreamSession::ConnectPsnConnection(QString duid, bool ps5)
-{
-	ChiakiLog *log = GetChiakiLog();
-	if(ps5)
-		CHIAKI_LOGI(log, "Duid: %s", duid.toUtf8().constData());
-	size_t duid_len = duid.size();
-	size_t duid_bytes_len = duid_len / 2;
-	size_t duid_bytes_lenr = duid_bytes_len;
-	uint8_t duid_bytes[duid_bytes_len];
-	memset(duid_bytes, 0, duid_bytes_len);
-	parse_hex(duid_bytes, &duid_bytes_lenr, duid.toUtf8().constData(), duid_len);
-	if(duid_bytes_len != duid_bytes_lenr)
-	{
-		CHIAKI_LOGE(log, "Couldn't convert duid string to bytes got size mismatch");
-		return CHIAKI_ERR_INVALID_DATA;
-	}
-	ChiakiHolepunchConsoleType console_type = ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4;
-	ChiakiErrorCode err = chiaki_holepunch_upnp_discover(holepunch_session);
-	if(err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to run upnp discover");
-		return err;
-	}
-	err = chiaki_holepunch_session_create(holepunch_session);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to create session");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Created session");
-	err = holepunch_session_create_offer(holepunch_session);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to create offer msg for ctrl connection");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Created offer msg for ctrl connection");
-	err = chiaki_holepunch_session_start(holepunch_session, duid_bytes, console_type);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to start session");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Started session");
-
-	err = chiaki_holepunch_session_punch_hole(holepunch_session, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
-	if (err != CHIAKI_ERR_SUCCESS)
-	{
-		CHIAKI_LOGE(log, "!! Failed to punch hole for control connection.");
-		return err;
-	}
-	CHIAKI_LOGI(log, ">> Punched hole for control connection!");
-	return err;
-}
-
-void StreamSession::CancelPsnConnection(bool stop_thread)
-{
-	chiaki_holepunch_main_thread_cancel(holepunch_session, stop_thread);
-}
-
-void StreamSession::TriggerFfmpegFrameAvailable()
-{
-	emit FfmpegFrameAvailable();
-	if(measured_bitrate != session.stream_connection.measured_bitrate)
-	{
-		measured_bitrate = session.stream_connection.measured_bitrate;
-		emit MeasuredBitrateChanged();
-	}
-}
-
 bool StreamSession::RequestIDR()
 {
-	ChiakiErrorCode err = chiaki_session_request_idr(&session);
-	if(err == CHIAKI_ERR_SUCCESS)
-	{
-		if(session.stream_connection.video_receiver)
-			chiaki_video_receiver_set_waiting_for_idr(session.stream_connection.video_receiver, true);
+	const auto active = ActiveSession();
+	if(active && active->request_keyframe())
 		return true;
-	}
-	CHIAKI_LOGW(log.GetChiakiLog(), "StreamSession failed to request IDR frame: %s", chiaki_error_string(err));
+	CHIAKI_LOGW(log.GetChiakiLog(), "StreamSession failed to request IDR frame");
 	return false;
 }
 
 class StreamSessionPrivate
 {
 	public:
-		static void InitAudio(StreamSession *session, uint32_t channels, uint32_t rate)
-		{
-			QMetaObject::invokeMethod(session, "InitAudio", Qt::ConnectionType::BlockingQueuedConnection, Q_ARG(unsigned int, channels), Q_ARG(unsigned int, rate));
-		}
-
 		static void InitMic(StreamSession *session, uint32_t channels, uint32_t rate)
 		{
 			QMetaObject::invokeMethod(session, "InitMic", Qt::ConnectionType::BlockingQueuedConnection, Q_ARG(unsigned int, channels), Q_ARG(unsigned int, rate));
 		}
 
-		static void PushAudioFrame(StreamSession *session, int16_t *buf, size_t samples_count)	{ session->PushAudioFrame(buf, samples_count); }
-		static void PushHapticsFrame(StreamSession *session, uint8_t *buf, size_t buf_size)	{ session->PushHapticsFrame(buf, buf_size); }
 #ifdef Q_OS_MACOS
 		static void SetMicAuthorization(StreamSession *session, Authorization authorization)                 { session->SetMicAuthorization(authorization); }
 #endif
-		static void CantDisplayMessage(StreamSession *session, bool cant_display)	{session->CantDisplayMessage(cant_display); }
-		static void Event(StreamSession *session, ChiakiEvent *event)							{ session->Event(event); }
 #if CHIAKI_GUI_ENABLE_SETSU
 		static void HandleSetsuEvent(StreamSession *session, SetsuEvent *event)					{ session->HandleSetsuEvent(event); }
 #endif
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 		static void HandleSDeckEvent(StreamSession *session, SDeckEvent *event)					{ session->HandleSDeckEvent(event); }
 #endif
-		static void TriggerFfmpegFrameAvailable(StreamSession *session)							{ session->TriggerFfmpegFrameAvailable(); }
 };
-
-static void AudioSettingsCb(uint32_t channels, uint32_t rate, void *user)
-{
-	auto session = reinterpret_cast<StreamSession *>(user);
-	StreamSessionPrivate::InitAudio(session, channels, rate);
-}
-
-static void AudioFrameCb(int16_t *buf, size_t samples_count, void *user)
-{
-	auto session = reinterpret_cast<StreamSession *>(user);
-	StreamSessionPrivate::PushAudioFrame(session, buf, samples_count);
-}
 
 #ifdef Q_OS_MACOS
 static void MacMicRequestCb(Authorization authorization, void *user)
@@ -2876,24 +3060,6 @@ static void MacMicRequestCb(Authorization authorization, void *user)
 	StreamSessionPrivate::SetMicAuthorization(session, authorization);
 }
 #endif
-
-static void HapticsFrameCb(uint8_t *buf, size_t buf_size, void *user)
-{
-	auto session = reinterpret_cast<StreamSession *>(user);
-	StreamSessionPrivate::PushHapticsFrame(session, buf, buf_size);
-}
-
-static void CantDisplayCb(void *user, bool cant_display)
-{
-	auto session = reinterpret_cast<StreamSession *>(user);
-	StreamSessionPrivate::CantDisplayMessage(session, cant_display);
-}
-
-static void EventCb(ChiakiEvent *event, void *user)
-{
-	auto session = reinterpret_cast<StreamSession *>(user);
-	StreamSessionPrivate::Event(session, event);
-}
 
 #if CHIAKI_GUI_ENABLE_SETSU
 static void SessionSetsuCb(SetsuEvent *event, void *user)
@@ -2910,9 +3076,3 @@ static void SessionSDeckCb(SDeckEvent *event, void *user)
 	StreamSessionPrivate::HandleSDeckEvent(session, event);
 }
 #endif
-
-static void FfmpegFrameCb(ChiakiFfmpegDecoder *decoder, void *user)
-{
-	auto session = reinterpret_cast<StreamSession *>(user);
-	StreamSessionPrivate::TriggerFfmpegFrameAvailable(session);
-}

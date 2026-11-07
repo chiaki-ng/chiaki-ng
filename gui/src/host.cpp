@@ -45,21 +45,6 @@ RegisteredHost::RegisteredHost(ChiakiTarget target, const HostMAC &server_mac, c
 	memcpy(this->rp_key, rp_key.constData(), qMin(sizeof(this->rp_key), static_cast<size_t>(rp_key.size())));
 }
 
-RegisteredHost::RegisteredHost(const ChiakiRegisteredHost &chiaki_host)
-	: server_mac(chiaki_host.server_mac)
-{
-	target = chiaki_host.target;
-	ap_ssid = chiaki_host.ap_ssid;
-	ap_bssid = chiaki_host.ap_bssid;
-	ap_key = chiaki_host.ap_key;
-	ap_name = chiaki_host.ap_name;
-	server_nickname = chiaki_host.server_nickname;
-	memcpy(rp_regist_key, chiaki_host.rp_regist_key, sizeof(rp_regist_key));
-	rp_key_type = chiaki_host.rp_key_type;
-	memcpy(rp_key, chiaki_host.rp_key, sizeof(rp_key));
-	console_pin = QString::number(chiaki_host.console_pin);
-}
-
 void RegisteredHost::KeepAppFields(const RegisteredHost &previous)
 {
 	ap_ssid = previous.ap_ssid;

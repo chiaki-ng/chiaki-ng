@@ -3,23 +3,22 @@
 #ifndef CHIAKI_STREAMSESSION_H
 #define CHIAKI_STREAMSESSION_H
 
-#include <chiaki/session.h>
-#include <chiaki/opusdecoder.h>
-#include <chiaki/opusencoder.h>
-#include <chiaki/ffmpegdecoder.h>
+#include "chiakitypes.h"
+#include "videodecoder.h"
 
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-#include <chiaki/pidecoder.h>
-#endif
+#include <libchiaking/play.hpp>
+#include <libchiaking/users.hpp>
+
+#include <atomic>
+#include <memory>
+#include <optional>
 
 #if CHIAKI_GUI_ENABLE_SETSU
 #include <setsu.h>
-#include <chiaki/orientation.h>
 #endif
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 #include <sdeck.h>
-#include <chiaki/orientation.h>
 #endif
 
 // Using Q_OS_MACOS instead of __APPLE__ doesn't work for the necessary enums to be included
@@ -48,6 +47,7 @@
 #include <speex/speex_preprocess.h>
 #endif
 
+class CoreLibrary;
 class QKeyEvent;
 class Settings;
 
@@ -70,6 +70,7 @@ class SdeckHapticsWorker;
 	struct StreamSessionConnectInfo
 	{
 		Settings *settings;
+		CoreLibrary *core = nullptr;
 		QMap<Qt::Key, int> key_map;
 		Decoder decoder;
 		QString hw_decoder;
@@ -116,8 +117,6 @@ class SdeckHapticsWorker;
 		int32_t echo_suppress_level;
 #endif
 		QString duid;
-		QString psn_token;
-		QString psn_account_id;
 		uint16_t dpad_touch_increment;
 		uint dpad_touch_shortcut1;
 		uint dpad_touch_shortcut2;
@@ -147,7 +146,7 @@ struct MicBuf
 	uint32_t current_byte;
 };
 
-class StreamSession : public QObject
+class StreamSession : public QObject, private libchiaking::media::MediaSink, private libchiaking::play::SessionEvents
 {
 	friend class StreamSessionPrivate;
 
@@ -162,15 +161,27 @@ class StreamSession : public QObject
 
 	private:
 		SessionLog log;
-		ChiakiSession session;
-		ChiakiOpusDecoder opus_decoder;
-		ChiakiOpusEncoder opus_encoder;
+		CoreLibrary *core;
+		libchiaking::play::Preferences preferences;
+		ChiakiTarget target;
+		QString nickname;
+		QByteArray regist_key;
+		QByteArray morning;
+		QString duid;
+		bool auto_regist;
+		std::shared_ptr<libchiaking::consoles::Console> console_to_play;
+		libchiaking::platform::StopSource start_stop;
+		QThread *session_thread = nullptr;
+		mutable QMutex core_session_mutex;
+		std::shared_ptr<libchiaking::play::Session> core_session;
+		std::optional<libchiaking::media::AudioDecoder> audio_decoder;
+		libchiaking::media::AudioFormat audio_format;
+		bool audio_raw_pcm = false;
+		std::atomic<bool> audio_ready = false;
+		std::optional<libchiaking::media::MicrophoneEncoder> mic_encoder;
 		bool connected;
 		bool muted;
 		bool mic_connected;
-		bool port_guessing_enabled;
-		int port_guess_count;
-		int port_guess_socket_count;
 #ifdef Q_OS_MACOS
 		bool mic_authorization;
 #endif
@@ -179,6 +190,8 @@ class StreamSession : public QObject
 		QString host;
 		int audio_volume;
 		double measured_bitrate = 0;
+		QElapsedTimer bitrate_timer;
+		uint64_t bitrate_bytes = 0;
 		double average_packet_loss = 0;
 		int32_t frames_lost = 0;
 		int32_t pending_frames_lost = 0;
@@ -198,8 +211,8 @@ class StreamSession : public QObject
 		QMap<QPair<QString, SetsuTrackingId>, uint8_t> setsu_ids;
 		ChiakiControllerState setsu_state;
 		SetsuDevice *setsu_motion_device;
-		ChiakiOrientationTracker orient_tracker;
-		ChiakiAccelNewZero setsu_accel_zero, setsu_real_accel;
+		libchiaking::controllers::OrientationTracker orient_tracker;
+		libchiaking::controllers::AccelZero setsu_accel_zero, setsu_real_accel;
 		bool orient_dirty;
 #endif
 
@@ -210,8 +223,8 @@ class StreamSession : public QObject
 		SdeckHapticsWorker *sdeck_haptics_worker = nullptr;
 		ChiakiControllerState sdeck_state;
 		bool enable_steamdeck_haptics;
-		ChiakiOrientationTracker sdeck_orient_tracker;
-		ChiakiAccelNewZero sdeck_accel_zero, sdeck_real_accel;
+		libchiaking::controllers::OrientationTracker sdeck_orient_tracker;
+		libchiaking::controllers::AccelZero sdeck_accel_zero, sdeck_real_accel;
 		bool sdeck_orient_dirty;
 		bool vertical_sdeck;
 #endif
@@ -241,13 +254,8 @@ class StreamSession : public QObject
 		QElapsedTimer double_tap_timer;
 		RumbleHapticsIntensity rumble_haptics_intensity;
 		bool start_mic_unmuted;
-		bool session_started;
 
-		ChiakiFfmpegDecoder *ffmpeg_decoder;
-		void TriggerFfmpegFrameAvailable();
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-		ChiakiPiDecoder *pi_decoder;
-#endif
+		std::unique_ptr<VideoDecoder> video_decoder;
 
 		QString audio_out_device_name;
 		QString audio_in_device_name;
@@ -267,7 +275,6 @@ class StreamSession : public QObject
 		bool audio_out_drain_requested = false;
 		size_t haptics_buffer_size;
 		unsigned int audio_buffer_size;
-		ChiakiHolepunchSession holepunch_session;
 #if CHIAKI_GUI_ENABLE_SPEEX
 		SpeexEchoState *echo_state;
 		SpeexPreprocessState *preprocess_state;
@@ -301,10 +308,34 @@ class StreamSession : public QObject
 		void AudioOutDrainThreadMain();
 		void QueueAudioOutData(const QByteArray &audio_data);
 		void DrainAudioOutRingBuffer();
-		void PushAudioFrame(int16_t *buf, size_t samples_count);
-		void PushHapticsFrame(uint8_t *buf, size_t buf_size);
+		void PushAudioFrame(const int16_t *buf, size_t samples_count);
+		void PushHapticsFrame(const uint8_t *buf, size_t buf_size);
 		void CantDisplayMessage(bool cant_display);
-		ChiakiErrorCode InitiatePsnConnection(QString psn_token);
+		void SendControllerState(const ChiakiControllerState &state);
+		void SendMicFrame(const int16_t *pcm);
+		bool ConfigureAudio(const libchiaking::media::AudioFormat &format, bool raw_pcm);
+		void UpdateStatistics();
+		enum class PsnFailure { None, ConsoleUnreachable, Other };
+		void SessionEnded(ChiakiQuitReason reason, const QString &reason_str, PsnFailure psn_failure);
+
+		void RunSession(libchiaking::platform::StopToken stop);
+		auto StartOnCore(const libchiaking::platform::StopToken &stop)
+			-> libchiaking::Expected<std::shared_ptr<libchiaking::play::Session>, libchiaking::play::StartRefusal>;
+		std::shared_ptr<libchiaking::consoles::Console> PairOverInternet(const libchiaking::platform::StopToken &stop, libchiaking::users::PsUser &user);
+		std::shared_ptr<libchiaking::play::Session> ActiveSession() const;
+
+		// What the core calls, on the session's own threads. None of these may wait for the main
+		// thread: it waits for the session when it stops one.
+		void on_stream_description(const libchiaking::media::StreamDescription &description) override;
+		libchiaking::media::VideoResult on_video(const libchiaking::media::VideoUnit &unit) override;
+		void on_video_gap() override;
+		libchiaking::media::AudioResult on_audio(const libchiaking::media::AudioUnit &unit) override;
+		void on_feedback(const libchiaking::controllers::ControllerFeedback &feedback) override;
+		void on_state(libchiaking::play::SessionState state) override;
+		void on_ended(const libchiaking::play::Outcome &outcome) override;
+		void on_connect_progress(const libchiaking::play::ConnectProgress &progress) override;
+		void on_login_pin_needed(bool previous_was_wrong) override;
+		void on_picture_blocked(bool blocked) override;
 #ifdef Q_OS_MACOS
 		void SetMicAuthorization(Authorization authorization);
 #endif
@@ -322,7 +353,6 @@ class StreamSession : public QObject
 		void InitAudio(unsigned int channels, unsigned int rate);
 		void InitMic(unsigned int channels, unsigned int rate);
 		void InitHaptics();
-		void Event(ChiakiEvent *event);
 		void DisconnectHaptics();
 		void ConnectHaptics();
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
@@ -356,15 +386,12 @@ class StreamSession : public QObject
 		void SetMuted(bool enable)	{ if (enable != muted) ToggleMute(); }
 		void SetAudioVolume(int volume) { audio_volume = volume; }
 		bool GetCantDisplay()	{ return cant_display; }
-		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);
-		void CancelPsnConnection(bool stop_thread);
 
 		ChiakiLog *GetChiakiLog()				{ return log.GetChiakiLog(); }
 		QList<Controller *> GetControllers()	{ return controllers.values(); }
-		ChiakiFfmpegDecoder *GetFfmpegDecoder()	{ return ffmpeg_decoder; }
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-		ChiakiPiDecoder *GetPiDecoder()	{ return pi_decoder; }
-#endif
+		VideoDecoder *GetVideoDecoder()	{ return video_decoder.get(); }
+		// False once the session has ended, when a decoded frame should no longer be shown
+		bool VideoPresented();
 		void HandleKeyboardEvent(QKeyEvent *event);
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
 		void HandleDpadTouchEvent(ChiakiControllerState *state, bool placeholder = false);
@@ -390,7 +417,9 @@ class StreamSession : public QObject
 		void SessionQuit(ChiakiQuitReason reason, const QString &reason_str);
 		void LoginPINRequested(bool incorrect);
 		void DataHolepunchProgress(bool finished);
-		void AutoRegistSucceeded(const ChiakiRegisteredHost &host);
+		void AutoRegistSucceeded(const HostMAC &mac, const QString &nickname);
+		void ConsoleLinking();
+		void PsnConnectFailed(bool console_unreachable);
 		void NicknameReceived(QString nickname);
 		void ConnectedChanged();
 		void MeasuredBitrateChanged();

@@ -2,7 +2,6 @@
 #define PSNTOKEN_H
 
 #include "settings.h"
-#include "chiaki/log.h"
 
 #include <ostream>
 #include <QNetworkReply>

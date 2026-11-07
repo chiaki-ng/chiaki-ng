@@ -40,7 +40,8 @@ QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObje
     });
 
     connect(controller, &Controller::StateChanged, this, [this]() {
-        auto state = controller->GetState();
+        const auto input = controller->GetState();
+        const auto &state = input.state();
         auto buttons = state.buttons;
 
         if (state.left_x > 30000)

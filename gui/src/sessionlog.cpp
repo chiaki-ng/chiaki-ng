@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <sessionlog.h>
-#include <chiaki/log.h>
 
 #include <QStandardPaths>
 #include <QDir>
@@ -40,7 +39,7 @@ SessionLog::SessionLog(StreamSession *session, uint32_t level_mask, const QStrin
 		}
 	}
 
-	CHIAKI_LOGI(&log, "Chiaki Version " CHIAKI_VERSION);
+	CHIAKI_LOGI(&log, "chiaki-ng Version " CHIAKI_VERSION);
 }
 
 SessionLog::~SessionLog()
