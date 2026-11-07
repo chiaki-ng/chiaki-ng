@@ -10,6 +10,7 @@
 #include <libchiaking/users.hpp>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -69,8 +70,13 @@ class SdeckHapticsWorker;
 
 	struct StreamSessionConnectInfo
 	{
+		using SessionStarter = std::function<libchiaking::Expected<std::shared_ptr<libchiaking::play::Session>, libchiaking::play::StartRefusal>(
+			libchiaking::media::MediaSink &, libchiaking::play::SessionEvents &, const libchiaking::play::Preferences &)>;
+
 		Settings *settings;
 		CoreLibrary *core = nullptr;
+		// Starts the session instead of the console, for tests to run one with nothing to connect to
+		SessionStarter starter;
 		QMap<Qt::Key, int> key_map;
 		QString hw_decoder;
 		AVBufferRef *hw_device_ctx;
@@ -161,6 +167,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 	private:
 		SessionLog log;
 		CoreLibrary *core;
+		StreamSessionConnectInfo::SessionStarter starter;
 		libchiaking::play::Preferences preferences;
 		ChiakiTarget target;
 		QString nickname;

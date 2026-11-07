@@ -13,3 +13,29 @@ chiaki_test(chiaki-corestores-test corestores_test.cpp ../gui/src/corestores.cpp
 
 chiaki_test(chiaki-videodecoder-test videodecoder_test.cpp ../gui/src/videodecoder.cpp ../gui/src/chiakitypes.cpp)
 target_link_libraries(chiaki-videodecoder-test FFMPEG::avcodec FFMPEG::avutil)
+
+# The real session on the core's scripted link, so no console is needed. Keeps its settings in a
+# temporary folder: the app's own would otherwise be read and written.
+chiaki_test(chiaki-streamsession-test streamsession_test.cpp
+	../gui/src/chiakitypes.cpp
+	../gui/src/controllermanager.cpp
+	../gui/src/corelibrary.cpp
+	../gui/src/corestores.cpp
+	../gui/src/host.cpp
+	../gui/src/sessionlog.cpp
+	../gui/src/settings.cpp
+	../gui/src/streamsession.cpp
+	../gui/src/videodecoder.cpp
+	../gui/include/controllermanager.h
+	../gui/include/corelibrary.h
+	../gui/include/settings.h
+	../gui/include/streamsession.h)
+target_compile_definitions(chiaki-streamsession-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+if(APPLE)
+	enable_language(OBJCXX)
+	target_sources(chiaki-streamsession-test PRIVATE ../gui/src/macMicPermission.m)
+	target_link_libraries(chiaki-streamsession-test "-framework AVFoundation")
+endif()
+find_package(Qt6 REQUIRED COMPONENTS Gui)
+target_link_libraries(chiaki-streamsession-test Qt::Gui FFMPEG::avcodec FFMPEG::avutil SDL2::SDL2 libchiaking::media_opus)
+set_tests_properties(chiaki-streamsession-test PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy;QT_QPA_PLATFORM=offscreen")

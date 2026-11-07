@@ -527,6 +527,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	: QObject(parent),
 		log(this, connect_info.log_level_mask, connect_info.log_file, connect_info.log_sanitize),
 	core(connect_info.core),
+	starter(connect_info.starter),
 	preferences(PreferencesOf(connect_info)),
 	target(connect_info.target),
 	nickname(connect_info.nickname),
@@ -903,6 +904,8 @@ auto StreamSession::StartOnCore(const platform::StopToken &stop)
 	-> libchiaking::Expected<std::shared_ptr<play::Session>, play::StartRefusal>
 {
 	using play::StartRefusal;
+	if(starter)
+		return starter(*this, *this, preferences);
 	if(duid.isEmpty())
 	{
 		const auto player = console_to_play ? core->PlayerOf(*console_to_play) : nullptr;
