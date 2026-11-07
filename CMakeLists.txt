@@ -198,6 +198,16 @@ if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
 	include(MiniupnpcExternalProject)
 endif()
 
+# The Qt app is a Remote Play client: like the Swift app it leaves out session sharing and
+# PS5 cloud launches, which need frontend work this app does not have.
+set(BUILD_SHARED_LIBS OFF)
+set(LIBCHIAKING_KAKUSAN OFF CACHE BOOL "Build Kakusan session sharing" FORCE)
+set(LIBCHIAKING_PS5_CLOUD_LAUNCH OFF CACHE BOOL "Allow PS5 cloud launches" FORCE)
+set(LIBCHIAKING_CURL ON CACHE BOOL "libchiaking curl provider" FORCE)
+set(LIBCHIAKING_CRYPTO_OPENSSL ON CACHE BOOL "libchiaking OpenSSL provider" FORCE)
+# Excluded so that its install rules, which ship the library to other frontends, stay out of our packages
+add_subdirectory(lib/chiaki-ng-core EXCLUDE_FROM_ALL)
+
 add_subdirectory(lib)
 
 if(CHIAKI_ENABLE_CLI)

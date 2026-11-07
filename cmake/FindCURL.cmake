@@ -71,6 +71,16 @@ Hints
 
 #]=======================================================================]
 
+# The bundled curl in third-party/ is a target of this build, so nothing is installed to find.
+# It is configured with HTTP, HTTPS and WebSockets, which is what every caller asks for.
+if(TARGET CURL::libcurl)
+  set(CURL_FOUND TRUE)
+  foreach(component IN LISTS CURL_FIND_COMPONENTS)
+    set(CURL_${component}_FOUND TRUE)
+  endforeach()
+  return()
+endif()
+
 cmake_policy(PUSH)
 if (CMAKE_VERSION VERSION_LESS 3.29)
   message("Not setting CMP0159")

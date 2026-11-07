@@ -88,6 +88,12 @@ if (NOT CHIAKI_IS_SWITCH)
 		endif()
 		add_subdirectory("${CHIAKI_CURL_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/curl")
 		# Exported library is CURL::libcurl_static
+		# The core's export names every target it links, so curl has to be in an export set
+		# too. The component is left out of normal installs, so nothing here is installed.
+		install(TARGETS libcurl_static EXPORT ChiakiBundledCurl
+			ARCHIVE DESTINATION lib COMPONENT chiaki-bundled-curl EXCLUDE_FROM_ALL)
+		install(EXPORT ChiakiBundledCurl NAMESPACE CURL:: DESTINATION lib/cmake/chiaki-bundled-curl
+			COMPONENT chiaki-bundled-curl EXCLUDE_FROM_ALL)
 	endif()
 endif()
 
