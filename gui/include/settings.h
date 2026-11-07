@@ -3,7 +3,7 @@
 #ifndef CHIAKI_SETTINGS_H
 #define CHIAKI_SETTINGS_H
 
-#include <chiaki/session.h>
+#include "chiakitypes.h"
 
 #include "host.h"
 
@@ -485,6 +485,13 @@ class Settings : public QObject
 		QString GetPsnAccountId() const;
 		void SetPsnAccountId(QString account_id);
 
+		// Only asked for when registering a PS4 below system software 7.0
+		QString GetPsnOnlineId() const;
+		void SetPsnOnlineId(QString online_id);
+
+		QString GetPsnDeviceId() const;
+		void SetPsnDeviceId(QString device_id);
+
 		QString GetTimeFormat() const     { return time_format; }
 		void ClearKeyMapping();
 
@@ -747,6 +754,7 @@ class Settings : public QObject
 
 	signals:
 		void RegisteredHostsUpdated();
+		void PsnSignInUpdated();
 		void HiddenHostsUpdated();
 		void ManualHostsUpdated();
 		void ControllerMappingsUpdated();

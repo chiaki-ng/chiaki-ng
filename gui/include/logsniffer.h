@@ -3,7 +3,7 @@
 #ifndef CHIAKI_LOG_SNIFFER_H
 #define CHIAKI_LOG_SNIFFER_H
 
-#include <chiaki/controller.h>
+#include "chiakitypes.h"
 
 #include <QObject>
 #include <QSet>

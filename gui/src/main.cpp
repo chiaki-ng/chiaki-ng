@@ -26,9 +26,9 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <chiaki-cli.h>
 #endif
 
-#include <chiaki/session.h>
-#include <chiaki/regist.h>
-#include <chiaki/base64.h>
+
+#define REGIST_KEY_SIZE 16
+#define MORNING_SIZE 16
 
 #include <stdio.h>
 #include <string.h>
@@ -42,7 +42,6 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <QSurfaceFormat>
 
 Q_DECLARE_METATYPE(ChiakiLogLevel)
-Q_DECLARE_METATYPE(ChiakiRegistEventType)
 
 #if defined(CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE) && defined(Q_OS_LINUX)
 #include <QtPlugin>
@@ -70,7 +69,6 @@ int real_main(int argc, char *argv[])
 	qRegisterMetaType<RegisteredHost>();
 	qRegisterMetaType<HostMAC>();
 	qRegisterMetaType<ChiakiQuitReason>();
-	qRegisterMetaType<ChiakiRegistEventType>();
 	qRegisterMetaType<ChiakiLogLevel>();
 
 	QGuiApplication::setOrganizationName("Chiaki");
@@ -121,13 +119,6 @@ int real_main(int argc, char *argv[])
 	if (qEnvironmentVariableIsSet("SteamDeck"))
 		qputenv("QT_IM_MODULE", "sdinput");
 #endif
-
-	ChiakiErrorCode err = chiaki_lib_init();
-	if(err != CHIAKI_ERR_SUCCESS)
-	{
-		fprintf(stderr, "Chiaki lib init failed: %s\n", chiaki_error_string(err));
-		return 1;
-	}
 
     SDL_SetHint(SDL_HINT_APP_NAME, "chiaki-ng");
 
@@ -265,21 +256,21 @@ int real_main(int argc, char *argv[])
 		{
 			// TODO: explicit option for target
 			regist_key = parser.value(regist_key_option).toUtf8();
-			if(regist_key.length() > sizeof(ChiakiConnectInfo::regist_key))
+			if(regist_key.length() > REGIST_KEY_SIZE)
 			{
 				printf("Given regist key is too long (expected size <=%llu, got %" PRIdQSIZETYPE")\n",
-					(unsigned long long)sizeof(ChiakiConnectInfo::regist_key),
+					(unsigned long long)REGIST_KEY_SIZE,
 					regist_key.length());
 				return 1;
 			}
-			regist_key += QByteArray(sizeof(ChiakiConnectInfo::regist_key) - regist_key.length(), 0);
+			regist_key += QByteArray(REGIST_KEY_SIZE - regist_key.length(), 0);
 			morning = QByteArray::fromBase64(parser.value(morning_option).toUtf8());
-			if(morning.length() != sizeof(ChiakiConnectInfo::morning))
+			if(morning.length() != MORNING_SIZE)
 			{
 				printf("Given morning has invalid size (expected %llu, got %" PRIdQSIZETYPE")\n",
-					(unsigned long long)sizeof(ChiakiConnectInfo::morning),
+					(unsigned long long)MORNING_SIZE,
 					morning.length());
-				printf("Given morning has invalid size (expected %llu)", (unsigned long long)sizeof(ChiakiConnectInfo::morning));
+				printf("Given morning has invalid size (expected %llu)", (unsigned long long)MORNING_SIZE);
 				return 1;
 			}
 		}

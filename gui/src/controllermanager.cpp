@@ -128,6 +128,8 @@ static QSet<QPair<uint16_t, uint16_t>> chiaki_steam_virtual_controller_ids({
 
 static ControllerManager *instance = nullptr;
 
+using libchiaking::controllers::AccelZero;
+
 #define UPDATE_INTERVAL_MS 4
 #define MOVE_CHECK_MS 1000
 
@@ -370,10 +372,10 @@ Controller::Controller(int device_id, ControllerManager *manager)
 {
 	this->id = device_id;
 	this->manager = manager;
-	chiaki_orientation_tracker_init(&this->orientation_tracker);
-	chiaki_accel_new_zero_set_inactive(&this->accel_zero, false);
-	chiaki_accel_new_zero_set_inactive(&this->real_accel, true);
-	chiaki_controller_state_set_idle(&this->state);
+	orientation_tracker = {};
+	accel_zero = AccelZero::inactive(false);
+	real_accel = AccelZero::inactive(true);
+	state.set_idle();
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	controller = nullptr;
@@ -570,7 +572,7 @@ inline bool Controller::HandleButtonEvent(SDL_ControllerButtonEvent event) {
 	if(event.type == SDL_CONTROLLERBUTTONDOWN)
 	{
 		if(!micbutton_push)
-			state.buttons |= ps_btn;
+			state.state().buttons |= ps_btn;
 	}
 	else
 	{
@@ -581,7 +583,7 @@ inline bool Controller::HandleButtonEvent(SDL_ControllerButtonEvent event) {
 			return false;
 		}
 		else
-			state.buttons &= ~ps_btn;
+			state.state().buttons &= ~ps_btn;
 	}
 	return true;
 }
@@ -590,22 +592,22 @@ inline bool Controller::HandleAxisEvent(SDL_ControllerAxisEvent event) {
 	switch(event.axis)
 	{
 		case SDL_CONTROLLER_AXIS_TRIGGERLEFT:
-			state.l2_state = (uint8_t)(event.value >> 7);
+			state.state().l2 = (uint8_t)(event.value >> 7);
 			break;
 		case SDL_CONTROLLER_AXIS_TRIGGERRIGHT:
-			state.r2_state = (uint8_t)(event.value >> 7);
+			state.state().r2 = (uint8_t)(event.value >> 7);
 			break;
 		case SDL_CONTROLLER_AXIS_LEFTX:
-			state.left_x = event.value;
+			state.state().left_x = event.value;
 			break;
 		case SDL_CONTROLLER_AXIS_LEFTY:
-			state.left_y = event.value;
+			state.state().left_y = event.value;
 			break;
 		case SDL_CONTROLLER_AXIS_RIGHTX:
-			state.right_x = event.value;
+			state.state().right_x = event.value;
 			break;
 		case SDL_CONTROLLER_AXIS_RIGHTY:
-			state.right_y = event.value;
+			state.state().right_y = event.value;
 			break;
 		default:
 			return false;
@@ -623,25 +625,20 @@ inline bool Controller::HandleSensorEvent(SDL_ControllerSensorEvent event)
 			accel_x = event.data[0] / SDL_STANDARD_GRAVITY;
 			accel_y = event.data[1] / SDL_STANDARD_GRAVITY;
 			accel_z = event.data[2] / SDL_STANDARD_GRAVITY;
-			chiaki_accel_new_zero_set_active(&this->real_accel,
-			accel_x, accel_y, accel_z, true);
-			chiaki_orientation_tracker_update(
-				&orientation_tracker, state.gyro_x, state.gyro_y, state.gyro_z,
-				accel_x, accel_y, accel_z, &accel_zero, false, event.timestamp * 1000);
+			real_accel = AccelZero::active({accel_x, accel_y, accel_z}, true);
+			orientation_tracker.update({state.state().gyro_x, state.state().gyro_y, state.state().gyro_z}, {accel_x, accel_y, accel_z}, accel_zero, static_cast<uint32_t>(event.timestamp * 1000));
 			break;
 		case SDL_SENSOR_GYRO:
 			gyro_x = event.data[0];
 			gyro_y = event.data[1];
 			gyro_z = event.data[2];
-			chiaki_orientation_tracker_update(
-				&orientation_tracker, gyro_x, gyro_y, gyro_z,
-				state.accel_x, state.accel_y, state.accel_z, &accel_zero, true, event.timestamp * 1000);
+			orientation_tracker.update({gyro_x, gyro_y, gyro_z}, {state.state().accel_x, state.state().accel_y, state.state().accel_z}, static_cast<uint32_t>(event.timestamp * 1000));
 			break;
 		default:
 			return false;
 	}
 	last_motion_timestamp = event.timestamp * 1000;
-	chiaki_orientation_tracker_apply_to_controller_state(&orientation_tracker, &state);
+	orientation_tracker.apply(state.state());
 	return true;
 }
 
@@ -655,18 +652,18 @@ inline bool Controller::HandleTouchpadEvent(SDL_ControllerTouchpadEvent event)
 		case SDL_CONTROLLERTOUCHPADDOWN:
 			if(touch_ids.size() >= CHIAKI_CONTROLLER_TOUCHES_MAX)
 				return false;
-			chiaki_id = chiaki_controller_state_start_touch(&state, event.x * PS_TOUCHPAD_MAXX, event.y * PS_TOUCHPAD_MAXY);
+			chiaki_id = chiaki_touch_id(state.start_touch(event.x * PS_TOUCHPAD_MAXX, event.y * PS_TOUCHPAD_MAXY));
 			touch_ids.insert(key, chiaki_id);
 			break;
 		case SDL_CONTROLLERTOUCHPADMOTION:
 			if(!exists)
 				return false;
-			chiaki_controller_state_set_touch_pos(&state, touch_ids[key], event.x * PS_TOUCHPAD_MAXX, event.y * PS_TOUCHPAD_MAXY);
+			state.move_touch(touch_ids[key], event.x * PS_TOUCHPAD_MAXX, event.y * PS_TOUCHPAD_MAXY);
 			break;
 		case SDL_CONTROLLERTOUCHPADUP:
 			if(!exists)
 				return false;
-			chiaki_controller_state_stop_touch(&state, touch_ids[key]);
+			state.stop_touch(touch_ids[key]);
 			touch_ids.remove(key);
 			break;
 		default:
@@ -974,11 +971,9 @@ void Controller::resetMotionControls()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return;
-	chiaki_accel_new_zero_set_active(&accel_zero, real_accel.accel_x, real_accel.accel_y, real_accel.accel_z, false);
-	chiaki_orientation_tracker_init(&orientation_tracker);
-	chiaki_orientation_tracker_update(
-		&orientation_tracker, state.gyro_x, state.gyro_y, state.gyro_z,
-		real_accel.accel_x, real_accel.accel_y, real_accel.accel_z, &accel_zero, false, last_motion_timestamp);
-	chiaki_orientation_tracker_apply_to_controller_state(&orientation_tracker, &state);
+	accel_zero = AccelZero::active({real_accel.offset().x, real_accel.offset().y, real_accel.offset().z}, false);
+	orientation_tracker = {};
+	orientation_tracker.update({state.state().gyro_x, state.state().gyro_y, state.state().gyro_z}, {real_accel.offset().x, real_accel.offset().y, real_accel.offset().z}, accel_zero, static_cast<uint32_t>(last_motion_timestamp));
+	orientation_tracker.apply(state.state());
 #endif
 }

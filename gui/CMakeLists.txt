@@ -22,6 +22,10 @@ endif()
 set(SOURCE_FILES
 	include/exception.h
 	src/main.cpp
+	include/chiakitypes.h
+	src/chiakitypes.cpp
+	include/videodecoder.h
+	src/videodecoder.cpp
 	include/corestores.h
 	src/corestores.cpp
 	include/corelibrary.h
@@ -103,7 +107,6 @@ add_library(placebo-libav-impl src/libav_impl.c)
 target_link_libraries(placebo-libav-impl PkgConfig::LIBPLACEBO FFMPEG::avcodec FFMPEG::avutil FFMPEG::avformat)
 target_link_libraries(chiaki PkgConfig::LIBPLACEBO placebo-libav-impl)
 
-target_link_libraries(chiaki chiaki-lib)
 target_link_libraries(chiaki libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking libchiaking::media_opus)
 if(CHIAKI_ENABLE_CLI)
 	add_definitions(-DCHIAKI_ENABLE_CLI)

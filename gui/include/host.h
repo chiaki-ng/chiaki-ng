@@ -3,7 +3,7 @@
 #ifndef CHIAKI_HOST_H
 #define CHIAKI_HOST_H
 
-#include <chiaki/regist.h>
+#include "chiakitypes.h"
 
 #include <QMetaType>
 #include <QString>
@@ -63,7 +63,7 @@ class RegisteredHost
 		QString ap_name;
 		HostMAC server_mac;
 		QString server_nickname;
-		char rp_regist_key[CHIAKI_SESSION_AUTH_SIZE];
+		char rp_regist_key[0x10];
 		uint32_t rp_key_type;
 		uint8_t rp_key[0x10];
 		QString console_pin;
@@ -80,7 +80,6 @@ class RegisteredHost
 		// Takes on what only the app knows about this host, which the core never sees
 		void KeepAppFields(const RegisteredHost &previous);
 
-		RegisteredHost(const ChiakiRegisteredHost &chiaki_host);
 		void SetConsolePin(RegisteredHost &host, QString console_pin);
 		ChiakiTarget GetTarget() const			{ return target; }
 		const HostMAC &GetServerMAC() const 	{ return server_mac; }

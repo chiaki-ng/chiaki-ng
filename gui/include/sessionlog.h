@@ -3,7 +3,7 @@
 #ifndef CHIAKI_SESSIONLOG_H
 #define CHIAKI_SESSIONLOG_H
 
-#include <chiaki/log.h>
+#include "chiakitypes.h"
 
 #include <QString>
 #include <QDir>

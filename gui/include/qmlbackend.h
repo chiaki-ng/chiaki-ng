@@ -56,17 +56,6 @@ private:
     QThread *thread = {};
 };
 
-class PsnConnectionWorker : public QObject
-{
-    Q_OBJECT
-
-public:
-    void ConnectPsnConnection(StreamSession *session, const QString &duid, const bool &ps5);
-
-signals:
-    void resultReady(const ChiakiErrorCode &err);
-};
-
 #ifdef CHIAKI_HAVE_WEBENGINE
 class SecUaRequestInterceptor : public QWebEngineUrlRequestInterceptor {
     Q_OBJECT
@@ -158,7 +147,7 @@ public:
     bool enableAnalogStickMapping() const { return enable_analog_stick_mapping; }
     void setEnableAnalogStickMapping(bool enabled);
 
-    void finishAutoRegister(const ChiakiRegisteredHost &host);
+    void finishAutoRegister(const HostMAC &mac, const QString &nickname);
 
     bool autoConnect() const;
 
@@ -169,7 +158,6 @@ public:
     void psnSessionStart();
     void startSession(bool emit_session_changed = true);
 
-    void checkPsnConnection(const ChiakiErrorCode &err);
 
     void checkNickname(QString nickname);
 
@@ -180,7 +168,7 @@ public:
     void setIsAppActive();
 
     void profileChanged();
-    bool prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_opengl_renderer);
+    bool prepareFrameForPresentation(VideoDecoderFrame &frame, bool use_opengl_renderer);
     void prepareStartupPresentation(bool present_warmup);
     void applyStartupWindowSizing();
 
@@ -229,7 +217,6 @@ public:
 
 signals:
     void sessionChanged(StreamSession *session);
-    void psnConnect(StreamSession *session, const QString &duid, const bool &ps5);
     void showPsnView();
     void connectStateChanged();
     void controllersChanged();
@@ -304,7 +291,6 @@ private:
     QTimer *wakeup_start_timer = {};
     QTimer *wakeup_resend_timer = {};
     int psn_reconnect_tries = 0;
-    QThread psn_connection_thread;
     PsnConnectState psn_connect_state;
     // Before discovery_manager, which searches through it and has to stop first
     std::unique_ptr<CoreLibrary> core;

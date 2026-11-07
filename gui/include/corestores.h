@@ -36,6 +36,19 @@ struct StoredConsole
 	bool new_pairing = false;
 };
 
+// A PSN sign-in as the app keeps it: the Remote Play tokens from its own login
+struct StoredSignIn
+{
+	quint64 account = 0;
+	QString online_id;
+	QString token;
+	qint64 token_expires_ms = 0;
+	QString refresh_token;
+	QString device_id;
+
+	bool operator==(const StoredSignIn &) const = default;
+};
+
 struct StoredHomeUser
 {
 	quint64 account = 0;
@@ -51,6 +64,9 @@ class CoreRecords
 		virtual QList<StoredConsole> LoadConsoles() = 0;
 		virtual void SaveConsole(const StoredConsole &console) = 0;
 		virtual void RemoveConsole(const QByteArray &mac) = 0;
+
+		virtual std::optional<StoredSignIn> LoadSignIn() = 0;
+		virtual void SaveSignIn(const StoredSignIn &sign_in) = 0;
 
 		virtual QList<StoredHomeUser> LoadHomeUsers() = 0;
 		virtual void SaveHomeUser(const StoredHomeUser &user) = 0;

@@ -4,17 +4,24 @@
 #include "settings.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QLoggingCategory>
 #include <QMetaObject>
 #include <QStandardPaths>
 #include <QThread>
+#include <QTimer>
 
+#include <algorithm>
 #include <atomic>
+#include <mutex>
 
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
 using namespace libchiaking;
+
+#define LOG_DRAIN_MS 250
 
 namespace
 {
@@ -48,7 +55,7 @@ class SettingsRecords final : public CoreRecords
 
 		QList<StoredConsole> LoadConsoles() override
 		{
-			QList<StoredConsole> consoles;
+			QList<StoredConsole> consoles = unsaved_consoles;
 			const QList<ManualHost> manual_hosts = settings->GetManualHosts();
 			for(const RegisteredHost &host : settings->GetRegisteredHosts())
 			{
@@ -75,6 +82,8 @@ class SettingsRecords final : public CoreRecords
 
 		void SaveConsole(const StoredConsole &console) override
 		{
+			if(IsUnsavedConsole(console.mac))
+				return;
 			OnSettingsThread([settings = settings, console] {
 				const HostMAC mac(reinterpret_cast<const uint8_t *>(console.mac.constData()));
 				// A sighting queued before the user deleted the host must not bring it back
@@ -129,6 +138,61 @@ class SettingsRecords final : public CoreRecords
 
 		quint64 PlaceholderAccount() override { return unnamed_account; }
 
+		std::optional<StoredSignIn> LoadSignIn() override
+		{
+			const QString refresh_token = settings->GetPsnRefreshToken();
+			const auto account = AccountId::from_base64(settings->GetPsnAccountId().toStdString());
+			if(refresh_token.isEmpty() || !account || !account->value())
+				return std::nullopt;
+			StoredSignIn sign_in;
+			sign_in.account = account->value();
+			sign_in.online_id = settings->GetPsnOnlineId();
+			if(sign_in.online_id.isEmpty())
+				sign_in.online_id = unnamed_user_name;
+			sign_in.token = settings->GetPsnAuthToken();
+			const QDateTime expiry = QDateTime::fromString(settings->GetPsnAuthTokenExpiry(), settings->GetTimeFormat());
+			sign_in.token_expires_ms = expiry.isValid() ? expiry.toMSecsSinceEpoch() : 0;
+			sign_in.refresh_token = refresh_token;
+			sign_in.device_id = settings->GetPsnDeviceId();
+			return sign_in;
+		}
+
+		void SaveSignIn(const StoredSignIn &sign_in) override
+		{
+			{
+				const std::lock_guard lock(known_sign_in_mutex);
+				known_sign_in = sign_in;
+			}
+			OnSettingsThread([settings = settings, sign_in] {
+				const QString expiry = QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(settings->GetTimeFormat());
+				settings->SetPsnDeviceId(sign_in.device_id);
+				settings->SetPsnAuthToken(sign_in.token);
+				settings->SetPsnRefreshToken(sign_in.refresh_token);
+				settings->SetPsnAuthTokenExpiry(expiry);
+			});
+		}
+
+		// What the core last had of the sign-in, to tell its own saves from a new login
+		std::optional<StoredSignIn> KnownSignIn()
+		{
+			const std::lock_guard lock(known_sign_in_mutex);
+			return known_sign_in;
+		}
+
+		void NoteSignIn(std::optional<StoredSignIn> sign_in)
+		{
+			const std::lock_guard lock(known_sign_in_mutex);
+			known_sign_in = std::move(sign_in);
+		}
+
+		// Keeps a console for as long as the app runs without saving it
+		void AddUnsavedConsole(const StoredConsole &console) { unsaved_consoles.append(console); }
+
+		bool IsUnsavedConsole(const QByteArray &mac) const
+		{
+			return std::ranges::any_of(unsaved_consoles, [&](const StoredConsole &console) { return console.mac == mac; });
+		}
+
 		// While a save is on its way, Settings is behind the core
 		bool SavesPending() const { return pending_saves->load() > 0; }
 
@@ -150,6 +214,9 @@ class SettingsRecords final : public CoreRecords
 		}
 
 		Settings *settings;
+		QList<StoredConsole> unsaved_consoles;
+		std::mutex known_sign_in_mutex;
+		std::optional<StoredSignIn> known_sign_in;
 		std::shared_ptr<std::atomic<int>> pending_saves = std::make_shared<std::atomic<int>>(0);
 };
 
@@ -171,6 +238,7 @@ CoreLibrary::CoreLibrary(Settings *settings, QObject *parent)
 	}
 	chiaki.emplace(std::move(opened.value()));
 
+	records->NoteSignIn(records->LoadSignIn());
 	const auto users = chiaki->users().welcome_back();
 	if(!users)
 		qCCritical(chiakiGui) << "The core could not read saved users";
@@ -184,9 +252,111 @@ CoreLibrary::CoreLibrary(Settings *settings, QObject *parent)
 		qCWarning(chiakiGui) << "The core refused" << consoles->rejected << "saved consoles";
 
 	connect(settings, &Settings::RegisteredHostsUpdated, this, &CoreLibrary::SyncWithSettings, Qt::QueuedConnection);
+	connect(settings, &Settings::PsnSignInUpdated, this, &CoreLibrary::ReloadSignIn, Qt::QueuedConnection);
+
+	auto *log_timer = new QTimer(this);
+	connect(log_timer, &QTimer::timeout, this, &CoreLibrary::DrainLog);
+	log_timer->start(LOG_DRAIN_MS);
 }
 
 CoreLibrary::~CoreLibrary() = default;
+
+void CoreLibrary::SetSessionLog(ChiakiLog *log)
+{
+	DrainLog();
+	session_log = log;
+}
+
+void CoreLibrary::DrainLog()
+{
+	while(const auto record = platform.log().read())
+	{
+		ChiakiLogLevel level = CHIAKI_LOG_INFO;
+		switch(record->severity())
+		{
+			case platform::LogSeverity::error:
+				level = CHIAKI_LOG_ERROR;
+				break;
+			case platform::LogSeverity::warning:
+				level = CHIAKI_LOG_WARNING;
+				break;
+			case platform::LogSeverity::info:
+				level = CHIAKI_LOG_INFO;
+				break;
+			case platform::LogSeverity::verbose:
+				level = CHIAKI_LOG_VERBOSE;
+				break;
+			case platform::LogSeverity::debug:
+				level = CHIAKI_LOG_DEBUG;
+				break;
+		}
+		if(session_log)
+			chiaki_log(session_log, level, "%s", record->c_str());
+		else if(level == CHIAKI_LOG_ERROR || level == CHIAKI_LOG_WARNING)
+			qCWarning(chiakiGui) << record->c_str();
+	}
+}
+
+std::shared_ptr<consoles::Console> CoreLibrary::ConsoleWithKeys(const QByteArray &regist_key, const QByteArray &morning,
+		ChiakiTarget target, const QString &nickname, const QString &host)
+{
+	if(!IsOpen())
+		return nullptr;
+	for(const RegisteredHost &registered : settings->GetRegisteredHosts())
+	{
+		if(registered.GetRPRegistKey() == regist_key)
+			return FindConsole(registered.GetServerMAC());
+	}
+
+	StoredConsole console;
+	// A MAC address for the core to know it by, which is all it is: the console is reached by address
+	console.mac = QCryptographicHash::hash(regist_key, QCryptographicHash::Sha256).first(6);
+	console.target = static_cast<int>(target);
+	console.nickname = nickname;
+	console.regist_key = regist_key;
+	console.rp_key = morning;
+	console.address = host;
+	if(!records->IsUnsavedConsole(console.mac))
+		records->AddUnsavedConsole(console);
+	if(!chiaki->consoles().remember_saved())
+		qCCritical(chiakiGui) << "The core could not read saved consoles";
+	return FindConsole(HostMAC(reinterpret_cast<const uint8_t *>(console.mac.constData())));
+}
+
+std::shared_ptr<users::PsUser> CoreLibrary::PsnUser()
+{
+	if(!IsOpen())
+		return nullptr;
+	for(auto &user : chiaki->users().everyone())
+	{
+		if(user->has_psn_account())
+			return user;
+	}
+	return nullptr;
+}
+
+void CoreLibrary::ReloadSignIn()
+{
+	// A running session is playing as this user; it picks the sign-in up when it next starts
+	if(!IsOpen() || records->SavesPending() || chiaki->play().live())
+		return;
+	const auto signed_in = records->LoadSignIn();
+	const auto known = records->KnownSignIn();
+	if(signed_in == known)
+		return;
+	// Signing out only drops the core's user. The tokens are in Settings, for it to load again.
+	for(const auto &sign_in : {known, signed_in})
+	{
+		if(sign_in && !chiaki->users().sign_out(AccountId{sign_in->account}))
+			qCWarning(chiakiGui) << "The core could not sign out";
+	}
+	records->NoteSignIn(signed_in);
+	if(!chiaki->users().welcome_back())
+		qCCritical(chiakiGui) << "The core could not read saved users";
+	// Hosts with no recorded account follow the profile's account
+	if(!chiaki->consoles().remember_saved())
+		qCCritical(chiakiGui) << "The core could not read saved consoles";
+}
 
 HostMAC CoreLibrary::MacOf(const consoles::Console &console)
 {
@@ -224,7 +394,7 @@ void CoreLibrary::SyncWithSettings()
 	for(const auto &console : chiaki->consoles().everything())
 	{
 		const HostMAC mac = MacOf(*console);
-		if(console->is_saved() && !settings->GetRegisteredHostRegistered(mac) && !chiaki->consoles().forget(*console))
+		if(console->is_saved() && !settings->GetRegisteredHostRegistered(mac) && !records->IsUnsavedConsole(QByteArray(reinterpret_cast<const char *>(mac.GetMAC()), 6)) && !chiaki->consoles().forget(*console))
 			qCWarning(chiakiGui) << "The core could not forget console" << mac.ToString();
 	}
 	if(!chiaki->consoles().remember_saved())

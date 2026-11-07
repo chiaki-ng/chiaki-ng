@@ -1,8 +1,6 @@
 #include "qmlmainwindow.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
-#include "chiaki/log.h"
-#include "chiaki/time.h"
 #include "streamsession.h"
 
 #include <qpa/qplatformnativeinterface.h>
@@ -2788,7 +2786,7 @@ void QmlMainWindow::presentStartupWarmupFrame(unsigned width, unsigned height, b
         return;
     startup_warmup_preserve_next_session_change = true;
     startup_warmup_frame_active = true;
-    ChiakiFfmpegFrame warmup_frame = {
+    VideoDecoderFrame warmup_frame = {
         .frame = frame,
         .pts = 0.0,
         .duration = source_frame_interval_ms > 0.0 ? source_frame_interval_ms / 1000.0 : 1.0 / 60.0,
@@ -3003,7 +3001,7 @@ bool QmlMainWindow::configuredFrameMixerEnabledForScheduling() const
     return frame_mixer_config(settings) != nullptr;
 }
 
-void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us)
+void QmlMainWindow::presentFrame(VideoDecoderFrame frame, int32_t frames_lost, qint64 decoder_delivery_us)
 {
     const qint64 present_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (decoder_delivery_us > 0 && present_entry_us >= decoder_delivery_us) {
@@ -3634,7 +3632,7 @@ void QmlMainWindow::updatePendingFrameAge(double age)
     emit pendingFrameAgeChanged();
 }
 
-bool QmlMainWindow::storePendingFrame(ChiakiFfmpegFrame &frame, bool take_ownership, bool synthetic_warmup)
+bool QmlMainWindow::storePendingFrame(VideoDecoderFrame &frame, bool take_ownership, bool synthetic_warmup)
 {
     if (!frame.frame)
         return false;
@@ -4325,7 +4323,7 @@ bool QmlMainWindow::queueStoredFrame(AVFrame *frame, double pts, float duration,
     }
 
     if (defer_to_pending) {
-        ChiakiFfmpegFrame deferred_frame = {
+        VideoDecoderFrame deferred_frame = {
             .frame = frame,
             .pts = pts,
             .duration = duration,
@@ -4350,7 +4348,7 @@ bool QmlMainWindow::queueStoredFrame(AVFrame *frame, double pts, float duration,
             warmup_render_pending_now = render_scheduled || render_pending;
         }
         if (render_active.loadAcquire() != 0 || render_scheduled_now || warmup_render_pending_now) {
-            ChiakiFfmpegFrame deferred_warmup_frame = {
+            VideoDecoderFrame deferred_warmup_frame = {
                 .frame = frame,
                 .pts = pts,
                 .duration = duration,

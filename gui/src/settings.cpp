@@ -8,7 +8,6 @@
 #include <QKeySequence>
 #include <QCoreApplication>
 
-#include <chiaki/config.h>
 
 #define SETTINGS_VERSION 2
 static const int PORT_GUESS_COUNT_DEFAULT = 75;
@@ -954,6 +953,7 @@ QString Settings::GetPsnRefreshToken() const
 void Settings::SetPsnRefreshToken(QString refresh_token)
 {
 	settings.setValue("settings/psn_refresh_token", refresh_token);
+	emit PsnSignInUpdated();
 }
 
 QString Settings::GetPsnAuthTokenExpiry() const
@@ -964,6 +964,7 @@ QString Settings::GetPsnAuthTokenExpiry() const
 void Settings::SetPsnAuthTokenExpiry(QString expiry_date)
 {
 	settings.setValue("settings/psn_auth_token_expiry", expiry_date);
+	emit PsnSignInUpdated();
 }
 
 QString Settings::GetCurrentProfile() const
@@ -1096,6 +1097,28 @@ QString Settings::GetPsnAccountId() const
 void Settings::SetPsnAccountId(QString account_id)
 {
 	settings.setValue("settings/psn_account_id", account_id);
+	emit PsnSignInUpdated();
+}
+
+QString Settings::GetPsnOnlineId() const
+{
+	return settings.value("settings/psn_online_id").toString();
+}
+
+void Settings::SetPsnOnlineId(QString online_id)
+{
+	settings.setValue("settings/psn_online_id", online_id);
+	emit PsnSignInUpdated();
+}
+
+QString Settings::GetPsnDeviceId() const
+{
+	return settings.value("settings/psn_device_id").toString();
+}
+
+void Settings::SetPsnDeviceId(QString device_id)
+{
+	settings.setValue("settings/psn_device_id", device_id);
 }
 
 ChiakiConnectVideoProfile Settings::GetVideoProfileLocalPS4()
