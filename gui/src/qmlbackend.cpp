@@ -333,6 +333,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings, &Settings::ManualHostsUpdated, this, &QmlBackend::hostsChanged);
     connect(settings, &Settings::CurrentProfileChanged, this, &QmlBackend::profileChanged);
     connect(&discovery_manager, &DiscoveryManager::HostsUpdated, this, &QmlBackend::updateDiscoveryHosts);
+    core = std::make_unique<CoreLibrary>(settings);
+    discovery_manager.SetCore(core.get());
     discovery_manager.SetSettings(settings);
     setDiscoveryEnabled(true);
     connect(ControllerManager::GetInstance(), &ControllerManager::AvailableControllersUpdated, this, &QmlBackend::updateControllers);
@@ -428,7 +430,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         if(session_info.host.isEmpty())
             return;
         try {
-            discovery_manager.SendWakeup(session_info.host, session_info.regist_key, chiaki_target_is_ps5(session_info.target));
+            discovery_manager.SendWakeup(session_info.host, session_info.regist_key);
         } catch (const Exception &e) {
             qCWarning(chiakiGui) << "Failed to resend Wakeup packet:" << e.what();
         }
@@ -640,6 +642,11 @@ void QmlBackend::profileChanged()
     connect(settings, &Settings::ControllerMappingsUpdated, this, &QmlBackend::updateControllerMappings);
     settings_qml->setSettings(settings);
     discovery_manager.SetSettings(settings);
+    // Only one core can be open, and the search has to end before this one closes
+    discovery_manager.SetCore(nullptr);
+    core.reset();
+    core = std::make_unique<CoreLibrary>(settings);
+    discovery_manager.SetCore(core.get());
     window->setSettings(settings);
     setDiscoveryEnabled(true);
 
@@ -826,7 +833,7 @@ QVariantList QmlBackend::hosts() const
         m["address"] = host.host_addr;
         m["ps5"] = host.ps5;
         m["mac"] = host_mac.ToString();
-        m["state"] = chiaki_discovery_host_state_string(host.state);
+        m["state"] = DiscoveryHostStateString(host.state);
         m["app"] = host.running_app_name;
         m["titleId"] = host.running_app_titleid;
         m["registered"] = registered;
@@ -1305,9 +1312,8 @@ void QmlBackend::wakeUpHost(int index, QString nickname)
     }
     const QString wake_host = server.GetHostAddr();
     const QByteArray wake_regist_key = server.registered_host.GetRPRegistKey();
-    const bool wake_ps5 = server.IsPS5();
-    QTimer::singleShot(0, this, [this, wake_host, wake_regist_key, wake_ps5]() {
-        if(!sendWakeup(wake_host, wake_regist_key, wake_ps5))
+    QTimer::singleShot(0, this, [this, wake_host, wake_regist_key]() {
+        if(!sendWakeup(wake_host, wake_regist_key))
             qCWarning(chiakiGui) << "Couldn't wakeup server";
     });
 }
@@ -1543,12 +1549,11 @@ void QmlBackend::connectToHost(int index, QString nickname)
         return;
     }
 
-    if (server.discovered && server.discovery_host.state == CHIAKI_DISCOVERY_HOST_STATE_STANDBY)
+    if (server.discovered && server.discovery_host.state == DiscoveryHostState::Standby)
     {
         const QString wake_host = server.GetHostAddr();
         const QByteArray wake_regist_key = server.registered_host.GetRPRegistKey();
-        const bool wake_ps5 = server.IsPS5();
-        if(!sendWakeup(wake_host, wake_regist_key, wake_ps5))
+        if(!sendWakeup(wake_host, wake_regist_key))
         {
             qCWarning(chiakiGui) << "Couldn't wakeup server";
             window->setWindowAdjustable(true);
@@ -1830,13 +1835,13 @@ bool QmlBackend::sendWakeup(const DisplayServer &server)
 {
     if (!server.registered)
         return false;
-    return sendWakeup(server.GetHostAddr(), server.registered_host.GetRPRegistKey(), server.IsPS5());
+    return sendWakeup(server.GetHostAddr(), server.registered_host.GetRPRegistKey());
 }
 
-bool QmlBackend::sendWakeup(const QString &host, const QByteArray &regist_key, bool ps5)
+bool QmlBackend::sendWakeup(const QString &host, const QByteArray &regist_key)
 {
     try {
-        discovery_manager.SendWakeup(host, regist_key, ps5);
+        discovery_manager.SendWakeup(host, regist_key);
         return true;
     } catch (const Exception &e) {
         emit error(tr("Wakeup failed"), tr("Failed to send Wakeup packet:\n%1").arg(e.what()));
@@ -2338,16 +2343,16 @@ void QmlBackend::updateDiscoveryHosts()
             continue;
         auto registered = settings->GetRegisteredHost(host.GetHostMAC());
         if (registered.GetRPRegistKey() == session_info.regist_key) {
-            if(wakeup_start && session && host.host_name == wakeup_nickname && host.state == CHIAKI_DISCOVERY_HOST_STATE_READY)
+            if(wakeup_start && session && host.host_name == wakeup_nickname && host.state == DiscoveryHostState::Ready)
             {
                 wakeup_nickname.clear();
                 wakeup_start = false;
                 wakeup_start_timer->stop();
                 startSession(true);
             }
-            else if(host.state == CHIAKI_DISCOVERY_HOST_STATE_STANDBY && session && session->IsConnecting())
+            else if(host.state == DiscoveryHostState::Standby && session && session->IsConnecting())
             {
-                sendWakeup(host.host_addr, registered.GetRPRegistKey(), host.ps5);
+                sendWakeup(host.host_addr, registered.GetRPRegistKey());
                 QString nickname = host.host_name;
                 wakeup_nickname = nickname;
                 waking_sleeping_nicknames.append(nickname);

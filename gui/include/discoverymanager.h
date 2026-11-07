@@ -3,60 +3,81 @@
 #ifndef CHIAKI_DISCOVERYMANAGER_H
 #define CHIAKI_DISCOVERYMANAGER_H
 
-#include <chiaki/discoveryservice.h>
-
 #include "host.h"
+
+#include <libchiaking/platform/runtime/stop_token.hpp>
 
 #include <QObject>
 #include <QList>
 #include <QHash>
+#include <QMutex>
+#include <QSet>
+
+#include <optional>
+
+class CoreLibrary;
+class QThread;
+class Settings;
+
+enum class DiscoveryHostState
+{
+	Unknown,
+	Ready,
+	Standby
+};
+
+const char *DiscoveryHostStateString(DiscoveryHostState state);
 
 struct DiscoveryHost
 {
-	bool ps5;
-	ChiakiDiscoveryHostState state;
-	ChiakiTarget target;
-	uint16_t host_request_port;
-#define STRING_MEMBER(name) QString name;
-	CHIAKI_DISCOVERY_HOST_STRING_FOREACH(STRING_MEMBER)
-#undef STRING_MEMBER
+	bool ps5 = false;
+	DiscoveryHostState state = DiscoveryHostState::Unknown;
+	ChiakiTarget target = CHIAKI_TARGET_PS4_UNKNOWN;
+	QString host_addr;
+	QString host_name;
+	QString host_id;
+	QString running_app_titleid;
+	QString running_app_name;
 
 	HostMAC GetHostMAC() const;
 };
 
 Q_DECLARE_METATYPE(DiscoveryHost)
 
-struct ManualService
-{
-	~ManualService() { chiaki_discovery_service_fini(&service); }
-
-	class DiscoveryManager *manager;
-	bool discovered = false;
-	DiscoveryHost discovery_host;
-	ChiakiDiscoveryService service;
-};
-
-class Settings;
-
 class DiscoveryManager : public QObject
 {
 	Q_OBJECT
 
-	friend class DiscoveryManagerPrivate;
-
 	private:
-		ChiakiLog log;
-		QList<ChiakiDiscoveryService> services;
-		ChiakiDiscoveryService service;
-		ChiakiDiscoveryService service_ipv6;
-		bool service_active;
-		bool service_active_ipv6;
-		QList<DiscoveryHost> hosts;
+		struct ManualTarget
+		{
+			HostMAC mac;
+			QString address;
+		};
+
+		CoreLibrary *core = {};
 		Settings *settings = {};
-		QHash<QString, ManualService*> manual_services;
+		bool service_active = false;
+		// Bumped when a search ends so that views it already queued are dropped
+		quint64 search_generation = 0;
+		QList<DiscoveryHost> hosts;
+		QHash<QString, DiscoveryHost> manual_hosts;
+
+		libchiaking::platform::StopSource search_stop;
+		QThread *search_thread = {};
+		QThread *manual_thread = {};
+		QMutex watched_mutex;
+		QList<ManualTarget> manual_targets;
+		QSet<QString> nearby_macs;
+
+		void StartSearch();
+		void StopSearch();
+		void SearchLoop(libchiaking::platform::StopToken stop, quint64 generation);
+		void ManualLoop(libchiaking::platform::StopToken stop, quint64 generation);
+		void HostsFound(quint64 generation, QList<DiscoveryHost> hosts);
+		void ManualHostFound(quint64 generation, const QString &address, std::optional<DiscoveryHost> host);
 
 	private slots:
-		void DiscoveryServiceHosts(QList<DiscoveryHost> hosts);
 		void UpdateManualServices();
 
 	public:
@@ -65,8 +86,10 @@ class DiscoveryManager : public QObject
 
 		void SetActive(bool active);
 		void SetSettings(Settings *settings);
+		// Consoles are found through this library, which has to outlive the search; null stops it
+		void SetCore(CoreLibrary *core);
 
-		void SendWakeup(const QString &host, const QByteArray &regist_key, bool ps5);
+		void SendWakeup(const QString &host, const QByteArray &regist_key);
 
 		bool GetActive() const { return service_active; }
 		const QList<DiscoveryHost> GetHosts() const;

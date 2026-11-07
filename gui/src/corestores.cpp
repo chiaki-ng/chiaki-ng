@@ -41,22 +41,6 @@ namespace
 		}
 	}
 
-	int TargetOfFirmware(const Firmware &firmware)
-	{
-		switch(firmware.family())
-		{
-			case Firmware::Family::ps4_8:
-				return target_ps4_8;
-			case Firmware::Family::ps4_9:
-				return target_ps4_9;
-			case Firmware::Family::ps4_10:
-				return target_ps4_10;
-			case Firmware::Family::ps5_1:
-				return target_ps5_1;
-		}
-		return target_ps5_1;
-	}
-
 	QByteArray BytesOf(std::span<const std::byte> bytes)
 	{
 		return QByteArray(reinterpret_cast<const char *>(bytes.data()), static_cast<qsizetype>(bytes.size()));
@@ -108,7 +92,7 @@ namespace
 	{
 		StoredConsole stored;
 		stored.mac = BytesOf(console.hardware_id.bytes());
-		stored.target = TargetOfFirmware(console.firmware);
+		stored.target = CoreTargetOfFirmware(console.firmware);
 		stored.nickname = QString::fromStdString(console.name.text());
 		stored.regist_key = BytesOf(pairing.keys.registration_key());
 		stored.rp_key = BytesOf(pairing.keys.remote_play_key());
@@ -120,6 +104,22 @@ namespace
 			stored.address = QString::fromStdString(console.last_address->text());
 		return stored;
 	}
+}
+
+int CoreTargetOfFirmware(const Firmware &firmware)
+{
+	switch(firmware.family())
+	{
+		case Firmware::Family::ps4_8:
+			return target_ps4_8;
+		case Firmware::Family::ps4_9:
+			return target_ps4_9;
+		case Firmware::Family::ps4_10:
+			return target_ps4_10;
+		case Firmware::Family::ps5_1:
+			return target_ps5_1;
+	}
+	return target_ps5_1;
 }
 
 auto CoreConsoleStore::load_saved_consoles() -> Expected<Saved, Error>

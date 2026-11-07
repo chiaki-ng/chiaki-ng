@@ -16,6 +16,9 @@
 
 // A console as this app keeps it: one row per console, holding the one pairing the app uses for it.
 // account is zero on rows saved before the app recorded which account paired.
+// ChiakiTarget's value for a firmware, which is what settings save
+int CoreTargetOfFirmware(const libchiaking::consoles::Firmware &firmware);
+
 struct StoredConsole
 {
 	QByteArray mac;
