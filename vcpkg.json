@@ -4,10 +4,7 @@
   "dependencies": [
     "pkgconf",
     "sdl2",
-    "protobuf",
     "openssl",
-    "json-c",
-    "libevent",
     "miniupnpc",
     "opus",
     "lcms",

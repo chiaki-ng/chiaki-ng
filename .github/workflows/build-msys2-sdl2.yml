@@ -34,8 +34,6 @@ jobs:
             curl:p
             fast_float:p
             fftw:p
-            json-c:p
-            libevent:p
             lcms2:p
             libdovi:p
             meson:p
@@ -46,7 +44,6 @@ jobs:
             openssl:p
             opus:p
             pkgconf:p
-            protobuf:p
             python:p
             python-psutil:p
             python-glad:p
@@ -61,9 +58,8 @@ jobs:
             vulkan:p
             vulkan-headers:p
 
-      - name: Install python protobuf and zip
+      - name: Install zip
         run: |
-          pip install protobuf
           pacman -S git make unzip zip --noconfirm
 
       - name: Build libbplacebo
@@ -85,7 +81,7 @@ jobs:
 
       - name: Configure chiaki-ng
         run: |
-          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF
+          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release
 
       - name: Build chiaki-ng
         run: |

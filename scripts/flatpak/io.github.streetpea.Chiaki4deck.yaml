@@ -41,37 +41,6 @@ build-options:
       prepend-pkg-config-path: "/app/lib/pkgconfig:/app/lib64/pkgconfig:/app/lib/x86_64-linux-gnu/pkgconfig:/app/lib64/x86_64-linux-gnu/pkgconfig"
 
 modules:
-  - name: protobuf-compilers
-    buildsystem: cmake-ninja
-    config-opts:
-      - -Dprotobuf_BUILD_TESTS=OFF
-      - -Dprotobuf_BUILD_SHARED_LIBS=OFF
-      - -Dprotobuf_BUILD_PROTOBUF_BINARIES=ON
-      - -Dprotobuf_BUILD_EXAMPLES=OFF
-    cleanup:
-      - /include
-      - /lib/*.a
-      - /lib/cmake
-      - /lib/pkgconfig
-    sources:
-      - type: archive
-        url: https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protobuf-cpp-3.21.12.tar.gz
-        sha256: 4eab9b524aa5913c6fffb20b2a8abf5ef7f95a80bc0701f3a6dbb4c607f73460
-
-  - name: libevent
-    buildsystem: cmake-ninja
-    config-opts:
-      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-      - -DEVENT__DISABLE_SAMPLES:BOOL=OFF
-      - -DEVENT__DISABLE_TESTS:BOOL=OFF
-    sources:
-      - type: git
-        url: https://github.com/libevent/libevent
-        tag: release-2.1.13-stable
-    cleanup:
-      - /include
-      - /lib/pkgconfig
-
   - name: libplacebo
     buildsystem: meson
     config-opts:
@@ -185,13 +154,6 @@ modules:
       - type: git
         url: https://gitlab.xiph.org/xiph/speexdsp.git
         tag: SpeexDSP-1.2.1
-
-  - name: json-c
-    buildsystem: cmake-ninja
-    sources:
-      - type: git
-        url: https://github.com/json-c/json-c.git
-        tag: json-c-0.19-20260627
 
   - name: miniupnpc
     buildsystem: cmake-ninja

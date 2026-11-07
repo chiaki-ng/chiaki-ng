@@ -15,7 +15,6 @@ export PATH="${QT_PATH}/${QT_VERSION}/${GCC_STRING}/bin:$PATH"
 # sometimes there are errors in linuxdeploy in docker/podman when the appdir is on a mount
 appdir=${1:-`pwd`/appimage/appdir}
 
-export PATH="`pwd`/appimage/protoc/bin:$PATH"
 cd build_appimage 
 qt-cmake \
 	-GNinja \
@@ -27,11 +26,8 @@ qt-cmake \
 	..
 cd ..
 
-# purge leftover proto/nanopb_pb2.py which may have been created with another protobuf version
-rm -fv third-party/nanopb/generator/proto/nanopb_pb2.py
-
 ninja -C build_appimage
-build_appimage/test/chiaki-unit
+ctest --test-dir build_appimage --output-on-failure
 
 DESTDIR="${appdir}" ninja -C build_appimage install
 cd appimage
