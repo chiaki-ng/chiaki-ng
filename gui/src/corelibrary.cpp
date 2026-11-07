@@ -10,6 +10,8 @@
 #include <QStandardPaths>
 #include <QThread>
 
+#include <atomic>
+
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
 using namespace libchiaking;
@@ -20,99 +22,6 @@ namespace
 	// owner. Consoles only see an account id while pairing, so this one never leaves the device.
 	constexpr quint64 unnamed_account = 0x4348494b49414b49;
 	const char *const unnamed_user_name = "chiaki-ng";
-
-	// The core saves from its own threads, but Settings belongs to the main thread and drives the UI
-	class SettingsRecords final : public CoreRecords
-	{
-		public:
-			explicit SettingsRecords(Settings *settings) : settings(settings) {}
-
-			QList<StoredConsole> LoadConsoles() override
-			{
-				QList<StoredConsole> consoles;
-				const QList<ManualHost> manual_hosts = settings->GetManualHosts();
-				for(const RegisteredHost &host : settings->GetRegisteredHosts())
-				{
-					StoredConsole console;
-					const HostMAC &mac = host.GetServerMAC();
-					console.mac = QByteArray(reinterpret_cast<const char *>(mac.GetMAC()), 6);
-					console.target = static_cast<int>(host.GetTarget());
-					console.nickname = host.GetServerNickname();
-					console.regist_key = host.GetRPRegistKey();
-					console.rp_key = host.GetRPKey();
-					console.rp_key_type = host.GetRPKeyType();
-					console.account = host.GetAccountId();
-					console.device_uid = host.GetDeviceUid();
-					for(const ManualHost &manual : manual_hosts)
-					{
-						if(manual.GetRegistered() && manual.GetMAC() == mac)
-							console.address = manual.GetHost();
-					}
-					consoles.append(console);
-				}
-				return consoles;
-			}
-
-			void SaveConsole(const StoredConsole &console) override
-			{
-				OnSettingsThread([settings = settings, console] {
-					const HostMAC mac(reinterpret_cast<const uint8_t *>(console.mac.constData()));
-					settings->AddRegisteredHost(RegisteredHost(static_cast<ChiakiTarget>(console.target), mac,
-						console.nickname, console.regist_key, console.rp_key, console.rp_key_type,
-						console.account, console.device_uid));
-				});
-			}
-
-			void RemoveConsole(const QByteArray &mac) override
-			{
-				OnSettingsThread([settings = settings, mac] {
-					settings->RemoveRegisteredHost(HostMAC(reinterpret_cast<const uint8_t *>(mac.constData())));
-				});
-			}
-
-			QList<StoredHomeUser> LoadHomeUsers() override
-			{
-				QMap<quint64, QString> users = settings->GetHomeUsers();
-				users.insert(DefaultAccount(), users.value(DefaultAccount(), unnamed_user_name));
-				for(const RegisteredHost &host : settings->GetRegisteredHosts())
-				{
-					if(host.GetAccountId() && !users.contains(host.GetAccountId()))
-						users.insert(host.GetAccountId(), unnamed_user_name);
-				}
-				QList<StoredHomeUser> result;
-				for(auto user = users.constBegin(); user != users.constEnd(); user++)
-					result.append({user.key(), user.value()});
-				return result;
-			}
-
-			void SaveHomeUser(const StoredHomeUser &user) override
-			{
-				OnSettingsThread([settings = settings, user] { settings->SetHomeUser(user.account, user.name); });
-			}
-
-			void RemoveHomeUser(quint64 account) override
-			{
-				OnSettingsThread([settings = settings, account] { settings->RemoveHomeUser(account); });
-			}
-
-			quint64 DefaultAccount() override
-			{
-				const auto account = AccountId::from_base64(settings->GetPsnAccountId().toStdString());
-				return account && account->value() ? account->value() : unnamed_account;
-			}
-
-		private:
-			template <class Change>
-			void OnSettingsThread(Change change)
-			{
-				if(QThread::currentThread() == settings->thread())
-					change();
-				else
-					QMetaObject::invokeMethod(settings, std::move(change), Qt::QueuedConnection);
-			}
-
-			Settings *settings;
-	};
 
 	std::string RecordsDirectory(Settings *settings)
 	{
@@ -131,8 +40,113 @@ namespace
 	}
 }
 
+// The core saves from its own threads, but Settings belongs to the main thread and drives the UI
+class SettingsRecords final : public CoreRecords
+{
+	public:
+		explicit SettingsRecords(Settings *settings) : settings(settings) {}
+
+		QList<StoredConsole> LoadConsoles() override
+		{
+			QList<StoredConsole> consoles;
+			const QList<ManualHost> manual_hosts = settings->GetManualHosts();
+			for(const RegisteredHost &host : settings->GetRegisteredHosts())
+			{
+				StoredConsole console;
+				const HostMAC &mac = host.GetServerMAC();
+				console.mac = QByteArray(reinterpret_cast<const char *>(mac.GetMAC()), 6);
+				console.target = static_cast<int>(host.GetTarget());
+				console.nickname = host.GetServerNickname();
+				console.regist_key = host.GetRPRegistKey();
+				console.rp_key = host.GetRPKey();
+				console.rp_key_type = host.GetRPKeyType();
+				console.account = host.GetAccountId();
+				console.device_uid = host.GetDeviceUid();
+				for(const ManualHost &manual : manual_hosts)
+				{
+					if(manual.GetRegistered() && manual.GetMAC() == mac)
+						console.address = manual.GetHost();
+				}
+				consoles.append(console);
+			}
+			return consoles;
+		}
+
+		void SaveConsole(const StoredConsole &console) override
+		{
+			OnSettingsThread([settings = settings, console] {
+				const HostMAC mac(reinterpret_cast<const uint8_t *>(console.mac.constData()));
+				settings->AddRegisteredHost(RegisteredHost(static_cast<ChiakiTarget>(console.target), mac,
+					console.nickname, console.regist_key, console.rp_key, console.rp_key_type,
+					console.account, console.device_uid));
+			});
+		}
+
+		void RemoveConsole(const QByteArray &mac) override
+		{
+			OnSettingsThread([settings = settings, mac] {
+				settings->RemoveRegisteredHost(HostMAC(reinterpret_cast<const uint8_t *>(mac.constData())));
+			});
+		}
+
+		QList<StoredHomeUser> LoadHomeUsers() override
+		{
+			QMap<quint64, QString> users = settings->GetHomeUsers();
+			users.insert(DefaultAccount(), users.value(DefaultAccount(), unnamed_user_name));
+			for(const RegisteredHost &host : settings->GetRegisteredHosts())
+			{
+				if(host.GetAccountId() && !users.contains(host.GetAccountId()))
+					users.insert(host.GetAccountId(), unnamed_user_name);
+			}
+			QList<StoredHomeUser> result;
+			for(auto user = users.constBegin(); user != users.constEnd(); user++)
+				result.append({user.key(), user.value()});
+			return result;
+		}
+
+		void SaveHomeUser(const StoredHomeUser &user) override
+		{
+			OnSettingsThread([settings = settings, user] { settings->SetHomeUser(user.account, user.name); });
+		}
+
+		void RemoveHomeUser(quint64 account) override
+		{
+			OnSettingsThread([settings = settings, account] { settings->RemoveHomeUser(account); });
+		}
+
+		quint64 DefaultAccount() override
+		{
+			const auto account = AccountId::from_base64(settings->GetPsnAccountId().toStdString());
+			return account && account->value() ? account->value() : unnamed_account;
+		}
+
+		// While a save is on its way, Settings is behind the core
+		bool SavesPending() const { return pending_saves->load() > 0; }
+
+	private:
+		template <class Change>
+		void OnSettingsThread(Change change)
+		{
+			if(QThread::currentThread() == settings->thread())
+			{
+				change();
+				return;
+			}
+			pending_saves->fetch_add(1);
+			// The change can outlive this object: closing the core leaves the old Settings to run it
+			QMetaObject::invokeMethod(settings, [pending_saves = pending_saves, change = std::move(change)] {
+				change();
+				pending_saves->fetch_sub(1);
+			}, Qt::QueuedConnection);
+		}
+
+		Settings *settings;
+		std::shared_ptr<std::atomic<int>> pending_saves = std::make_shared<std::atomic<int>>(0);
+};
+
 CoreLibrary::CoreLibrary(Settings *settings, QObject *parent)
 	: QObject(parent),
+	settings(settings),
 	records(std::make_unique<SettingsRecords>(settings)),
 	console_store(*records),
 	credential_store(*records),
@@ -159,6 +173,8 @@ CoreLibrary::CoreLibrary(Settings *settings, QObject *parent)
 		qCCritical(chiakiGui) << "The core could not read saved consoles";
 	else if(consoles->rejected)
 		qCWarning(chiakiGui) << "The core refused" << consoles->rejected << "saved consoles";
+
+	connect(settings, &Settings::RegisteredHostsUpdated, this, &CoreLibrary::SyncWithSettings, Qt::QueuedConnection);
 }
 
 CoreLibrary::~CoreLibrary() = default;
@@ -184,11 +200,18 @@ std::shared_ptr<users::PsUser> CoreLibrary::PlayerOf(const consoles::Console &co
 	return nullptr;
 }
 
-void CoreLibrary::Forget(const HostMAC &mac)
+void CoreLibrary::SyncWithSettings()
 {
-	if(const auto console = FindConsole(mac))
+	// The save that is on its way will bring us back here once Settings has it
+	if(!IsOpen() || records->SavesPending())
+		return;
+	for(const auto &console : chiaki->consoles().everything())
 	{
-		if(!chiaki->consoles().forget(*console))
+		const auto &bytes = console->hardware_id().bytes();
+		const HostMAC mac(reinterpret_cast<const uint8_t *>(bytes.data()));
+		if(console->is_saved() && !settings->GetRegisteredHostRegistered(mac) && !chiaki->consoles().forget(*console))
 			qCWarning(chiakiGui) << "The core could not forget console" << mac.ToString();
 	}
+	if(!chiaki->consoles().remember_saved())
+		qCCritical(chiakiGui) << "The core could not read saved consoles";
 }

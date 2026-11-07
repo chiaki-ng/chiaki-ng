@@ -14,9 +14,10 @@
 #include <optional>
 
 class Settings;
+class SettingsRecords;
 
-// The one instance of the core this process uses. A profile switch restarts the app, so its
-// Settings stay the same for as long as it lives.
+// An open core on one profile's Settings. Switching profile replaces the Settings, so the owner
+// destroys this and opens another on the new ones; only one can be open at a time.
 class CoreLibrary : public QObject
 {
 	Q_OBJECT
@@ -32,11 +33,14 @@ class CoreLibrary : public QObject
 		std::shared_ptr<libchiaking::consoles::Console> FindConsole(const HostMAC &mac);
 		// The user whose pairing a console is played with, or null when it has none
 		std::shared_ptr<libchiaking::users::PsUser> PlayerOf(const libchiaking::consoles::Console &console);
-		// Takes a host out of the core when the user deletes it from the app
-		void Forget(const HostMAC &mac);
+
+	private slots:
+		// Settings can change without the core: a host deleted in the UI, or a settings import
+		void SyncWithSettings();
 
 	private:
-		std::unique_ptr<CoreRecords> records;
+		Settings *settings;
+		std::unique_ptr<SettingsRecords> records;
 		CoreConsoleStore console_store;
 		CoreCredentialStore credential_store;
 		CoreDatacenterStore datacenter_store;

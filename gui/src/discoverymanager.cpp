@@ -1,26 +1,110 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include <corelibrary.h>
 #include <discoverymanager.h>
 #include <exception.h>
 #include <settings.h>
 
-#include <cstring>
+#include <QElapsedTimer>
+#include <QLoggingCategory>
+#include <QThread>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <iphlpapi.h>
-#else
-#include <netinet/in.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <netdb.h>
-#include <net/if.h>
-#include <ifaddrs.h>
-#endif
+Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
-#define PING_MS		500
-#define HOSTS_MAX	16
-#define DROP_PINGS	3
+using namespace libchiaking;
+using consoles::Console;
+using consoles::Host;
+using consoles::Presence;
+
+#define PING_MS			500
+#define RETRY_MS		1000
+#define STOP_CHECK_MS	100
+
+namespace
+{
+	void SleepUnlessStopped(const platform::StopToken &stop, int ms)
+	{
+		QElapsedTimer timer;
+		timer.start();
+		while(!stop.stop_requested() && timer.elapsed() < ms)
+			QThread::msleep(STOP_CHECK_MS);
+	}
+
+	DiscoveryHostState StateOf(Presence presence)
+	{
+		switch(presence)
+		{
+			case Presence::ready:
+				return DiscoveryHostState::Ready;
+			case Presence::rest_mode:
+				return DiscoveryHostState::Standby;
+			case Presence::unknown:
+			case Presence::not_nearby:
+				break;
+		}
+		return DiscoveryHostState::Unknown;
+	}
+
+	QString MacText(const Console &console)
+	{
+		const auto &bytes = console.hardware_id().bytes();
+		return QByteArray(reinterpret_cast<const char *>(bytes.data()), static_cast<qsizetype>(bytes.size())).toHex();
+	}
+
+	DiscoveryHost HostOf(const Console &console, Presence presence)
+	{
+		DiscoveryHost host;
+		host.ps5 = console.generation() == consoles::Generation::ps5;
+		host.state = StateOf(presence);
+		host.target = static_cast<ChiakiTarget>(CoreTargetOfFirmware(console.firmware()));
+		if(const auto address = console.last_address())
+			host.host_addr = QString::fromStdString(address->text());
+		host.host_name = QString::fromStdString(console.name());
+		host.host_id = MacText(console);
+		if(const auto title = console.running_title())
+		{
+			host.running_app_titleid = QString::fromStdString(title->title_id);
+			host.running_app_name = QString::fromStdString(title->name);
+		}
+		return host;
+	}
+
+	QString WakeRefusalString(consoles::WakeRefusal refusal)
+	{
+		switch(refusal)
+		{
+			case consoles::WakeRefusal::not_paired:
+				return "The console is not paired with this account";
+			case consoles::WakeRefusal::no_address:
+				return "The console's address is not known";
+			case consoles::WakeRefusal::network:
+				return "The network refused the packet";
+			case consoles::WakeRefusal::not_found:
+				return "The console could not be found";
+			case consoles::WakeRefusal::still_in_rest_mode:
+				return "The console stayed in rest mode";
+			case consoles::WakeRefusal::cancelled:
+				return "Cancelled";
+			case consoles::WakeRefusal::forgotten:
+				return "The console has been deleted";
+		}
+		return "Unknown error";
+	}
+}
+
+const char *DiscoveryHostStateString(DiscoveryHostState state)
+{
+	switch(state)
+	{
+		case DiscoveryHostState::Ready:
+			return "ready";
+		case DiscoveryHostState::Standby:
+			return "standby";
+		case DiscoveryHostState::Unknown:
+			break;
+	}
+	return "unknown";
+}
 
 HostMAC DiscoveryHost::GetHostMAC() const
 {
@@ -33,272 +117,186 @@ HostMAC DiscoveryHost::GetHostMAC() const
 	return HostMAC((uint8_t *)data.constData());
 }
 
-static void DiscoveryServiceHostsCallback(ChiakiDiscoveryHost *hosts, size_t hosts_count, void *user);
-static void DiscoveryServiceHostsManualCallback(ChiakiDiscoveryHost *hosts, size_t hosts_count, void *user);
-
 DiscoveryManager::DiscoveryManager(QObject *parent) : QObject(parent)
 {
-	chiaki_log_init(&log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, chiaki_log_cb_print, nullptr);
-
-	service_active = false;
-	service_active_ipv6 = false;
 }
 
 DiscoveryManager::~DiscoveryManager()
 {
-	if(service_active)
-		chiaki_discovery_service_fini(&service);
-	if(service_active_ipv6)
-		chiaki_discovery_service_fini(&service_ipv6);
-	qDeleteAll(manual_services);
+	StopSearch();
 }
 
 void DiscoveryManager::SetActive(bool active)
 {
-	if(service_active == active && service_active_ipv6 == active)
+	if(service_active == active)
 		return;
-
+	service_active = active;
 	if(active)
 	{
-		if(!service_active)
-		{
-			ChiakiDiscoveryServiceOptions options = {};
-			options.ping_ms = PING_MS;
-			options.hosts_max = HOSTS_MAX;
-			options.host_drop_pings = DROP_PINGS;
-			options.cb = DiscoveryServiceHostsCallback;
-			options.cb_user = this;
-
-			struct sockaddr_in in_addr = {};
-			in_addr.sin_family = AF_INET;
-			in_addr.sin_addr.s_addr = 0xffffffff; // 255.255.255.255
-			struct sockaddr_storage addr;
-			memcpy(&addr, &in_addr, sizeof(in_addr));
-			options.send_addr = &addr;
-			options.send_addr_size = sizeof(in_addr);
-			options.send_host = nullptr;
-			options.broadcast_addrs = nullptr;
-			options.broadcast_num = 0;
-			QList<int32_t> broadcast_addresses;
-			bool status = false;
-#ifdef _WIN32
-			uint8_t loc_address[4] = {0};
-			uint8_t loc_mask[4] = {0};
-			uint8_t loc_broadcast[4] = {0};
-			PIP_ADAPTER_INFO pAdapterInfo;
-			PIP_ADAPTER_INFO pAdapter = NULL;
-#define MALLOC(x) HeapAlloc(GetProcessHeap(), 0, (x))
-#define FREE(x) HeapFree(GetProcessHeap(), 0, (x))
-			DWORD dwRetVal = 0;
-			ULONG ulOutBufLen = sizeof (IP_ADAPTER_INFO);
-			pAdapterInfo = (IP_ADAPTER_INFO *) MALLOC(sizeof (IP_ADAPTER_INFO));
-			if (pAdapterInfo == NULL) {
-				CHIAKI_LOGE(&log, "Error allocating memory needed to call GetAdaptersinfo\n");
-				return;
-			}
-			if (GetAdaptersInfo(pAdapterInfo, &ulOutBufLen) == ERROR_BUFFER_OVERFLOW) {
-				FREE(pAdapterInfo);
-				pAdapterInfo = (IP_ADAPTER_INFO *) MALLOC(ulOutBufLen);
-				if (pAdapterInfo == NULL) {
-					CHIAKI_LOGE(&log, "Error allocating memory needed to call GetAdaptersinfo\n");
-					return;
-				}
-			}
-
-			if ((dwRetVal = GetAdaptersInfo(pAdapterInfo, &ulOutBufLen)) == NO_ERROR) {
-				pAdapter = pAdapterInfo;
-				while (pAdapter) {
-					if(pAdapter->Type != IF_TYPE_IEEE80211 && pAdapter->Type != MIB_IF_TYPE_ETHERNET)
-					{
-						pAdapter = pAdapter->Next;
-						continue;
-					}
-					for(IP_ADDR_STRING *str = &pAdapter->IpAddressList; str != NULL; str = str->Next)
-					{
-						if(strcmp(str->IpAddress.String, "") == 0)
-						{
-							continue;
-						}
-						if(strcmp(str->IpAddress.String, "0.0.0.0") == 0)
-						{
-							continue;
-						}
-						inet_pton(AF_INET, str->IpAddress.String, &loc_address);
-						inet_pton(AF_INET, str->IpMask.String, &loc_mask);
-						for(int i = 0; i < 4; i++)
-						{
-							loc_broadcast[i] = loc_address[i] | ~loc_mask[i];
-						}
-						uint32_t final = 0;
-						memcpy(&final, &loc_broadcast, 4);
-						char address[INET_ADDRSTRLEN];
-						inet_ntop(AF_INET, &loc_broadcast, address, INET_ADDRSTRLEN);
-						if(!broadcast_addresses.contains(final))
-							broadcast_addresses.append(final);
-						status = true;
-					}
-					pAdapter = pAdapter->Next;
-				}
-			} else {
-				CHIAKI_LOGE(&log, "GetAdaptersInfo failed with error: %d\n", dwRetVal);
-
-			}
-			if (pAdapterInfo)
-				FREE(pAdapterInfo);
-#undef MALLOC
-#undef FREE
-#else
-			struct ifaddrs *local_addrs, *current_addr;
-			struct sockaddr_in *res4 = NULL;
-
-			struct addrinfo hints;
-			memset(&hints, 0, sizeof hints);
-			hints.ai_family = AF_INET;
-			hints.ai_socktype = SOCK_DGRAM;
-
-			if(getifaddrs(&local_addrs) != 0)
-			{
-				CHIAKI_LOGE(&log, "Couldn't get local address");
-				return;
-			}
-			for (current_addr = local_addrs; current_addr != NULL; current_addr = current_addr->ifa_next)
-			{
-				if (current_addr->ifa_addr == NULL)
-					continue;
-				if ((current_addr->ifa_flags & (IFF_UP|IFF_RUNNING|IFF_LOOPBACK|IFF_BROADCAST)) != (IFF_UP|IFF_RUNNING|IFF_BROADCAST))
-					continue;
-				switch (current_addr->ifa_addr->sa_family)
-				{
-					case AF_INET:
-						res4 = (struct sockaddr_in *)current_addr->ifa_broadaddr;
-						if(!broadcast_addresses.contains(res4->sin_addr.s_addr))
-							broadcast_addresses.append(res4->sin_addr.s_addr);
-						break;
-					default:
-						continue;
-				}
-				status = true;
-			}
-			freeifaddrs(local_addrs);
-#endif
-			if(status)
-			{
-				options.broadcast_addrs = (struct sockaddr_storage *)malloc(broadcast_addresses.size() * sizeof(struct sockaddr_storage));
-				if(!options.broadcast_addrs)
-				{
-					CHIAKI_LOGE(&log, "Error allocating memory for broadcast addresses!");
-					return;
-				}
-				for(int i = 0; i < broadcast_addresses.size(); i++)
-				{
-					struct sockaddr_in in_addr_broadcast = {};
-					in_addr_broadcast.sin_family = AF_INET;
-					in_addr_broadcast.sin_addr.s_addr = broadcast_addresses[i];
-					memcpy(&options.broadcast_addrs[i], &in_addr_broadcast, sizeof(in_addr_broadcast));
-					options.broadcast_num++;
-				}
-			}
-			else
-				CHIAKI_LOGW(&log, "No external broadcast addresses found!");
-			ChiakiErrorCode err = chiaki_discovery_service_init(&service, &options, &log);
-			if(options.broadcast_addrs)
-				free(options.broadcast_addrs);
-			if(err != CHIAKI_ERR_SUCCESS)
-			{
-				service_active = false;
-				CHIAKI_LOGE(&log, "DiscoveryManager failed to init Discovery Service IPV4");
-				return;
-			}
-			else
-				service_active = true;
-		}
-		if(!service_active_ipv6)
-		{
-			ChiakiDiscoveryServiceOptions options_ipv6 = {};
-			options_ipv6.ping_ms = PING_MS;
-			options_ipv6.hosts_max = HOSTS_MAX;
-			options_ipv6.host_drop_pings = DROP_PINGS;
-			options_ipv6.cb = DiscoveryServiceHostsCallback;
-			options_ipv6.cb_user = this;
-			struct sockaddr_in6 in_addr_ipv6 = {};
-			in_addr_ipv6.sin6_family = AF_INET6;
-			inet_pton(AF_INET6, "FF02::1", &in_addr_ipv6.sin6_addr);
-			struct sockaddr_storage addr_ipv6;
-			memcpy(&addr_ipv6, &in_addr_ipv6, sizeof(in_addr_ipv6));
-			options_ipv6.send_addr = &addr_ipv6;
-			options_ipv6.send_addr_size = sizeof(in_addr_ipv6);
-			options_ipv6.send_host = nullptr;
-
-			ChiakiErrorCode err = chiaki_discovery_service_init(&service_ipv6, &options_ipv6, &log);
-			if(err != CHIAKI_ERR_SUCCESS)
-			{
-				service_active_ipv6 = false;
-				CHIAKI_LOGE(&log, "DiscoveryManager failed to init Discovery Service IPV6");
-			}
-			else
-				service_active_ipv6 = true;
-		}
-
-		UpdateManualServices();
+		StartSearch();
+		return;
 	}
-	else
-	{
-		if(service_active)
-		{
-			chiaki_discovery_service_fini(&service);
-			service_active = false;
-		}
-		if(service_active_ipv6)
-		{
-			chiaki_discovery_service_fini(&service_ipv6);
-			service_active_ipv6 = false;
-		}
-		qDeleteAll(manual_services);
-		manual_services.clear();
-
-		hosts = {};
-		emit HostsUpdated();
-	}
-
+	StopSearch();
+	hosts = {};
+	manual_hosts.clear();
+	emit HostsUpdated();
 }
 
 void DiscoveryManager::SetSettings(Settings *settings)
 {
+	if(this->settings)
+		disconnect(this->settings, nullptr, this, nullptr);
 	this->settings = settings;
-	chiaki_log_set_level(&log, settings->GetLogLevelMask());
 	connect(settings, &Settings::ManualHostsUpdated, this, &DiscoveryManager::UpdateManualServices);
 	connect(settings, &Settings::RegisteredHostsUpdated, this, &DiscoveryManager::UpdateManualServices);
 	UpdateManualServices();
 }
 
-void DiscoveryManager::SendWakeup(const QString &host, const QByteArray &regist_key, bool ps5)
+void DiscoveryManager::SetCore(CoreLibrary *core)
 {
-	QByteArray key = regist_key;
-	for(size_t i=0; i<key.size(); i++)
+	StopSearch();
+	this->core = core;
+	if(service_active)
+		StartSearch();
+}
+
+void DiscoveryManager::StartSearch()
+{
+	if(!core || !core->IsOpen() || search_thread)
+		return;
+	search_stop = {};
+	const platform::StopToken stop = search_stop.token();
+	const quint64 generation = search_generation;
+	search_thread = QThread::create([this, stop, generation] { SearchLoop(stop, generation); });
+	search_thread->setObjectName("discovery");
+	search_thread->start();
+	manual_thread = QThread::create([this, stop, generation] { ManualLoop(stop, generation); });
+	manual_thread->setObjectName("discovery-manual");
+	manual_thread->start();
+}
+
+void DiscoveryManager::StopSearch()
+{
+	if(!search_thread)
+		return;
+	search_generation++;
+	search_stop.request_stop();
+	search_thread->wait();
+	manual_thread->wait();
+	delete search_thread;
+	delete manual_thread;
+	search_thread = nullptr;
+	manual_thread = nullptr;
+	QMutexLocker lock(&watched_mutex);
+	nearby_macs.clear();
+}
+
+namespace
+{
+	class Lookout final : public consoles::NetworkWatcher
 	{
-		if(!key.at(i))
+		public:
+			using Report = std::function<void(QList<DiscoveryHost>)>;
+
+			explicit Lookout(Report report) : report(std::move(report)) {}
+
+			void on_view(const consoles::NetworkView &view) override
+			{
+				QList<DiscoveryHost> hosts;
+				hosts.reserve(static_cast<qsizetype>(view.nearby.size()));
+				for(const auto &console : view.nearby)
+					hosts.append(HostOf(*console, console->presence()));
+				report(std::move(hosts));
+			}
+
+		private:
+			Report report;
+	};
+}
+
+void DiscoveryManager::SearchLoop(platform::StopToken stop, quint64 generation)
+{
+	Lookout lookout([this, generation](QList<DiscoveryHost> found) {
 		{
-			key.resize(i);
-			break;
+			QMutexLocker lock(&watched_mutex);
+			nearby_macs.clear();
+			for(const DiscoveryHost &host : std::as_const(found))
+				nearby_macs.insert(host.host_id);
+		}
+		QMetaObject::invokeMethod(this, [this, generation, found = std::move(found)] { HostsFound(generation, found); }, Qt::QueuedConnection);
+	});
+	while(!stop.stop_requested())
+	{
+		const auto searched = core->Chiaki().consoles().find_on_my_network(consoles::SearchRanges{}, lookout, stop);
+		if(!searched)
+		{
+			qCWarning(chiakiGui) << "The search for consoles failed:" << static_cast<int>(searched.error());
+			SleepUnlessStopped(stop, RETRY_MS);
 		}
 	}
+}
 
-	bool ok;
-	uint64_t credential = (uint64_t)QString::fromUtf8(key).toULongLong(&ok, 16);
-	if(key.size() > 8 || !ok)
+// Consoles at a manually entered address may be out of reach of the broadcast search
+void DiscoveryManager::ManualLoop(platform::StopToken stop, quint64 generation)
+{
+	while(!stop.stop_requested())
 	{
-		CHIAKI_LOGE(&log, "DiscoveryManager got invalid regist key for wakeup");
-		throw Exception("Invalid regist key");
+		QList<ManualTarget> targets;
+		QSet<QString> nearby;
+		{
+			QMutexLocker lock(&watched_mutex);
+			targets = manual_targets;
+			nearby = nearby_macs;
+		}
+		for(const ManualTarget &target : std::as_const(targets))
+		{
+			if(stop.stop_requested())
+				return;
+			const auto console = core->FindConsole(target.mac);
+			if(!console || nearby.contains(target.mac.ToString()))
+				continue;
+			auto address = Host::create(target.address.toStdString(), console->generation());
+			if(!address)
+				continue;
+			if(console->last_address() != address.value() && !console->moved_to(std::move(address.value())))
+				continue;
+			std::optional<DiscoveryHost> found;
+			const auto checked = console->check(stop);
+			if(checked && StateOf(checked.value()) != DiscoveryHostState::Unknown)
+			{
+				found = HostOf(*console, checked.value());
+				found->host_addr = target.address;
+			}
+			QMetaObject::invokeMethod(this, [this, generation, address = target.address, found] { ManualHostFound(generation, address, found); }, Qt::QueuedConnection);
+		}
+		SleepUnlessStopped(stop, PING_MS);
 	}
-	char *ipv6 = strchr(host.toUtf8().data(), ':');
-	ChiakiErrorCode err;
-	if(ipv6)
-		err = chiaki_discovery_wakeup(&log, service_active_ipv6 ? &service_ipv6.discovery : nullptr, host.toUtf8().constData(), credential, ps5);
-	else
-		err = chiaki_discovery_wakeup(&log, service_active ? &service.discovery : nullptr, host.toUtf8().constData(), credential, ps5);
+}
 
-	if(err != CHIAKI_ERR_SUCCESS)
-		throw Exception(QString("Failed to send Packet: %1").arg(chiaki_error_string(err)));
+void DiscoveryManager::SendWakeup(const QString &host, const QByteArray &regist_key)
+{
+	const auto console = [&]() -> std::shared_ptr<Console> {
+		if(!core || !settings)
+			return nullptr;
+		for(const RegisteredHost &registered : settings->GetRegisteredHosts())
+		{
+			if(registered.GetRPRegistKey() == regist_key)
+				return core->FindConsole(registered.GetServerMAC());
+		}
+		return nullptr;
+	}();
+	const auto user = console ? core->PlayerOf(*console) : nullptr;
+	if(!user)
+		throw Exception("The console is not registered");
+
+	auto address = Host::create(host.toStdString(), console->generation());
+	if(!address)
+		throw Exception("Invalid address");
+	if(console->last_address() != address.value() && !console->moved_to(std::move(address.value())))
+		throw Exception("Could not save the console's address");
+	const auto woken = console->wake(*user);
+	if(!woken)
+		throw Exception(QString("Failed to send Packet: %1").arg(WakeRefusalString(woken.error())));
 }
 
 const QList<DiscoveryHost> DiscoveryManager::GetHosts() const
@@ -307,122 +305,57 @@ const QList<DiscoveryHost> DiscoveryManager::GetHosts() const
 	QSet<QString> discovered_hosts;
 	for(const auto &host : std::as_const(ret))
 		discovered_hosts.insert(host.host_addr);
-	for(auto s : std::as_const(manual_services))
-		if(s->discovered && !discovered_hosts.contains(s->discovery_host.host_addr))
-			ret.append(s->discovery_host);
+	for(const auto &host : manual_hosts)
+		if(!discovered_hosts.contains(host.host_addr))
+			ret.append(host);
 	return ret;
 }
 
-void DiscoveryManager::DiscoveryServiceHosts(QList<DiscoveryHost> hosts)
+void DiscoveryManager::HostsFound(quint64 generation, QList<DiscoveryHost> hosts)
 {
+	if(generation != search_generation)
+		return;
 	this->hosts = std::move(hosts);
 	emit HostsUpdated();
 }
 
+void DiscoveryManager::ManualHostFound(quint64 generation, const QString &address, std::optional<DiscoveryHost> host)
+{
+	if(generation != search_generation)
+		return;
+	const bool was_found = manual_hosts.contains(address);
+	if(host)
+		manual_hosts[address] = std::move(*host);
+	else
+		manual_hosts.remove(address);
+	if(host || was_found)
+		emit HostsUpdated();
+}
+
 void DiscoveryManager::UpdateManualServices()
 {
-	if(!settings || (!service_active && !service_active_ipv6))
+	if(!settings)
 		return;
 
-	QSet<QString> hosts;
+	QList<ManualTarget> targets;
+	QSet<QString> addresses;
 	for(const auto &host : settings->GetManualHosts())
-		if(settings->GetRegisteredHostRegistered(host.GetMAC()))
-			hosts.insert(host.GetHost());
-
-	const auto keys = manual_services.keys();
-	for(const auto &key : keys)
-		if(!hosts.contains(key))
-			delete manual_services.take(key);
-
-	for(const auto &host : std::as_const(hosts))
 	{
-		if(manual_services.contains(host))
-			continue;
-
-		ManualService *s = new ManualService;
-		s->manager = this;
-		manual_services[host] = s;
-
-		ChiakiDiscoveryServiceOptions options = {};
-		options.ping_ms = PING_MS;
-		options.ping_initial_ms = PING_MS;
-		options.hosts_max = 1;
-		options.host_drop_pings = DROP_PINGS;
-		options.cb = DiscoveryServiceHostsManualCallback;
-		options.cb_user = s;
-
-		QByteArray host_utf8 = host.toUtf8();
-		options.send_host = host_utf8.data();
-		char *ipv6 = strchr(options.send_host, ':');
-		struct sockaddr_storage addr;
-		if(ipv6)
+		if(host.GetRegistered() && settings->GetRegisteredHostRegistered(host.GetMAC()))
 		{
-			addr.ss_family = AF_INET6;
-			options.send_addr = &addr;
-			options.send_addr_size = sizeof(struct sockaddr_in6);
+			targets.append({host.GetMAC(), host.GetHost()});
+			addresses.insert(host.GetHost());
 		}
+	}
+	{
+		QMutexLocker lock(&watched_mutex);
+		manual_targets = std::move(targets);
+	}
+	for(auto it = manual_hosts.begin(); it != manual_hosts.end();)
+	{
+		if(addresses.contains(it.key()))
+			it++;
 		else
-		{
-			addr.ss_family = AF_INET;
-			options.send_addr = &addr;
-			options.send_addr_size = sizeof(struct sockaddr_in);
-		}
-		ChiakiErrorCode err = chiaki_discovery_service_init(&s->service, &options, &log);
-		if(err != CHIAKI_ERR_SUCCESS)
-		{
-			CHIAKI_LOGE(&log, "DiscoveryManager failed to init manual discovery service for host: %s with error %s", qPrintable(host), chiaki_error_string(err));
-			manual_services.remove(host);
-			continue;
-		}
+			it = manual_hosts.erase(it);
 	}
-}
-
-class DiscoveryManagerPrivate
-{
-	public:
-		static void DiscoveryServiceHosts(DiscoveryManager *discovery_manager, const QList<DiscoveryHost> &hosts)
-		{
-			QMetaObject::invokeMethod(discovery_manager, "DiscoveryServiceHosts", Qt::ConnectionType::QueuedConnection, Q_ARG(QList<DiscoveryHost>, hosts));
-		}
-
-		static void DiscoveryServiceManualHost(DiscoveryManager *discovery_manager)
-		{
-			QMetaObject::invokeMethod(discovery_manager, &DiscoveryManager::HostsUpdated);
-		}
-};
-
-static QList<DiscoveryHost> CreateHostsList(ChiakiDiscoveryHost *hosts, size_t hosts_count)
-{
-	QList<DiscoveryHost> hosts_list;
-	hosts_list.reserve(hosts_count);
-
-	for(size_t i=0; i<hosts_count; i++)
-	{
-		ChiakiDiscoveryHost *h = hosts + i;
-		DiscoveryHost o = {};
-		o.ps5 = chiaki_discovery_host_is_ps5(h);
-		o.target = chiaki_discovery_host_system_version_target(h);
-		o.state = h->state;
-		o.host_request_port = h->host_request_port;
-#define CONVERT_STRING(name) if(h->name) { o.name = QString::fromLocal8Bit(h->name); }
-		CHIAKI_DISCOVERY_HOST_STRING_FOREACH(CONVERT_STRING)
-#undef CONVERT_STRING
-		hosts_list.append(o);
-	}
-
-	return hosts_list;
-}
-
-static void DiscoveryServiceHostsCallback(ChiakiDiscoveryHost *hosts, size_t hosts_count, void *user)
-{
-	DiscoveryManagerPrivate::DiscoveryServiceHosts(reinterpret_cast<DiscoveryManager *>(user), CreateHostsList(hosts, hosts_count));
-}
-
-static void DiscoveryServiceHostsManualCallback(ChiakiDiscoveryHost *hosts, size_t hosts_count, void *user)
-{
-	ManualService *s = reinterpret_cast<ManualService *>(user);
-	s->discovered = hosts_count;
-	if(s->discovered)
-		s->discovery_host = CreateHostsList(hosts, hosts_count).at(0);
-	DiscoveryManagerPrivate::DiscoveryServiceManualHost(s->manager);
 }

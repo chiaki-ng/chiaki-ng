@@ -1,6 +1,7 @@
 #pragma once
 
 #include "streamsession.h"
+#include "corelibrary.h"
 #include "discoverymanager.h"
 #include "qmlmainwindow.h"
 #include "qmlcontroller.h"
@@ -270,7 +271,7 @@ private:
 
     DisplayServer displayServerAt(int index) const;
     bool sendWakeup(const DisplayServer &server);
-    bool sendWakeup(const QString &host, const QByteArray &regist_key, bool ps5);
+    bool sendWakeup(const QString &host, const QByteArray &regist_key);
     void updateControllers();
     void updateControllerMappings();
     void updateDiscoveryHosts();
@@ -295,6 +296,8 @@ private:
     int psn_reconnect_tries = 0;
     QThread psn_connection_thread;
     PsnConnectState psn_connect_state;
+    // Before discovery_manager, which searches through it and has to stop first
+    std::unique_ptr<CoreLibrary> core;
     DiscoveryManager discovery_manager;
     QList<QString> waking_sleeping_nicknames;
     QHash<int, QmlController*> controllers;
