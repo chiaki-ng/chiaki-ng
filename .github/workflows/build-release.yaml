@@ -66,8 +66,6 @@ jobs:
             curl:p
             fast_float:p
             fftw:p
-            json-c:p
-            libevent:p
             lcms2:p
             libdovi:p
             meson:p
@@ -78,7 +76,6 @@ jobs:
             openssl:p
             opus:p
             pkgconf:p
-            protobuf:p
             python:p
             python-psutil:p
             python-glad:p
@@ -94,9 +91,8 @@ jobs:
             vulkan-headers:p
             compiler-rt:p
             
-      - name: Install python protobuf and zip
+      - name: Install zip
         run: |
-          pip install protobuf
           pacman -S git make unzip zip --noconfirm
 
       - name: Build libbplacebo
@@ -119,7 +115,7 @@ jobs:
 
       - name: Configure chiaki-ng
         run: |
-          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF
+          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release
 
       - name: Build chiaki-ng
         run: |
@@ -195,8 +191,6 @@ jobs:
             fast_float:p
             fftw:p
             hidapi:p
-            json-c:p
-            libevent:p
             lcms2:p
             libdovi:p
             meson:p
@@ -207,7 +201,6 @@ jobs:
             openssl:p
             opus:p
             pkgconf:p
-            protobuf:p
             python:p
             python-psutil:p
             python-glad:p
@@ -222,9 +215,8 @@ jobs:
             vulkan:p
             vulkan-headers:p
             
-      - name: Install python protobuf and zip
+      - name: Install zip
         run: |
-          pip install protobuf
           pacman -S git make unzip zip --noconfirm
 
       - name: Build libbplacebo
@@ -246,7 +238,7 @@ jobs:
 
       - name: Configure chiaki-ng
         run: |
-          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF
+          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release
 
       - name: Build chiaki-ng
         run: |
@@ -308,14 +300,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install protobuf
-        run: |
-          pip3 install --user 'protobuf>=5,<6' --break-system-packages
       - name: Install brew dependencies
         run: |
           brew update
           brew uninstall pkgconfig || true
-          brew install qt@6 ffmpeg pkgconfig opus openssl@3 cmake ninja nasm protobuf@29 speexdsp libplacebo wget python-setuptools json-c miniupnpc libevent
+          brew install qt@6 ffmpeg pkgconfig opus openssl@3 cmake ninja nasm speexdsp libplacebo wget miniupnpc
           # OpenSSL 4 headers in the Homebrew prefix would shadow openssl@3; the bundled curl needs 3
           brew unlink openssl@4 || true
 
@@ -326,7 +315,7 @@ jobs:
 
       - name: Configure chiaki-ng
         run: |
-          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF -DOPENSSL_ROOT_DIR="$(brew --prefix)/opt/openssl@3" -DOPENSSL_INCLUDE_DIR="$(brew --prefix)/opt/openssl@3/include" -DOPENSSL_CRYPTO_LIBRARY="$(brew --prefix)/opt/openssl@3/lib/libcrypto.dylib" -DOPENSSL_SSL_LIBRARY="$(brew --prefix)/opt/openssl@3/lib/libssl.dylib" -DCMAKE_PREFIX_PATH="$(brew --prefix)/opt/openssl@3;$(brew --prefix)/opt/qt@6;$(brew --prefix)/opt/protobuf@29"
+          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF -DOPENSSL_ROOT_DIR="$(brew --prefix)/opt/openssl@3" -DOPENSSL_INCLUDE_DIR="$(brew --prefix)/opt/openssl@3/include" -DOPENSSL_CRYPTO_LIBRARY="$(brew --prefix)/opt/openssl@3/lib/libcrypto.dylib" -DOPENSSL_SSL_LIBRARY="$(brew --prefix)/opt/openssl@3/lib/libssl.dylib" -DCMAKE_PREFIX_PATH="$(brew --prefix)/opt/openssl@3;$(brew --prefix)/opt/qt@6"
 
       - name: Build chiaki-ng
         run: |

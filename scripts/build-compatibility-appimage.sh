@@ -7,9 +7,6 @@ appdir=${1:-`pwd`/appimage/appdir}
 
 mkdir appimage
 
-pip3 install --user protobuf==3.19.5
-scripts/fetch-protoc.sh appimage
-export PATH="`pwd`/appimage/protoc/bin:$PATH"
 scripts/build-ffmpeg.sh appimage
 scripts/build-sdl2.sh appimage
 
@@ -26,11 +23,8 @@ cmake \
 	..
 cd ..
 
-# purge leftover proto/nanopb_pb2.py which may have been created with another protobuf version
-rm -fv third-party/nanopb/generator/proto/nanopb_pb2.py
-
 ninja -C build_appimage
-build_appimage/test/chiaki-unit
+ctest --test-dir build_appimage --output-on-failure
 
 DESTDIR="${appdir}" ninja -C build_appimage install
 cd appimage
