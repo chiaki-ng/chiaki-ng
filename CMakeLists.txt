@@ -1,5 +1,5 @@
 
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.24)
 
 project(chiaki)
 
@@ -10,31 +10,13 @@ macro(tri_option name desc default)
 endmacro()
 
 option(CHIAKI_ENABLE_TESTS "Enable tests for Chiaki" ON)
-option(CHIAKI_ENABLE_CLI "Enable CLI for Chiaki" ON)
 option(CHIAKI_ENABLE_GUI "Enable Qt GUI" ON)
 tri_option(CHIAKI_ENABLE_SETSU "Enable libsetsu for touchpad input from controller" AUTO)
 tri_option(CHIAKI_ENABLE_STEAMDECK_NATIVE "Enable sdeck for native gyro and haptic feedback from Steam Deck" ON)
-option(CHIAKI_LIB_ENABLE_OPUS "Use Opus as part of Chiaki Lib" ON)
 tri_option(CHIAKI_ENABLE_SPEEX "Use speex for echo cancelling mic playback" AUTO)
-tri_option(CHIAKI_ENABLE_RUDP "Enable Remote Play over Internet" AUTO)
-if(CHIAKI_ENABLE_GUI)
-	set(CHIAKI_FFMPEG_DEFAULT ON)
-else()
-	set(CHIAKI_FFMPEG_DEFAULT AUTO)
-endif()
-tri_option(CHIAKI_ENABLE_FFMPEG_DECODER "Enable FFMPEG video decoder" ${CHIAKI_FFMPEG_DEFAULT})
-tri_option(CHIAKI_ENABLE_PI_DECODER "Enable Raspberry Pi-specific video decoder (requires libraspberrypi0 and libraspberrypi-doc)" AUTO)
-option(CHIAKI_LIB_ENABLE_MBEDTLS "Use mbedtls instead of OpenSSL as part of Chiaki Lib" OFF)
-option(CHIAKI_LIB_MBEDTLS_EXTERNAL_PROJECT "Fetch Mbed TLS instead of using system-provided libs" OFF)
-option(CHIAKI_LIB_OPENSSL_EXTERNAL_PROJECT "Use OpenSSL as CMake external project" OFF)
 option(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER "Use SDL Gamecontroller for Input" ON)
-option(CHIAKI_CLI_ARGP_STANDALONE "Search for standalone argp lib for CLI" OFF)
 option(CHIAKI_ENABLE_STEAM_SHORTCUT "Add ability to create Steam shortcut" ON)
-tri_option(CHIAKI_USE_SYSTEM_JERASURE "Use system-provided jerasure instead of submodule" AUTO)
-tri_option(CHIAKI_USE_SYSTEM_NANOPB "Use system-provided nanopb instead of submodule" AUTO)
 tri_option(CHIAKI_USE_SYSTEM_CURL "Use system-provided curl instead of submodule. Has to be built with experimental WebSocket support!" OFF)
-option(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT "Build json-c from source via FetchContent" OFF)
-option(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT "Build miniupnpc from source via FetchContent" OFF)
 
 set(CHIAKI_VERSION_MAJOR 1)
 set(CHIAKI_VERSION_MINOR 10)
@@ -68,17 +50,7 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake;${CMAKE_CURRENT_SOURCE_DIR}/setsu/cmake")
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake;${CMAKE_CURRENT_SOURCE_DIR}/steamdeck_native/cmake")
-set(CMAKE_CXX_STANDARD 11)
-
-if(CHIAKI_USE_SYSTEM_JERASURE)
-	if(CHIAKI_USE_SYSTEM_JERASURE STREQUAL AUTO)
-		find_package(Jerasure QUIET)
-		set(CHIAKI_USE_SYSTEM_JERASURE ${Jerasure_FOUND})
-	else()
-		find_package(Jerasure REQUIRED)
-		set(CHIAKI_USE_SYSTEM_JERASURE ON)
-	endif()
-endif()
+set(CMAKE_CXX_STANDARD 23)
 
 if(CHIAKI_ENABLE_GUI)
 	find_package(PkgConfig REQUIRED)
@@ -108,43 +80,9 @@ if(CHIAKI_ENABLE_SPEEX)
 	endif()
 endif()
 
-find_package(PythonInterp 3 REQUIRED) # Make sure nanopb doesn't find Python 2.7 because Python 2 should just die.
-
-if(CHIAKI_USE_SYSTEM_NANOPB)
-	if(CHIAKI_USE_SYSTEM_NANOPB STREQUAL AUTO)
-		find_package(Nanopb QUIET)
-		set(CHIAKI_USE_SYSTEM_NANOPB ${Nanopb_FOUND})
-	else()
-		find_package(Nanopb REQUIRED)
-		set(CHIAKI_USE_SYSTEM_NANOPB ON)
-	endif()
-endif()
-
-if(CHIAKI_LIB_OPENSSL_EXTERNAL_PROJECT)
-	include(OpenSSLExternalProject)
-endif()
-
 add_subdirectory(third-party)
 
 add_definitions(-DCHIAKI_VERSION_MAJOR=${CHIAKI_VERSION_MAJOR} -DCHIAKI_VERSION_MINOR=${CHIAKI_VERSION_MINOR} -DCHIAKI_VERSION_PATCH=${CHIAKI_VERSION_PATCH} -DCHIAKI_VERSION=\"${CHIAKI_VERSION}\")
-
-if(CHIAKI_LIB_ENABLE_MBEDTLS)
-	add_definitions(-DCHIAKI_LIB_ENABLE_MBEDTLS)
-	if(CHIAKI_LIB_MBEDTLS_EXTERNAL_PROJECT)
-		set(FETCHCONTENT_QUIET CACHE BOOL FALSE)
-		include(FetchContent)
-		set(ENABLE_TESTING CACHE INTERNAL OFF)
-		set(ENABLE_PROGRAMS CACHE INTERNAL OFF)
-		set(USE_SHARED_MBEDTLS_LIBRARY CACHE INTERNAL OFF)
-		FetchContent_Declare(
-			mbedtls
-			GIT_REPOSITORY https://github.com/Mbed-TLS/mbedtls.git
-			GIT_TAG 8b3f26a5ac38d4fdccbc5c5366229f3e01dafcc0 # v2.28.0
-			GIT_PROGRESS TRUE
-		)
-		FetchContent_MakeAvailable(mbedtls)
-	endif()
-endif()
 
 if(CHIAKI_ENABLE_STEAM_SHORTCUT)
 	message(STATUS "Steam shortcut enabled")
@@ -152,50 +90,8 @@ else()
 	message(STATUS "Steam shortcut disabled")
 endif()
 
-if(CHIAKI_ENABLE_FFMPEG_DECODER)
-	find_package(FFMPEG COMPONENTS avcodec avutil avformat)
-	if(FFMPEG_FOUND)
-		set(CHIAKI_ENABLE_FFMPEG_DECODER ON)
-	else()
-		if(NOT CHIAKI_ENABLE_FFMPEG_DECODER STREQUAL AUTO)
-			message(FATAL_ERROR "CHIAKI_ENABLE_FFMPEG_DECODER is set to ON, but ffmpeg could not be found.")
-		endif()
-		set(CHIAKI_ENABLE_FFMPEG_DECODER OFF)
-	endif()
-endif()
-
-if(CHIAKI_ENABLE_FFMPEG_DECODER)
-	message(STATUS "FFMPEG Decoder enabled")
-else()
-	message(STATUS "FFMPEG Decoder disabled")
-endif()
-
-if(CHIAKI_ENABLE_PI_DECODER)
-	find_package(ILClient)
-	if(ILClient_FOUND)
-		set(CHIAKI_ENABLE_PI_DECODER ON)
-	else()
-		if(NOT CHIAKI_ENABLE_PI_DECODER STREQUAL AUTO)
-			message(FATAL_ERROR "
-CHIAKI_ENABLE_PI_DECODER is set to ON, but its dependencies (ilclient source and libs) could not be resolved.
-The Raspberry Pi Decoder is only supported on Raspberry Pi OS and requires libraspberrypi0 and libraspberrypi-doc.")
-		endif()
-		set(CHIAKI_ENABLE_PI_DECODER OFF)
-	endif()
-endif()
-
-if(CHIAKI_ENABLE_PI_DECODER)
-	message(STATUS "Pi Decoder enabled")
-else()
-	message(STATUS "Pi Decoder disabled")
-endif()
-
-if(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT)
-	include(JsoncExternalProject)
-endif()
-
-if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
-	include(MiniupnpcExternalProject)
+if(CHIAKI_ENABLE_GUI)
+	find_package(FFMPEG REQUIRED COMPONENTS avcodec avutil avformat)
 endif()
 
 # The Qt app is a Remote Play client: like the Swift app it leaves out session sharing and
@@ -207,12 +103,6 @@ set(LIBCHIAKING_CURL ON CACHE BOOL "libchiaking curl provider" FORCE)
 set(LIBCHIAKING_CRYPTO_OPENSSL ON CACHE BOOL "libchiaking OpenSSL provider" FORCE)
 # Excluded so that its install rules, which ship the library to other frontends, stay out of our packages
 add_subdirectory(lib/chiaki-ng-core EXCLUDE_FROM_ALL)
-
-add_subdirectory(lib)
-
-if(CHIAKI_ENABLE_CLI)
-	add_subdirectory(cli)
-endif()
 
 if(CHIAKI_ENABLE_STEAMDECK_NATIVE)
 	find_package(HIDAPI QUIET)
@@ -285,7 +175,7 @@ if(CHIAKI_ENABLE_GUI)
 	add_subdirectory(gui)
 endif()
 
-if(CHIAKI_ENABLE_TESTS)
+if(CHIAKI_ENABLE_TESTS AND CHIAKI_ENABLE_GUI)
 	enable_testing()
 	add_subdirectory(test)
 endif()

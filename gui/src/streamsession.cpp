@@ -280,7 +280,6 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	: settings(settings)
 {
 	key_map = settings->GetControllerMappingForDecoding();
-	decoder = settings->GetDecoder();
 	hw_decoder = settings->GetHardwareDecoder();
 	hw_device_ctx = nullptr;
 	audio_out_device = settings->GetAudioOutDevice();

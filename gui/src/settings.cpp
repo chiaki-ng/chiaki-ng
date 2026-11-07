@@ -659,28 +659,6 @@ unsigned int Settings::GetAudioBufferSizeRaw() const
 	return settings.value("settings/audio_buffer_size", 0).toUInt();
 }
 
-static const QMap<Decoder, QString> decoder_values = {
-	{ Decoder::Ffmpeg, "ffmpeg" },
-	{ Decoder::Pi, "pi" }
-};
-
-static const Decoder decoder_default = Decoder::Pi;
-
-Decoder Settings::GetDecoder() const
-{
-#if CHIAKI_LIB_ENABLE_PI_DECODER
-	auto v = settings.value("settings/decoder", decoder_values[decoder_default]).toString();
-	return decoder_values.key(v, decoder_default);
-#else
-	return Decoder::Ffmpeg;
-#endif
-}
-
-void Settings::SetDecoder(Decoder decoder)
-{
-	settings.setValue("settings/decoder", decoder_values[decoder]);
-}
-
 static const QMap<PlaceboPreset, QString> placebo_preset_values = {
 	{ PlaceboPreset::Fast, "fast" },
 	{ PlaceboPreset::Default, "default" },

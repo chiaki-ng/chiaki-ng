@@ -22,9 +22,7 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <QApplication>
 #include <QtTypes>
 
-#ifdef CHIAKI_ENABLE_CLI
-#include <chiaki-cli.h>
-#endif
+#include <clicommands.h>
 
 
 #define REGIST_KEY_SIZE 16
@@ -46,18 +44,6 @@ Q_DECLARE_METATYPE(ChiakiLogLevel)
 #if defined(CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE) && defined(Q_OS_LINUX)
 #include <QtPlugin>
 Q_IMPORT_PLUGIN(SDInputContextPlugin)
-#endif
-
-#ifdef CHIAKI_ENABLE_CLI
-struct CLICommand
-{
-	int (*cmd)(ChiakiLog *log, int argc, char *argv[]);
-};
-
-static const QMap<QString, CLICommand> cli_commands = {
-	{ "discover", { chiaki_cli_cmd_discover } },
-	{ "wakeup", { chiaki_cli_cmd_wakeup } }
-};
 #endif
 
 int RunStream(QGuiApplication &app, const StreamSessionConnectInfo &connect_info);
@@ -147,9 +133,7 @@ int real_main(int argc, char *argv[])
 	QStringList cmds;
 	cmds.append("stream");
 	cmds.append("list");
-#ifdef CHIAKI_ENABLE_CLI
-	cmds.append(cli_commands.keys());
-#endif
+	cmds.append(CliCommandNames());
 
 	parser.addPositionalArgument("command", cmds.join(", "));
 	parser.addPositionalArgument("nickname", "Needed for stream command to get credentials for connecting. "
@@ -310,25 +294,10 @@ int real_main(int argc, char *argv[])
 
 		return RunStream(app, connect_info);
 	}
-#ifdef CHIAKI_ENABLE_CLI
-	else if(cli_commands.contains(args[0]))
+	else if(CliCommandNames().contains(args[0]))
 	{
-		ChiakiLog log;
-		// TODO: add verbose arg
-		chiaki_log_init(&log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, chiaki_log_cb_print, nullptr);
-
-		const auto &cmd = cli_commands[args[0]];
-		int sub_argc = args.count();
-		QVector<QByteArray> sub_argv_b(sub_argc);
-		QVector<char *> sub_argv(sub_argc);
-		for(size_t i=0; i<sub_argc; i++)
-		{
-			sub_argv_b[i] = args[i].toLocal8Bit();
-			sub_argv[i] = sub_argv_b[i].data();
-		}
-		return cmd.cmd(&log, sub_argc, sub_argv.data());
+		return RunCliCommand(&settings, args);
 	}
-#endif
 	else
 	{
 		parser.showHelp(1);
