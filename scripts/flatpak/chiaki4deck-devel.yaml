@@ -8,6 +8,9 @@ command: chiaki
 rename-icon: chiaking
 rename-desktop-file: chiaking.desktop
 separate-locales: false
+sdk-extensions:
+  # chiaki-ng-core needs C++23, which the SDK's GCC is too old for
+  - org.freedesktop.Sdk.Extension.llvm21
 finish-args:
   - --share=network
   - --share=ipc
@@ -394,6 +397,12 @@ modules:
 
   - name: chiaki-ng
     buildsystem: cmake-ninja
+    build-options:
+      append-path: /usr/lib/sdk/llvm21/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm21/lib
+      env:
+        CC: clang
+        CXX: clang++
     builddir: true
     sources:
       - type: git
