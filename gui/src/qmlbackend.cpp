@@ -1044,6 +1044,16 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     session_info = connect_info;
     session_info.core = core.get();
+    // The core matches a console registered at home to the PSN list by name until it knows the
+    // console's PSN id, so keep the one the user picked for the next start
+    if (!session_info.duid.isEmpty() && !session_info.regist_key.isEmpty()) {
+        for (RegisteredHost registered : settings->GetRegisteredHosts()) {
+            if (registered.GetRPRegistKey() == session_info.regist_key && registered.GetDeviceUid().isEmpty()) {
+                registered.SetDeviceUid(session_info.duid);
+                settings->AddRegisteredHost(registered);
+            }
+        }
+    }
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
     {

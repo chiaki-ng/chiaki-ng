@@ -859,6 +859,9 @@ StreamSession::~StreamSession()
 
 void StreamSession::Start()
 {
+	// A retry that was already on its way when the user stopped
+	if(stopped.load())
+		return;
 	if(!connect_timer.isValid())
 		connect_timer.start();
 	if(session_thread)
@@ -2571,10 +2574,15 @@ void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_
 		QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
 		return;
 	}
-	if(!connected && !duid.isEmpty() && psn_failure != PsnFailure::None)
-		emit PsnConnectFailed(psn_failure);
 	connected = false;
 	emit ConnectedChanged();
+	if(!duid.isEmpty() && psn_failure != PsnFailure::None)
+	{
+		// The PSN view shows this failure, so the session ends without a second error on top
+		emit PsnConnectFailed(psn_failure);
+		emit SessionQuit(CHIAKI_QUIT_REASON_STOPPED, reason_str);
+		return;
+	}
 	emit SessionQuit(reason, reason_str);
 }
 

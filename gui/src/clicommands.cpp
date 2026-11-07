@@ -165,8 +165,10 @@ namespace
 		const ChiakiTarget target = args.contains("-4") || args.contains("--ps4") ? CHIAKI_TARGET_PS4_10 : CHIAKI_TARGET_PS5_1;
 		QByteArray key = regist_key->toUtf8();
 		key.append(consoles::PairingKeys::registration_key_size - key.size(), '\0');
-		const QByteArray no_morning(consoles::PairingKeys::remote_play_key_size, '\0');
-		const auto console = core.ConsoleWithKeys(key, no_morning, target, QString(), *host);
+		// Waking takes only the registration key, but the core refuses a pairing whose remote play
+		// key is all zero, so it is given one that is never used
+		const QByteArray unused_morning(consoles::PairingKeys::remote_play_key_size, '\x01');
+		const auto console = core.ConsoleWithKeys(key, unused_morning, target, QString(), *host);
 		const QString refusal = console ? core.Wake(*console, *host) : QStringLiteral("The console could not be set up");
 		if(refusal.isEmpty())
 			return 0;
@@ -189,5 +191,13 @@ int RunCliCommand(Settings *settings, const QStringList &args)
 		fprintf(stderr, "The core could not be opened.\n");
 		return 1;
 	}
-	return args[0] == "discover" ? Discover(core, settings, args) : Wakeup(core, args);
+	// There is no event loop to show the core's log as it goes, so it is printed at the end
+	ChiakiLog log;
+	chiaki_log_init(&log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, [](ChiakiLogLevel level, const char *msg, void *) {
+		fprintf(stderr, "[%c] %s\n", chiaki_log_level_char(level), msg);
+	}, nullptr);
+	core.SetSessionLog(&log);
+	const int result = args[0] == "discover" ? Discover(core, settings, args) : Wakeup(core, args);
+	core.SetSessionLog(nullptr);
+	return result;
 }

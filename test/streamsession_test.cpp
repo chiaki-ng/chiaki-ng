@@ -224,7 +224,7 @@ class StreamSessionTest : public QObject
 				QVERIFY(quit.wait(wait_ms));
 				QCOMPARE(failed.size(), 1);
 				QCOMPARE(failed[0][0].value<PsnFailure>(), PsnFailure::ConsoleUnreachable);
-				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED);
+				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
 				QCOMPARE(quit[0][1].toString(), QString("The console could not be reached"));
 			}
 		}
@@ -305,6 +305,34 @@ class StreamSessionTest : public QObject
 
 			f.settings->SetPsnRefreshToken(QString());
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() == nullptr, wait_ms);
+		}
+
+		void KeysWithoutARemotePlayKeyCanStillWake()
+		{
+			// What `chiaki wakeup -r` gives the core
+			Fixture f;
+			QByteArray key("1a2b3c4d");
+			key.append(8, '\0');
+			const auto console = f.core->ConsoleWithKeys(key, QByteArray(16, '\x01'), CHIAKI_TARGET_PS5_1, QString(), "192.168.1.40");
+			QVERIFY(console != nullptr);
+			QVERIFY(f.core->PlayerOf(*console) != nullptr);
+		}
+
+		void AStoppedSessionIsNotStartedAgain()
+		{
+			Fixture f;
+			int starts = 0;
+			f.info.starter = [&starts](media::MediaSink &, play::SessionEvents &, const play::Preferences &) {
+				starts++;
+				return libchiaking::Expected<std::shared_ptr<play::Session>, play::StartRefusal>(libchiaking::unexpected(play::StartRefusal::busy()));
+			};
+			{
+				StreamSession session(f.info);
+				session.Stop();
+				session.Start();
+				QTest::qWait(200);
+			}
+			QCOMPARE(starts, 0);
 		}
 
 		void AHostWithNoAccountFollowsTheProfileOntoPsn()

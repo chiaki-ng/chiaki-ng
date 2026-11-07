@@ -91,6 +91,7 @@ class RegisteredHost
 		// Zero on hosts registered before the account was recorded
 		quint64 GetAccountId() const			{ return account_id; }
 		const QString &GetDeviceUid() const		{ return device_uid; }
+		void SetDeviceUid(const QString &uid)	{ device_uid = uid; }
 		const QString &GetLastAddress() const	{ return last_address; }
 
 		void SaveToSettings(QSettings *settings) const;
