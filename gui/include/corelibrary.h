@@ -43,6 +43,10 @@ class CoreLibrary : public QObject
 		void ReloadSignIn();
 		// Core log lines go here as well as to the app's log, until set back to null
 		void SetSessionLog(ChiakiLog *log);
+		// The registered console with this key, or null. Call on the main thread.
+		std::shared_ptr<libchiaking::consoles::Console> FindConsoleByKey(const QByteArray &regist_key);
+		// Wakes a console at an address; empty on success, or else what went wrong
+		QString Wake(libchiaking::consoles::Console &console, const QString &host);
 		// The user whose pairing a console is played with, or null when it has none
 		std::shared_ptr<libchiaking::users::PsUser> PlayerOf(const libchiaking::consoles::Console &console);
 

@@ -62,28 +62,6 @@ namespace
 		}
 		return host;
 	}
-
-	QString WakeRefusalString(consoles::WakeRefusal refusal)
-	{
-		switch(refusal)
-		{
-			case consoles::WakeRefusal::not_paired:
-				return "The console is not paired with this account";
-			case consoles::WakeRefusal::no_address:
-				return "The console's address is not known";
-			case consoles::WakeRefusal::network:
-				return "The network refused the packet";
-			case consoles::WakeRefusal::not_found:
-				return "The console could not be found";
-			case consoles::WakeRefusal::still_in_rest_mode:
-				return "The console stayed in rest mode";
-			case consoles::WakeRefusal::cancelled:
-				return "Cancelled";
-			case consoles::WakeRefusal::forgotten:
-				return "The console has been deleted";
-		}
-		return "Unknown error";
-	}
 }
 
 const char *DiscoveryHostStateString(DiscoveryHostState state)
@@ -277,28 +255,12 @@ void DiscoveryManager::ManualLoop(platform::StopToken stop, quint64 generation)
 
 void DiscoveryManager::SendWakeup(const QString &host, const QByteArray &regist_key)
 {
-	const auto console = [&]() -> std::shared_ptr<Console> {
-		if(!core || !settings)
-			return nullptr;
-		for(const RegisteredHost &registered : settings->GetRegisteredHosts())
-		{
-			if(registered.GetRPRegistKey() == regist_key)
-				return core->FindConsole(registered.GetServerMAC());
-		}
-		return nullptr;
-	}();
-	const auto user = console ? core->PlayerOf(*console) : nullptr;
-	if(!user)
+	const auto console = core ? core->FindConsoleByKey(regist_key) : nullptr;
+	if(!console)
 		throw Exception("The console is not registered");
-
-	auto address = Host::create(host.toStdString(), console->generation());
-	if(!address)
-		throw Exception("Invalid address");
-	if(console->last_address() != address.value() && !console->moved_to(std::move(address.value())))
-		throw Exception("Could not save the console's address");
-	const auto woken = console->wake(*user);
-	if(!woken)
-		throw Exception(QString("Failed to send Packet: %1").arg(WakeRefusalString(woken.error())));
+	const QString refusal = core->Wake(*console, host);
+	if(!refusal.isEmpty())
+		throw Exception(refusal);
 }
 
 const QList<DiscoveryHost> DiscoveryManager::GetHosts() const

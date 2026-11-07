@@ -30,6 +30,8 @@ set(SOURCE_FILES
 	src/corestores.cpp
 	include/corelibrary.h
 	src/corelibrary.cpp
+	include/clicommands.h
+	src/clicommands.cpp
 	include/discoverymanager.h
 	src/discoverymanager.cpp
 	include/streamsession.h
@@ -108,10 +110,6 @@ target_link_libraries(placebo-libav-impl PkgConfig::LIBPLACEBO FFMPEG::avcodec F
 target_link_libraries(chiaki PkgConfig::LIBPLACEBO placebo-libav-impl)
 
 target_link_libraries(chiaki libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking libchiaking::media_opus)
-if(CHIAKI_ENABLE_CLI)
-	add_definitions(-DCHIAKI_ENABLE_CLI)
-	target_link_libraries(chiaki chiaki-cli-lib)
-endif()
 
 target_link_libraries(chiaki Qt::Core Qt::Gui Qt::GuiPrivate Qt::Concurrent Qt::Svg Qt::Qml Qt::Quick Qt::Widgets)
 if (${Qt6DBus_FOUND} AND NOT WIN32)
@@ -143,9 +141,6 @@ endif()
 if(CHIAKI_ENABLE_STEAM_SHORTCUT)
 	target_link_libraries(chiaki cpp-steam-tools)
 	target_compile_definitions(chiaki PRIVATE CHIAKI_GUI_ENABLE_STEAM_SHORTCUT)
-endif()
-if(NOT CHIAKI_ENABLE_FFMPEG_DECODER)
-	message(FATAL_ERROR "Chiaki GUI requires CHIAKI_ENABLE_FFMPEG_DECODER=ON")
 endif()
 if(APPLE)
 	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit")

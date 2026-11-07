@@ -53,12 +53,6 @@ enum class SuspendAction
 	Sleep,
 };
 
-enum class Decoder
-{
-	Ffmpeg,
-	Pi
-};
-
 enum class PlaceboPreset {
 	Fast,
 	Default,
@@ -358,8 +352,6 @@ class Settings : public QObject
 		int GetDisplayTargetPrim() const;
 		void SetDisplayTargetPrim(int prim);
 
-		Decoder GetDecoder() const;
-		void SetDecoder(Decoder decoder);
 
 		QString GetHardwareDecoder() const;
 		void SetHardwareDecoder(const QString &hw_decoder);

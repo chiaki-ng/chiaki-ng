@@ -297,16 +297,59 @@ void CoreLibrary::DrainLog()
 	}
 }
 
-std::shared_ptr<consoles::Console> CoreLibrary::ConsoleWithKeys(const QByteArray &regist_key, const QByteArray &morning,
-		ChiakiTarget target, const QString &nickname, const QString &host)
+std::shared_ptr<consoles::Console> CoreLibrary::FindConsoleByKey(const QByteArray &regist_key)
 {
-	if(!IsOpen())
-		return nullptr;
 	for(const RegisteredHost &registered : settings->GetRegisteredHosts())
 	{
 		if(registered.GetRPRegistKey() == regist_key)
 			return FindConsole(registered.GetServerMAC());
 	}
+	return nullptr;
+}
+
+static QString WakeRefusalString(consoles::WakeRefusal refusal)
+{
+	switch(refusal)
+	{
+		case consoles::WakeRefusal::not_paired:
+			return "The console is not paired with this account";
+		case consoles::WakeRefusal::no_address:
+			return "The console's address is not known";
+		case consoles::WakeRefusal::network:
+			return "The network refused the packet";
+		case consoles::WakeRefusal::not_found:
+			return "The console could not be found";
+		case consoles::WakeRefusal::still_in_rest_mode:
+			return "The console stayed in rest mode";
+		case consoles::WakeRefusal::cancelled:
+			return "Cancelled";
+		case consoles::WakeRefusal::forgotten:
+			return "The console has been deleted";
+	}
+	return "Unknown error";
+}
+
+QString CoreLibrary::Wake(consoles::Console &console, const QString &host)
+{
+	const auto user = PlayerOf(console);
+	if(!user)
+		return "The console is not registered";
+	auto address = consoles::Host::create(host.toStdString(), console.generation());
+	if(!address)
+		return "Invalid address";
+	if(console.last_address() != address.value() && !console.moved_to(std::move(address.value())))
+		return "Could not save the console's address";
+	const auto woken = console.wake(*user);
+	return woken ? QString() : QString("Failed to send Packet: %1").arg(WakeRefusalString(woken.error()));
+}
+
+std::shared_ptr<consoles::Console> CoreLibrary::ConsoleWithKeys(const QByteArray &regist_key, const QByteArray &morning,
+		ChiakiTarget target, const QString &nickname, const QString &host)
+{
+	if(!IsOpen())
+		return nullptr;
+	if(auto console = FindConsoleByKey(regist_key))
+		return console;
 
 	StoredConsole console;
 	// A MAC address for the core to know it by, which is all it is: the console is reached by address

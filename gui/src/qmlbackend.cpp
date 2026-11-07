@@ -621,7 +621,7 @@ void QmlBackend::teardownSession()
     //    blocking until it runs guarantees no handler still touches `session`
     //    before we schedule its deletion below. Without this, deleteLater's
     //    asynchronous free races the frame thread reading `session`, which is the
-    //    use-after-free crash in session->GetFfmpegDecoder().
+    //    use-after-free crash in session->GetVideoDecoder().
     if (QObject *frame_ctx = frame_thread ? frame_thread->parent() : nullptr) {
         QMetaObject::invokeMethod(frame_ctx, []() {}, Qt::BlockingQueuedConnection);
     }
