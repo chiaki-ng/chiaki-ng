@@ -77,6 +77,9 @@ class SettingsRecords final : public CoreRecords
 		{
 			OnSettingsThread([settings = settings, console] {
 				const HostMAC mac(reinterpret_cast<const uint8_t *>(console.mac.constData()));
+				// A sighting queued before the user deleted the host must not bring it back
+				if(!console.new_pairing && !settings->GetRegisteredHostRegistered(mac))
+					return;
 				RegisteredHost host(static_cast<ChiakiTarget>(console.target), mac,
 					console.nickname, console.regist_key, console.rp_key, console.rp_key_type,
 					console.account, console.device_uid, console.address);
@@ -185,6 +188,13 @@ CoreLibrary::CoreLibrary(Settings *settings, QObject *parent)
 
 CoreLibrary::~CoreLibrary() = default;
 
+HostMAC CoreLibrary::MacOf(const consoles::Console &console)
+{
+	// hardware_id() returns a copy, which has to outlive the bytes read from it
+	const consoles::HardwareId id = console.hardware_id();
+	return HostMAC(reinterpret_cast<const uint8_t *>(id.bytes().data()));
+}
+
 std::shared_ptr<consoles::Console> CoreLibrary::FindConsole(const HostMAC &mac)
 {
 	if(!IsOpen())
@@ -213,8 +223,7 @@ void CoreLibrary::SyncWithSettings()
 		return;
 	for(const auto &console : chiaki->consoles().everything())
 	{
-		const auto &bytes = console->hardware_id().bytes();
-		const HostMAC mac(reinterpret_cast<const uint8_t *>(bytes.data()));
+		const HostMAC mac = MacOf(*console);
 		if(console->is_saved() && !settings->GetRegisteredHostRegistered(mac) && !chiaki->consoles().forget(*console))
 			qCWarning(chiakiGui) << "The core could not forget console" << mac.ToString();
 	}

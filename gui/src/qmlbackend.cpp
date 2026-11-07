@@ -345,8 +345,7 @@ QmlRegist::QmlRegist(Pairing pairing, QObject *parent)
         const auto console = pairing(steps, token, failure);
         QMetaObject::invokeMethod(this, [this, console, failure] {
             if (console) {
-                const auto &bytes = console->hardware_id().bytes();
-                emit success(HostMAC(reinterpret_cast<const uint8_t *>(bytes.data())));
+                emit success(CoreLibrary::MacOf(*console));
             } else {
                 emit failed(failure);
             }
@@ -362,6 +361,14 @@ QmlRegist::~QmlRegist()
     stop.request_stop();
     thread->wait();
     delete thread;
+}
+
+void QmlRegist::Cancel()
+{
+    stop.request_stop();
+    thread->wait();
+    emit failed(QStringLiteral("Registration cancelled"));
+    delete this;
 }
 
 QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
@@ -591,6 +598,8 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
 QmlBackend::~QmlBackend()
 {
     teardownSession();
+    // Children outlive members, but a pairing has to end before the core it runs on closes
+    qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
     if(request_interceptor)
         request_interceptor->deleteLater();
@@ -726,7 +735,7 @@ void QmlBackend::profileChanged()
     discovery_manager.SetSettings(settings);
     // Only one core can be open, and what runs on this one has to end before it closes
     discovery_manager.SetCore(nullptr);
-    qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
+    cancelRegistrations();
     core.reset();
     core = std::make_unique<CoreLibrary>(settings);
     discovery_manager.SetCore(core.get());
@@ -1464,27 +1473,38 @@ QVariantList QmlBackend::hiddenHosts() const
 }
 
 
+void QmlBackend::cancelRegistrations()
+{
+    for (QmlRegist *regist : findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly))
+        regist->Cancel();
+}
+
 std::shared_ptr<consoles::Console> QmlBackend::consoleToRegister(const QString &host, bool broadcast, consoles::Generation generation) const
 {
-    std::shared_ptr<consoles::Console> found;
+    QList<std::shared_ptr<consoles::Console>> nearby;
     for (const auto &console : core->Chiaki().consoles().everything()) {
         if (console->generation() != generation)
             continue;
-        const auto address = console->last_address();
         if (!broadcast) {
+            const auto address = console->last_address();
             if (address && QString::fromStdString(address->text()) == host)
                 return console;
             continue;
         }
-        // A broadcast means the user doesn't know the address, so it has to be plain which console they mean
         const auto presence = console->presence();
-        if (console->is_paired() || (presence != consoles::Presence::ready && presence != consoles::Presence::rest_mode))
-            continue;
-        if (found)
-            return nullptr;
-        found = console;
+        if (presence == consoles::Presence::ready || presence == consoles::Presence::rest_mode)
+            nearby.append(console);
     }
-    return found;
+    // A broadcast means the user doesn't know the address, so it has to be plain which console they
+    // mean: the only one not registered yet, or the only one there is when registering one again
+    QList<std::shared_ptr<consoles::Console>> unregistered;
+    for (const auto &console : std::as_const(nearby)) {
+        if (!console->is_paired())
+            unregistered.append(console);
+    }
+    if (unregistered.size() == 1)
+        return unregistered.first();
+    return unregistered.isEmpty() && nearby.size() == 1 ? nearby.first() : nullptr;
 }
 
 bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const QString &pin, const QString &cpin, bool broadcast, int target, const QJSValue &callback)

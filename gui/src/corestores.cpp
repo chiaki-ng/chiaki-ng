@@ -140,11 +140,12 @@ auto CoreConsoleStore::load_saved_consoles() -> Expected<Saved, Error>
 	return saved;
 }
 
-void CoreConsoleStore::WriteIfComplete(const Row &row)
+void CoreConsoleStore::WriteIfComplete(const Row &row, bool new_pairing)
 {
 	if(!row.console || !row.pairing)
 		return;
 	StoredConsole stored = StoredOf(*row.console, *row.pairing);
+	stored.new_pairing = new_pairing;
 	if(stored.account == records.PlaceholderAccount())
 		stored.account = 0;
 	records.SaveConsole(stored);
@@ -155,7 +156,7 @@ auto CoreConsoleStore::save(const SavedConsole &console) -> Expected<void, Error
 	const std::lock_guard lock(mutex);
 	Row &row = rows[console.hardware_id];
 	row.console = console;
-	WriteIfComplete(row);
+	WriteIfComplete(row, false);
 	return {};
 }
 
@@ -164,7 +165,7 @@ auto CoreConsoleStore::save(const SavedPairing &pairing) -> Expected<void, Error
 	const std::lock_guard lock(mutex);
 	Row &row = rows[pairing.console];
 	row.pairing = pairing.clone();
-	WriteIfComplete(row);
+	WriteIfComplete(row, true);
 	return {};
 }
 

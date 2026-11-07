@@ -62,6 +62,7 @@ class DiscoveryManager : public QObject
 		quint64 search_generation = 0;
 		QList<DiscoveryHost> hosts;
 		QHash<QString, DiscoveryHost> manual_hosts;
+		QSet<QString> manual_addresses;
 
 		libchiaking::platform::StopSource search_stop;
 		QThread *search_thread = {};
