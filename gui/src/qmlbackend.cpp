@@ -591,6 +591,7 @@ QmlBackend::~QmlBackend()
 {
     teardownSession();
     // Children outlive members, but what runs on the core has to end before it closes
+    stopPsnHostsUpdate();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
@@ -727,7 +728,9 @@ void QmlBackend::profileChanged()
     discovery_manager.SetSettings(settings);
     // Only one core can be open, and what runs on this one has to end before it closes
     discovery_manager.SetCore(nullptr);
+    stopPsnHostsUpdate();
     cancelRegistrations();
+    teardownSession();
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
     core.reset();
     core = std::make_unique<CoreLibrary>(settings);
@@ -1005,7 +1008,9 @@ void QmlBackend::startSession(bool emit_session_changed)
         prepareStartupPresentation(true);
 
     try {
-        session->Start();
+        // A session over PSN is already underway: this is it reaching the console
+        if (session_info.duid.isEmpty())
+            session->Start();
     } catch (const Exception &e) {
         if (window) {
             window->resetPlaceboQueue();
@@ -1277,11 +1282,25 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     });
 
     connect(session, &StreamSession::ConsoleLinking, this, [this]() {
+        // Keeps the PSN view up until the console has been reached, as it can still fail till then
+        if (connectState() == PsnConnectState::LinkingConsole)
+            return;
         setConnectState(PsnConnectState::LinkingConsole);
+        psnSessionStart();
     });
 
-    connect(session, &StreamSession::PsnConnectFailed, this, [this](bool console_unreachable) {
-        setConnectState(console_unreachable ? PsnConnectState::ConnectFailedConsoleUnreachable : PsnConnectState::ConnectFailed);
+    connect(session, &StreamSession::PsnConnectFailed, this, [this](PsnFailure failure) {
+        switch (failure) {
+        case PsnFailure::ConsoleUnreachable:
+            setConnectState(PsnConnectState::ConnectFailedConsoleUnreachable);
+            break;
+        case PsnFailure::NoRoute:
+            setConnectState(PsnConnectState::ConnectFailedStart);
+            break;
+        default:
+            setConnectState(PsnConnectState::ConnectFailed);
+            break;
+        }
     });
 
     connect(session, &StreamSession::DataHolepunchProgress, this, [this](bool finished) {
@@ -1329,7 +1348,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         setDiscoveryEnabled(false);
         emit showPsnView();
         setConnectState(session_info.auto_regist ? PsnConnectState::RegisteringConsole : PsnConnectState::InitiatingConnection);
-        psnSessionStart();
+        session->Start();
     }
 }
 
@@ -1758,13 +1777,18 @@ void QmlBackend::connectToHost(int index, QString nickname)
     }
     else
     {
+        // Nothing is known of a console PSN lists but that isn't registered, such as the main PS4,
+        // and these keys are then all zero
+        const QByteArray stored_regist_key = server.registered_host.GetRPRegistKey();
+        const bool has_keys = stored_regist_key.count('\0') != stored_regist_key.size();
+        const QByteArray psn_regist_key = has_keys ? stored_regist_key : QByteArray();
         StreamSessionConnectInfo info(
                 settings,
                 server.psn_host.GetTarget(),
                 QString(),
                 QString(),
-                server.registered_host.GetRPRegistKey(),
-                server.registered_host.GetRPKey(),
+                psn_regist_key,
+                psn_regist_key.isEmpty() ? QByteArray() : server.registered_host.GetRPKey(),
                 server.registered_host.GetConsolePin(),
                 server.duid,
                 false,
@@ -2732,26 +2756,37 @@ void QmlBackend::updatePsnHosts()
         qCInfo(chiakiGui) << "Already updating psn hosts, skipping...";
         return;
     }
-    psn_hosts_future = QtConcurrent::run(&QmlBackend::updatePsnHostsThread, this);
+    // The list is read with the sign-in, which may only just have landed in Settings
+    core->ReloadSignIn();
+    psn_hosts_stop = {};
+    psn_hosts_future = QtConcurrent::run(&QmlBackend::updatePsnHostsThread, this, core.get(), psn_hosts_stop.token());
     psn_hosts_watcher.setFuture(psn_hosts_future);
     updating_psn_hosts = true;
 }
 
-void QmlBackend::updatePsnHostsThread()
+void QmlBackend::stopPsnHostsUpdate()
 {
-    const auto user = core->PsnUser();
+    psn_hosts_stop.request_stop();
+    psn_hosts_future.waitForFinished();
+}
+
+void QmlBackend::updatePsnHostsThread(CoreLibrary *library, platform::StopToken stop)
+{
+    const auto user = library->PsnUser();
     if(!user)
         return;
 
     std::vector<consoles::AccountConsole> listed;
     for(int i = 0; i < PSN_DEVICES_TRIES; i++)
     {
-        auto answered = core->Chiaki().consoles().consoles_on_account(*user, consoles::Generation::ps5, {});
+        auto answered = library->Chiaki().consoles().consoles_on_account(*user, consoles::Generation::ps5, stop);
         if(answered)
         {
             listed = std::move(answered.value());
             break;
         }
+        if(stop.stop_requested())
+            return;
         if(PSN_DEVICES_TRIES - i > 1)
             qCWarning(chiakiGui) << "Failed to get PS5 devices trying again";
         else

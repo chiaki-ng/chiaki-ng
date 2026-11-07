@@ -24,7 +24,8 @@ class CoreLibrary : public QObject
 	Q_OBJECT
 
 	public:
-		explicit CoreLibrary(Settings *settings, QObject *parent = nullptr);
+		// The core keeps what it caches under records_directory; empty means the app's data folder
+		explicit CoreLibrary(Settings *settings, QObject *parent = nullptr, const QString &records_directory = QString());
 		~CoreLibrary();
 
 		bool IsOpen() const { return chiaki.has_value(); }
@@ -65,6 +66,7 @@ class CoreLibrary : public QObject
 		libchiaking::platform::DefaultPlatform platform;
 		std::optional<libchiaking::ChiakiNg> chiaki;
 		ChiakiLog *session_log = nullptr;
+		bool sign_in_reload_waiting = false;
 };
 
 #endif // CHIAKI_CORELIBRARY_H

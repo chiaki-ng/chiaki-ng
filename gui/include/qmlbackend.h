@@ -273,7 +273,8 @@ private:
     void updateControllerMappings();
     void updateDiscoveryHosts();
     void updatePsnHosts();
-    void updatePsnHostsThread();
+    void updatePsnHostsThread(CoreLibrary *library, libchiaking::platform::StopToken stop);
+    void stopPsnHostsUpdate();
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -294,6 +295,7 @@ private:
     PsnConnectState psn_connect_state;
     // Before discovery_manager, which searches through it and has to stop first
     std::unique_ptr<CoreLibrary> core;
+    libchiaking::platform::StopSource psn_hosts_stop;
     DiscoveryManager discovery_manager;
     QList<QString> waking_sleeping_nicknames;
     QHash<int, QmlController*> controllers;

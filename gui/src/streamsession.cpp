@@ -941,7 +941,8 @@ void StreamSession::RunSession(platform::StopToken stop)
 		const QString text = QuitTextOf(started.error());
 		const PsnFailure failure = started.error().kind() == play::StartRefusal::Kind::cancelled ? PsnFailure::None
 			: started.error().kind() == play::StartRefusal::Kind::console_unreachable ? PsnFailure::ConsoleUnreachable : PsnFailure::Other;
-		QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure); }, Qt::QueuedConnection);
+		// A refusal comes back at once and would come back the same, so there's no point retrying
+		QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure, false); }, Qt::QueuedConnection);
 		return;
 	}
 	const auto active = std::move(started.value());
@@ -969,6 +970,7 @@ std::shared_ptr<play::Session> StreamSession::ActiveSession() const
 
 void StreamSession::Stop()
 {
+	stopped.store(true);
 	mic_active.storeRelaxed(false);
 	start_stop.request_stop();
 	if(const auto active = ActiveSession())
@@ -2551,19 +2553,26 @@ void StreamSession::on_ended(const play::Outcome &outcome)
 	const ChiakiQuitReason reason = QuitReasonOf(outcome);
 	const QString text = QuitTextOf(outcome);
 	CHIAKI_LOGI(GetChiakiLog(), "Session ended: %s", outcome.trace().c_str());
-	const PsnFailure failure = chiaki_quit_reason_is_error(reason) ? PsnFailure::Other : PsnFailure::None;
-	QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure); }, Qt::QueuedConnection);
+	PsnFailure failure = PsnFailure::None;
+	if(chiaki_quit_reason_is_error(reason))
+	{
+		using Step = play::EndReason::Step;
+		const auto *ended = outcome.reason();
+		const bool punching = ended && (ended->step() == Step::control_holepunch || ended->step() == Step::data_holepunch);
+		failure = punching ? PsnFailure::NoRoute : PsnFailure::Other;
+	}
+	QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure, true); }, Qt::QueuedConnection);
 }
 
-void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_str, PsnFailure psn_failure)
+void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_str, PsnFailure psn_failure, bool can_retry)
 {
-	if(!connected && duid.isEmpty() && chiaki_quit_reason_is_error(reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
+	if(can_retry && !stopped.load() && !connected && duid.isEmpty() && chiaki_quit_reason_is_error(reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 	{
 		QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
 		return;
 	}
 	if(!connected && !duid.isEmpty() && psn_failure != PsnFailure::None)
-		emit PsnConnectFailed(psn_failure == PsnFailure::ConsoleUnreachable);
+		emit PsnConnectFailed(psn_failure);
 	connected = false;
 	emit ConnectedChanged();
 	emit SessionQuit(reason, reason_str);

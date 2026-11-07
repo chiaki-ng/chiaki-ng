@@ -22,6 +22,7 @@ Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 using namespace libchiaking;
 
 #define LOG_DRAIN_MS 250
+#define SIGN_IN_RELOAD_RETRY_MS 1000
 
 namespace
 {
@@ -55,7 +56,11 @@ class SettingsRecords final : public CoreRecords
 
 		QList<StoredConsole> LoadConsoles() override
 		{
-			QList<StoredConsole> consoles = unsaved_consoles;
+			QList<StoredConsole> consoles;
+			{
+				const std::lock_guard lock(unsaved_consoles_mutex);
+				consoles = unsaved_consoles;
+			}
 			const QList<ManualHost> manual_hosts = settings->GetManualHosts();
 			for(const RegisteredHost &host : settings->GetRegisteredHosts())
 			{
@@ -160,8 +165,11 @@ class SettingsRecords final : public CoreRecords
 		void SaveSignIn(const StoredSignIn &sign_in) override
 		{
 			{
+				// Settings keeps whole seconds, and this has to match what it reads back
+				StoredSignIn known = sign_in;
+				known.token_expires_ms -= known.token_expires_ms % 1000;
 				const std::lock_guard lock(known_sign_in_mutex);
-				known_sign_in = sign_in;
+				known_sign_in = known;
 			}
 			OnSettingsThread([settings = settings, sign_in] {
 				const QString expiry = QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(settings->GetTimeFormat());
@@ -186,10 +194,15 @@ class SettingsRecords final : public CoreRecords
 		}
 
 		// Keeps a console for as long as the app runs without saving it
-		void AddUnsavedConsole(const StoredConsole &console) { unsaved_consoles.append(console); }
-
-		bool IsUnsavedConsole(const QByteArray &mac) const
+		void AddUnsavedConsole(const StoredConsole &console)
 		{
+			const std::lock_guard lock(unsaved_consoles_mutex);
+			unsaved_consoles.append(console);
+		}
+
+		bool IsUnsavedConsole(const QByteArray &mac)
+		{
+			const std::lock_guard lock(unsaved_consoles_mutex);
 			return std::ranges::any_of(unsaved_consoles, [&](const StoredConsole &console) { return console.mac == mac; });
 		}
 
@@ -214,19 +227,20 @@ class SettingsRecords final : public CoreRecords
 		}
 
 		Settings *settings;
+		std::mutex unsaved_consoles_mutex;
 		QList<StoredConsole> unsaved_consoles;
 		std::mutex known_sign_in_mutex;
 		std::optional<StoredSignIn> known_sign_in;
 		std::shared_ptr<std::atomic<int>> pending_saves = std::make_shared<std::atomic<int>>(0);
 };
 
-CoreLibrary::CoreLibrary(Settings *settings, QObject *parent)
+CoreLibrary::CoreLibrary(Settings *settings, QObject *parent, const QString &records_directory)
 	: QObject(parent),
 	settings(settings),
 	records(std::make_unique<SettingsRecords>(settings)),
 	console_store(*records),
 	credential_store(*records),
-	cached_records(RecordsDirectory(settings)),
+	cached_records(records_directory.isEmpty() ? RecordsDirectory(settings) : records_directory.toStdString()),
 	platform(HttpSettings())
 {
 	auto opened = ChiakiNg::open(platform.factory(),
@@ -380,9 +394,22 @@ std::shared_ptr<users::PsUser> CoreLibrary::PsnUser()
 
 void CoreLibrary::ReloadSignIn()
 {
-	// A running session is playing as this user; it picks the sign-in up when it next starts
-	if(!IsOpen() || records->SavesPending() || chiaki->play().live())
+	if(!IsOpen())
 		return;
+	// A running session is playing as this user, and a save on its way hasn't reached Settings, so
+	// come back once they are done
+	if(records->SavesPending() || chiaki->play().live())
+	{
+		if(!sign_in_reload_waiting)
+		{
+			sign_in_reload_waiting = true;
+			QTimer::singleShot(SIGN_IN_RELOAD_RETRY_MS, this, [this] {
+				sign_in_reload_waiting = false;
+				ReloadSignIn();
+			});
+		}
+		return;
+	}
 	const auto signed_in = records->LoadSignIn();
 	const auto known = records->KnownSignIn();
 	if(signed_in == known)

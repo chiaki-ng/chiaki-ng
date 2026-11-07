@@ -52,6 +52,7 @@ int RunMain(QGuiApplication &app, Settings *settings, bool exit_app_on_stream_ex
 int real_main(int argc, char *argv[])
 {
 	qRegisterMetaType<DiscoveryHost>();
+	qRegisterMetaType<PsnFailure>();
 	qRegisterMetaType<RegisteredHost>();
 	qRegisterMetaType<HostMAC>();
 	qRegisterMetaType<ChiakiQuitReason>();

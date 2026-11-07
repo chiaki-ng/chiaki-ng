@@ -60,7 +60,7 @@ Key desktop files:
 
 ### Tests
 
-- [`test/`](./test): unit tests for the app. The built app reads and writes your real settings; a test can use `QSettings::setDefaultFormat` and `QSettings::setPath` to keep to a temporary folder
+- [`test/`](./test): unit tests for the app. The built app reads and writes your real settings; `Settings` follows `QSettings::setDefaultFormat`, so a test can keep to a temporary folder with that and `QSettings::setPath`
 - current unit coverage is relatively small, so a lot of media/rendering changes still need manual validation
 
 ### Packaging and CI

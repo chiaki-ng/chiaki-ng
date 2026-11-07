@@ -151,6 +151,8 @@ struct MicBuf
 	uint32_t current_byte;
 };
 
+enum class PsnFailure { None, ConsoleUnreachable, NoRoute, Other };
+
 class StreamSession : public QObject, private libchiaking::media::MediaSink, private libchiaking::play::SessionEvents
 {
 	friend class StreamSessionPrivate;
@@ -177,6 +179,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool auto_regist;
 		std::shared_ptr<libchiaking::consoles::Console> console_to_play;
 		libchiaking::platform::StopSource start_stop;
+		// Stopped for good: a session that fails from here on is not tried again
+		std::atomic<bool> stopped = false;
 		QThread *session_thread = nullptr;
 		mutable QMutex core_session_mutex;
 		std::shared_ptr<libchiaking::play::Session> core_session;
@@ -321,8 +325,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void SendMicFrame(const int16_t *pcm);
 		bool ConfigureAudio(const libchiaking::media::AudioFormat &format, bool raw_pcm);
 		void UpdateStatistics();
-		enum class PsnFailure { None, ConsoleUnreachable, Other };
-		void SessionEnded(ChiakiQuitReason reason, const QString &reason_str, PsnFailure psn_failure);
+		void SessionEnded(ChiakiQuitReason reason, const QString &reason_str, PsnFailure psn_failure, bool can_retry);
 
 		void RunSession(libchiaking::platform::StopToken stop);
 		auto StartOnCore(const libchiaking::platform::StopToken &stop)
@@ -425,7 +428,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void DataHolepunchProgress(bool finished);
 		void AutoRegistSucceeded(const HostMAC &mac, const QString &nickname);
 		void ConsoleLinking();
-		void PsnConnectFailed(bool console_unreachable);
+		void PsnConnectFailed(PsnFailure failure);
 		void NicknameReceived(QString nickname);
 		void ConnectedChanged();
 		void MeasuredBitrateChanged();
@@ -442,6 +445,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 };
 
 Q_DECLARE_METATYPE(ChiakiQuitReason)
+Q_DECLARE_METATYPE(PsnFailure)
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 Q_DECLARE_METATYPE(haptic_packet_t)
 #endif
