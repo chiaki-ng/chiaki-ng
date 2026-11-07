@@ -7,8 +7,10 @@
 #include <libchiaking/testing/play/scripted_link.hpp>
 
 #include <QDateTime>
+#include <QDir>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -67,7 +69,7 @@ namespace
 		{
 			QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, directory.path());
 			settings.emplace(QString());
-			core.emplace(&*settings);
+			core.emplace(&*settings, nullptr, directory.path());
 			link.emplace(core->Platform().threading(), core->Platform().clock());
 			const auto user = core->Chiaki().users().add_home_user(AccountId{account}, "tester");
 			info = StreamSessionConnectInfo(&*settings, CHIAKI_TARGET_PS5_1, "192.168.1.20", "Test",
@@ -75,6 +77,8 @@ namespace
 			info.core = &*core;
 			info.log_file = QString();
 			info.hw_decoder = QString();
+			// The one codec every FFmpeg build can decode
+			info.video_profile.codec = CHIAKI_CODEC_H264;
 			info.starter = [this, user = *user](media::MediaSink &sink, play::SessionEvents &events, const play::Preferences &preferences) {
 				return core->Chiaki().play().start_scripted(user, play::Where::home, *link, preferences, sink, events);
 			};
@@ -90,7 +94,14 @@ class StreamSessionTest : public QObject
 		void initTestCase()
 		{
 			QSettings::setDefaultFormat(QSettings::IniFormat);
+			QStandardPaths::setTestModeEnabled(true);
 			QVERIFY(SDL_Init(SDL_INIT_AUDIO) == 0);
+		}
+
+		void cleanupTestCase()
+		{
+			// Session logs go here, as the app has no way to put them elsewhere
+			QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).removeRecursively();
 		}
 
 		void ConnectsAndEndsWhenTheConsoleQuits()
@@ -112,7 +123,6 @@ class StreamSessionTest : public QObject
 		void TakesMediaAndFeedbackWithoutBlockingAndStops()
 		{
 			Fixture f;
-			StreamSession *observed = nullptr;
 			f.link->then([](ScriptedLink &link) {
 				link.connect();
 				link.describe(Description());
@@ -127,7 +137,6 @@ class StreamSessionTest : public QObject
 			});
 			{
 				StreamSession session(f.info);
-				observed = &session;
 				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
 				QSignalSpy gap(&session, &StreamSession::FecFailure);
 				QSignalSpy blocked(&session, &StreamSession::CantDisplayChanged);
@@ -145,7 +154,6 @@ class StreamSessionTest : public QObject
 				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
 				QVERIFY(!session.GetConnected());
 			}
-			Q_UNUSED(observed);
 		}
 
 		void DeletingARunningSessionEndsIt()
@@ -215,7 +223,7 @@ class StreamSessionTest : public QObject
 
 				QVERIFY(quit.wait(wait_ms));
 				QCOMPARE(failed.size(), 1);
-				QCOMPARE(failed[0][0].toBool(), true);
+				QCOMPARE(failed[0][0].value<PsnFailure>(), PsnFailure::ConsoleUnreachable);
 				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED);
 				QCOMPARE(quit[0][1].toString(), QString("The console could not be reached"));
 			}
