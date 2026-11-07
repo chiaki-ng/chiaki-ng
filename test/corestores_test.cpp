@@ -20,6 +20,7 @@ namespace
 	const QByteArray regist_key = QByteArray("0123abcd\0\0\0\0\0\0\0\0", 16);
 	const QByteArray rp_key = QByteArray::fromHex("00112233445566778899aabbccddeeff");
 	constexpr quint64 default_account = 0x1122334455667788;
+	constexpr quint64 placeholder_account = 0x99;
 
 	class FakeRecords final : public CoreRecords
 	{
@@ -44,6 +45,7 @@ namespace
 				home_users.removeIf([&](const StoredHomeUser &u) { return u.account == account; });
 			}
 			quint64 DefaultAccount() override { return default_account; }
+			quint64 PlaceholderAccount() override { return placeholder_account; }
 	};
 
 	StoredConsole StoredPS5()
@@ -190,6 +192,38 @@ class CoreStoresTest : public QObject
 			QCOMPARE(records.consoles.size(), 1);
 			QCOMPARE(records.consoles[0].nickname, QString("Bedroom"));
 			QCOMPARE(records.consoles[0].regist_key, regist_key);
+		}
+
+		void ThePlaceholderAccountIsNeverSaved()
+		{
+			FakeRecords records;
+			records.consoles.append(StoredPS5());
+			CoreConsoleStore store(records);
+			auto saved = store.load_saved_consoles();
+			SavedPairing pairing = saved->pairings[0].clone();
+			pairing.account = AccountId{placeholder_account};
+
+			QVERIFY(store.save(pairing).has_value());
+
+			QCOMPARE(records.consoles[0].account, 0u);
+		}
+
+		void KeepsTheAddressAndDeviceAcrossASave()
+		{
+			FakeRecords records;
+			StoredConsole stored = StoredPS5();
+			stored.address = "192.168.1.20";
+			stored.device_uid = QString(64, 'a');
+			records.consoles.append(stored);
+			CoreConsoleStore store(records);
+			auto saved = store.load_saved_consoles();
+
+			QCOMPARE(saved->consoles[0].last_address->text(), std::string("192.168.1.20"));
+			QVERIFY(saved->pairings[0].device_uid.has_value());
+			QVERIFY(store.save(saved->consoles[0]).has_value());
+
+			QCOMPARE(records.consoles[0].address, QString("192.168.1.20"));
+			QCOMPARE(records.consoles[0].device_uid, QString(64, 'a'));
 		}
 
 		void RemovesThePairingOfTheOwningAccountOnly()

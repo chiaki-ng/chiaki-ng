@@ -2143,6 +2143,7 @@ void Settings::DeleteProfile(QString profile)
 {
 	QSettings delete_profile(QCoreApplication::organizationName(), QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile));
 	registered_hosts.clear();
+	home_users.clear();
 	manual_hosts.clear();
 	controller_mappings.clear();
 	SaveRegisteredHosts(&delete_profile);

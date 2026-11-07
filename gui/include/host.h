@@ -69,13 +69,16 @@ class RegisteredHost
 		QString console_pin;
 		quint64 account_id = 0;
 		QString device_uid;
+		QString last_address;
 
 	public:
 		RegisteredHost();
 		RegisteredHost(const RegisteredHost &o);
 		RegisteredHost(ChiakiTarget target, const HostMAC &server_mac, const QString &server_nickname,
 			const QByteArray &rp_regist_key, const QByteArray &rp_key, uint32_t rp_key_type,
-			quint64 account_id, const QString &device_uid);
+			quint64 account_id, const QString &device_uid, const QString &last_address);
+		// Takes on what only the app knows about this host, which the core never sees
+		void KeepAppFields(const RegisteredHost &previous);
 
 		RegisteredHost(const ChiakiRegisteredHost &chiaki_host);
 		void SetConsolePin(RegisteredHost &host, QString console_pin);
@@ -89,6 +92,7 @@ class RegisteredHost
 		// Zero on hosts registered before the account was recorded
 		quint64 GetAccountId() const			{ return account_id; }
 		const QString &GetDeviceUid() const		{ return device_uid; }
+		const QString &GetLastAddress() const	{ return last_address; }
 
 		void SaveToSettings(QSettings *settings) const;
 		static RegisteredHost LoadFromSettings(QSettings *settings);
