@@ -67,10 +67,15 @@ class RegisteredHost
 		uint32_t rp_key_type;
 		uint8_t rp_key[0x10];
 		QString console_pin;
+		quint64 account_id = 0;
+		QString device_uid;
 
 	public:
 		RegisteredHost();
 		RegisteredHost(const RegisteredHost &o);
+		RegisteredHost(ChiakiTarget target, const HostMAC &server_mac, const QString &server_nickname,
+			const QByteArray &rp_regist_key, const QByteArray &rp_key, uint32_t rp_key_type,
+			quint64 account_id, const QString &device_uid);
 
 		RegisteredHost(const ChiakiRegisteredHost &chiaki_host);
 		void SetConsolePin(RegisteredHost &host, QString console_pin);
@@ -79,7 +84,11 @@ class RegisteredHost
 		const QString &GetServerNickname() const	{ return server_nickname; }
 		const QByteArray GetRPRegistKey() const	{ return QByteArray(rp_regist_key, sizeof(rp_regist_key)); }
 		const QByteArray GetRPKey() const		{ return QByteArray((const char *)rp_key, sizeof(rp_key)); }
+		uint32_t GetRPKeyType() const			{ return rp_key_type; }
 		const QString GetConsolePin() const				{ return console_pin; }
+		// Zero on hosts registered before the account was recorded
+		quint64 GetAccountId() const			{ return account_id; }
+		const QString &GetDeviceUid() const		{ return device_uid; }
 
 		void SaveToSettings(QSettings *settings) const;
 		static RegisteredHost LoadFromSettings(QSettings *settings);

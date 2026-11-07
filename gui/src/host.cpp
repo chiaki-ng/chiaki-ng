@@ -19,10 +19,28 @@ RegisteredHost::RegisteredHost(const RegisteredHost &o)
 	server_mac(o.server_mac),
 	server_nickname(o.server_nickname),
 	rp_key_type(o.rp_key_type),
-	console_pin(o.console_pin)
+	console_pin(o.console_pin),
+	account_id(o.account_id),
+	device_uid(o.device_uid)
 {
 	memcpy(rp_regist_key, o.rp_regist_key, sizeof(rp_regist_key));
 	memcpy(rp_key, o.rp_key, sizeof(rp_key));
+}
+
+RegisteredHost::RegisteredHost(ChiakiTarget target, const HostMAC &server_mac, const QString &server_nickname,
+		const QByteArray &rp_regist_key, const QByteArray &rp_key, uint32_t rp_key_type,
+		quint64 account_id, const QString &device_uid)
+	: target(target),
+	server_mac(server_mac),
+	server_nickname(server_nickname),
+	rp_key_type(rp_key_type),
+	account_id(account_id),
+	device_uid(device_uid)
+{
+	memset(this->rp_regist_key, 0, sizeof(this->rp_regist_key));
+	memset(this->rp_key, 0, sizeof(this->rp_key));
+	memcpy(this->rp_regist_key, rp_regist_key.constData(), qMin(sizeof(this->rp_regist_key), static_cast<size_t>(rp_regist_key.size())));
+	memcpy(this->rp_key, rp_key.constData(), qMin(sizeof(this->rp_key), static_cast<size_t>(rp_key.size())));
 }
 
 RegisteredHost::RegisteredHost(const ChiakiRegisteredHost &chiaki_host)
@@ -58,6 +76,8 @@ void RegisteredHost::SaveToSettings(QSettings *settings) const
 	settings->setValue("rp_key_type", rp_key_type);
 	settings->setValue("rp_key", QByteArray((const char *)rp_key, sizeof(rp_key)));
 	settings->setValue("console_pin", console_pin);
+	settings->setValue("account_id", account_id);
+	settings->setValue("device_uid", device_uid);
 }
 
 RegisteredHost RegisteredHost::LoadFromSettings(QSettings *settings)
@@ -80,6 +100,8 @@ RegisteredHost RegisteredHost::LoadFromSettings(QSettings *settings)
 	if(rp_key.size() == sizeof(r.rp_key))
 		memcpy(r.rp_key, rp_key.constData(), sizeof(r.rp_key));
 	r.console_pin = settings->value("console_pin").toString();
+	r.account_id = settings->value("account_id").toULongLong();
+	r.device_uid = settings->value("device_uid").toString();
 	return r;
 }
 

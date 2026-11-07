@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#ifndef CHIAKI_CORESTORES_H
+#define CHIAKI_CORESTORES_H
+
+#include <libchiaking/chiaki_ng.hpp>
+
+#include <QByteArray>
+#include <QList>
+#include <QString>
+
+#include <map>
+#include <mutex>
+#include <optional>
+#include <vector>
+
+// A console as this app keeps it: one row per console, holding the one pairing the app uses for it.
+// account is zero on rows saved before the app recorded which account paired.
+struct StoredConsole
+{
+	QByteArray mac;
+	int target = 0;
+	QString nickname;
+	QByteArray regist_key;
+	QByteArray rp_key;
+	quint32 rp_key_type = 0;
+	quint64 account = 0;
+	QString device_uid;
+	QString address;
+};
+
+struct StoredHomeUser
+{
+	quint64 account = 0;
+	QString name;
+};
+
+// What the core's stores need from wherever the app keeps its data. Saves can arrive on any thread.
+class CoreRecords
+{
+	public:
+		virtual ~CoreRecords() = default;
+
+		virtual QList<StoredConsole> LoadConsoles() = 0;
+		virtual void SaveConsole(const StoredConsole &console) = 0;
+		virtual void RemoveConsole(const QByteArray &mac) = 0;
+
+		virtual QList<StoredHomeUser> LoadHomeUsers() = 0;
+		virtual void SaveHomeUser(const StoredHomeUser &user) = 0;
+		virtual void RemoveHomeUser(quint64 account) = 0;
+
+		// The account a console with no recorded account belongs to; never zero
+		virtual quint64 DefaultAccount() = 0;
+};
+
+class CoreConsoleStore final : public libchiaking::consoles::ConsoleStore
+{
+	public:
+		explicit CoreConsoleStore(CoreRecords &records) : records(records) {}
+
+		[[nodiscard]] auto load_saved_consoles() -> libchiaking::Expected<Saved, Error> override;
+		[[nodiscard]] auto save(const libchiaking::consoles::SavedConsole &console) -> libchiaking::Expected<void, Error> override;
+		[[nodiscard]] auto save(const libchiaking::consoles::SavedPairing &pairing) -> libchiaking::Expected<void, Error> override;
+		[[nodiscard]] auto remove_pairing(libchiaking::AccountId account, libchiaking::consoles::HardwareId console) -> libchiaking::Expected<void, Error> override;
+		[[nodiscard]] auto remove_console(libchiaking::consoles::HardwareId console) -> libchiaking::Expected<void, Error> override;
+
+	private:
+		// The core saves a console and its pairing separately, while the app keeps them in one row.
+		// Both halves wait here until the row is complete.
+		struct Row
+		{
+			std::optional<libchiaking::consoles::SavedConsole> console;
+			std::optional<libchiaking::consoles::SavedPairing> pairing;
+		};
+
+		void WriteIfComplete(const Row &row);
+
+		CoreRecords &records;
+		std::mutex mutex;
+		std::map<libchiaking::consoles::HardwareId, Row> rows;
+};
+
+class CoreCredentialStore final : public libchiaking::users::CredentialStore
+{
+	public:
+		explicit CoreCredentialStore(CoreRecords &records) : records(records) {}
+
+		[[nodiscard]] auto load_saved_users() -> libchiaking::Expected<std::vector<libchiaking::users::SavedSignIn>, Error> override;
+		[[nodiscard]] auto load_home_users() -> libchiaking::Expected<std::vector<libchiaking::users::SavedHomeUser>, Error> override;
+		[[nodiscard]] auto save(const libchiaking::users::SavedSignIn &user) -> libchiaking::Expected<void, Error> override;
+		[[nodiscard]] auto save(const libchiaking::users::SavedHomeUser &user) -> libchiaking::Expected<void, Error> override;
+		[[nodiscard]] auto remove(libchiaking::AccountId account) -> libchiaking::Expected<void, Error> override;
+
+	private:
+		CoreRecords &records;
+};
+
+// This app has no cloud streaming, so there is never a datacenter to remember
+class CoreDatacenterStore final : public libchiaking::play::DatacenterStore
+{
+	public:
+		[[nodiscard]] auto load(libchiaking::catalog::ServiceGeneration service) -> libchiaking::Expected<std::vector<libchiaking::play::DatacenterMeasurement>, Error> override;
+		[[nodiscard]] auto save(libchiaking::catalog::ServiceGeneration service, std::span<const libchiaking::play::DatacenterMeasurement> measurements) -> libchiaking::Expected<void, Error> override;
+};
+
+#endif // CHIAKI_CORESTORES_H

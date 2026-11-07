@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "corestores.h"
+
+#include <algorithm>
+#include <span>
+#include <utility>
+
+using namespace libchiaking;
+using consoles::ConsoleName;
+using consoles::Firmware;
+using consoles::Generation;
+using consoles::HardwareId;
+using consoles::SavedConsole;
+using consoles::SavedPairing;
+
+namespace
+{
+	// The values ChiakiTarget saved in settings; they can never change
+	constexpr int target_ps4_8 = 800;
+	constexpr int target_ps4_9 = 900;
+	constexpr int target_ps4_10 = 1000;
+	constexpr int target_ps5_unknown = 1000000;
+	constexpr int target_ps5_1 = 1000100;
+
+	Firmware FirmwareOfTarget(int target)
+	{
+		switch(target)
+		{
+			case target_ps4_8:
+				return Firmware{Firmware::Family::ps4_8};
+			case target_ps4_9:
+				return Firmware{Firmware::Family::ps4_9};
+			case target_ps4_10:
+				return Firmware{Firmware::Family::ps4_10};
+			case target_ps5_unknown:
+			case target_ps5_1:
+				return Firmware{Firmware::Family::ps5_1};
+			default:
+				return Firmware::newest(target >= target_ps5_unknown ? Generation::ps5 : Generation::ps4);
+		}
+	}
+
+	int TargetOfFirmware(const Firmware &firmware)
+	{
+		switch(firmware.family())
+		{
+			case Firmware::Family::ps4_8:
+				return target_ps4_8;
+			case Firmware::Family::ps4_9:
+				return target_ps4_9;
+			case Firmware::Family::ps4_10:
+				return target_ps4_10;
+			case Firmware::Family::ps5_1:
+				return target_ps5_1;
+		}
+		return target_ps5_1;
+	}
+
+	QByteArray BytesOf(std::span<const std::byte> bytes)
+	{
+		return QByteArray(reinterpret_cast<const char *>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+	}
+
+	template <std::size_t size>
+	std::optional<std::span<const std::byte, size>> FixedSpanOf(const QByteArray &bytes)
+	{
+		if(static_cast<std::size_t>(bytes.size()) != size)
+			return std::nullopt;
+		return std::span<const std::byte, size>(reinterpret_cast<const std::byte *>(bytes.constData()), size);
+	}
+
+	struct ConsoleRow
+	{
+		SavedConsole console;
+		SavedPairing pairing;
+	};
+
+	std::optional<ConsoleRow> RowOf(const StoredConsole &stored, quint64 default_account)
+	{
+		const auto mac = FixedSpanOf<HardwareId::size>(stored.mac);
+		const auto regist_key = FixedSpanOf<consoles::PairingKeys::registration_key_size>(stored.regist_key);
+		const auto rp_key = FixedSpanOf<consoles::PairingKeys::remote_play_key_size>(stored.rp_key);
+		if(!mac || !regist_key || !rp_key)
+			return std::nullopt;
+		const auto id = HardwareId::from_bytes(*mac);
+		auto keys = consoles::PairingKeys::create(*regist_key, *rp_key, stored.rp_key_type);
+		if(!id || !keys)
+			return std::nullopt;
+
+		const Firmware firmware = FirmwareOfTarget(stored.target);
+		auto name = ConsoleName::create(stored.nickname.toStdString(), ConsoleName::Source::pairing);
+		SavedConsole console{*id, firmware, name ? std::move(*name) : ConsoleName::of(firmware.generation())};
+		if(!stored.address.isEmpty())
+		{
+			auto address = consoles::Host::create(stored.address.toStdString(), firmware.generation());
+			if(address)
+				console.last_address = std::move(address.value());
+		}
+
+		SavedPairing pairing{AccountId{stored.account ? stored.account : default_account}, *id, std::move(*keys)};
+		if(!stored.device_uid.isEmpty())
+			pairing.device_uid = consoles::DeviceUid::parse(stored.device_uid.toStdString());
+		return ConsoleRow{std::move(console), std::move(pairing)};
+	}
+
+	StoredConsole StoredOf(const SavedConsole &console, const SavedPairing &pairing)
+	{
+		StoredConsole stored;
+		stored.mac = BytesOf(console.hardware_id.bytes());
+		stored.target = TargetOfFirmware(console.firmware);
+		stored.nickname = QString::fromStdString(console.name.text());
+		stored.regist_key = BytesOf(pairing.keys.registration_key());
+		stored.rp_key = BytesOf(pairing.keys.remote_play_key());
+		stored.rp_key_type = pairing.keys.key_type();
+		stored.account = pairing.account.value();
+		if(pairing.device_uid)
+			stored.device_uid = QString::fromStdString(pairing.device_uid->text());
+		if(console.last_address)
+			stored.address = QString::fromStdString(console.last_address->text());
+		return stored;
+	}
+}
+
+auto CoreConsoleStore::load_saved_consoles() -> Expected<Saved, Error>
+{
+	Saved saved;
+	const quint64 default_account = records.DefaultAccount();
+	const std::lock_guard lock(mutex);
+	rows.clear();
+	for(const StoredConsole &stored : records.LoadConsoles())
+	{
+		auto row = RowOf(stored, default_account);
+		if(!row)
+			continue;
+		rows[row->console.hardware_id] = Row{row->console, row->pairing.clone()};
+		saved.consoles.push_back(std::move(row->console));
+		saved.pairings.push_back(std::move(row->pairing));
+	}
+	return saved;
+}
+
+void CoreConsoleStore::WriteIfComplete(const Row &row)
+{
+	if(row.console && row.pairing)
+		records.SaveConsole(StoredOf(*row.console, *row.pairing));
+}
+
+auto CoreConsoleStore::save(const SavedConsole &console) -> Expected<void, Error>
+{
+	const std::lock_guard lock(mutex);
+	Row &row = rows[console.hardware_id];
+	row.console = console;
+	WriteIfComplete(row);
+	return {};
+}
+
+auto CoreConsoleStore::save(const SavedPairing &pairing) -> Expected<void, Error>
+{
+	const std::lock_guard lock(mutex);
+	Row &row = rows[pairing.console];
+	row.pairing = pairing.clone();
+	WriteIfComplete(row);
+	return {};
+}
+
+auto CoreConsoleStore::remove_pairing(AccountId account, HardwareId console) -> Expected<void, Error>
+{
+	const std::lock_guard lock(mutex);
+	const auto row = rows.find(console);
+	if(row == rows.end() || !row->second.pairing || row->second.pairing->account != account)
+		return {};
+	row->second.pairing.reset();
+	records.RemoveConsole(BytesOf(console.bytes()));
+	return {};
+}
+
+auto CoreConsoleStore::remove_console(HardwareId console) -> Expected<void, Error>
+{
+	const std::lock_guard lock(mutex);
+	rows.erase(console);
+	records.RemoveConsole(BytesOf(console.bytes()));
+	return {};
+}
+
+auto CoreCredentialStore::load_saved_users() -> Expected<std::vector<users::SavedSignIn>, Error>
+{
+	return std::vector<users::SavedSignIn>{};
+}
+
+auto CoreCredentialStore::load_home_users() -> Expected<std::vector<users::SavedHomeUser>, Error>
+{
+	std::vector<users::SavedHomeUser> users;
+	for(const StoredHomeUser &user : records.LoadHomeUsers())
+		users.push_back({AccountId{user.account}, user.name.toStdString()});
+	return users;
+}
+
+auto CoreCredentialStore::save(const users::SavedSignIn &) -> Expected<void, Error>
+{
+	return unexpected(Error::unavailable);
+}
+
+auto CoreCredentialStore::save(const users::SavedHomeUser &user) -> Expected<void, Error>
+{
+	records.SaveHomeUser({user.account.value(), QString::fromStdString(user.name)});
+	return {};
+}
+
+auto CoreCredentialStore::remove(AccountId account) -> Expected<void, Error>
+{
+	records.RemoveHomeUser(account.value());
+	return {};
+}
+
+auto CoreDatacenterStore::load(catalog::ServiceGeneration) -> Expected<std::vector<play::DatacenterMeasurement>, Error>
+{
+	return std::vector<play::DatacenterMeasurement>{};
+}
+
+auto CoreDatacenterStore::save(catalog::ServiceGeneration, std::span<const play::DatacenterMeasurement>) -> Expected<void, Error>
+{
+	return {};
+}
