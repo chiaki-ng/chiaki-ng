@@ -6,6 +6,7 @@
 
 #include <libchiaking/testing/play/scripted_link.hpp>
 
+#include <QDateTime>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -246,6 +247,71 @@ class StreamSessionTest : public QObject
 				// A decoder failure would be counted against the session rather than end it
 				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
 			}
+		}
+
+		void AHostAddedToSettingsReachesTheCoreAndLeavesWithIt()
+		{
+			Fixture f;
+			const uint8_t bytes[6] = {1, 2, 3, 4, 5, 6};
+			const HostMAC mac(bytes);
+			QVERIFY(!f.core->FindConsole(mac));
+
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, mac, "Den", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 0, QString(), QString()));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac) != nullptr, wait_ms);
+			const auto console = f.core->FindConsole(mac);
+			QCOMPARE(CoreLibrary::MacOf(*console).ToString(), mac.ToString());
+			QVERIFY(f.core->PlayerOf(*console) != nullptr);
+			QCOMPARE(f.core->FindConsoleByKey(QByteArray(16, 'a')), console);
+
+			f.settings->RemoveRegisteredHost(mac);
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac) == nullptr, wait_ms);
+		}
+
+		void KeysFromTheCommandLineGetAConsoleThatIsNeverSaved()
+		{
+			Fixture f;
+			const auto console = f.core->ConsoleWithKeys(QByteArray(16, 'c'), QByteArray(16, 'd'), CHIAKI_TARGET_PS4_10, "Keys", "192.168.1.30");
+			QVERIFY(console != nullptr);
+			QVERIFY(console->generation() == libchiaking::consoles::Generation::ps4);
+			QVERIFY(f.core->PlayerOf(*console) != nullptr);
+			QVERIFY(f.settings->GetRegisteredHosts().isEmpty());
+
+			// Something else changing the hosts must not take this console away
+			const uint8_t bytes[6] = {6, 5, 4, 3, 2, 1};
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, HostMAC(bytes), "Den", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 0, QString(), QString()));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(HostMAC(bytes)) != nullptr, wait_ms);
+			QVERIFY(!console->is_forgotten());
+		}
+
+		void TheCoreFollowsTheLoginInSettings()
+		{
+			Fixture f;
+			QVERIFY(f.core->PsnUser() == nullptr);
+
+			f.settings->SetPsnAccountId(QByteArray::fromHex("0900000000000000").toBase64());
+			f.settings->SetPsnAuthToken("access");
+			f.settings->SetPsnRefreshToken("refresh");
+			f.settings->SetPsnAuthTokenExpiry(QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetTimeFormat()));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() != nullptr, wait_ms);
+			QCOMPARE(f.core->PsnUser()->account_id().value(), 9u);
+
+			f.settings->SetPsnRefreshToken(QString());
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() == nullptr, wait_ms);
+		}
+
+		void AHostWithNoAccountFollowsTheProfileOntoPsn()
+		{
+			Fixture f;
+			const uint8_t bytes[6] = {9, 9, 9, 9, 9, 9};
+			const HostMAC mac(bytes);
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, mac, "Den", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 0, QString(), QString()));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac) != nullptr, wait_ms);
+
+			f.settings->SetPsnAccountId(QByteArray::fromHex("0900000000000000").toBase64());
+			f.settings->SetPsnRefreshToken("refresh");
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() != nullptr, wait_ms);
+
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac)->is_paired_with(*f.core->PsnUser()), wait_ms);
 		}
 };
 
