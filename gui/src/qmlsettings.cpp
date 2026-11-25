@@ -290,6 +290,98 @@ void QmlSettings::setVerticalDeck(bool vertical)
 }
 #endif
 
+#ifdef CHIAKI_GUI_ENABLE_ROGALLY_NATIVE
+bool QmlSettings::rogallyEnabled() const
+{
+    return settings->GetRogallyEnabled();
+}
+
+void QmlSettings::setRogallyEnabled(bool enabled)
+{
+    settings->SetRogallyEnabled(enabled);
+    emit rogallyEnabledChanged();
+}
+
+bool QmlSettings::rogallyVerticalEnabled() const
+{
+    return settings->GetRogallyVerticalEnabled();
+}
+
+void QmlSettings::setRogallyVerticalEnabled(bool enabled)
+{
+    settings->SetRogallyVerticalEnabled(enabled);
+    emit rogallyVerticalEnabledChanged();
+}
+
+float QmlSettings::rogallyGyroDeadzone() const
+{
+    return settings->GetRogallyGyroDeadzone();
+}
+
+void QmlSettings::setRogallyGyroDeadzone(float dz)
+{
+    settings->SetRogallyGyroDeadzone(dz);
+    emit rogallyGyroDeadzoneChanged();
+}
+
+bool QmlSettings::rogallyAutoDetect() const
+{
+    return settings->GetRogallyAutoDetect();
+}
+
+void QmlSettings::setRogallyAutoDetect(bool enabled)
+{
+    settings->SetRogallyAutoDetect(enabled);
+    emit rogallyAutoDetectChanged();
+}
+#endif
+
+#ifdef CHIAKI_GUI_ENABLE_LEGION_GO_NATIVE
+bool QmlSettings::legionGoNativeEnabled() const
+{
+    return settings->GetLegionGoNativeEnabled();
+}
+
+void QmlSettings::setLegionGoNativeEnabled(bool enabled)
+{
+    settings->SetLegionGoNativeEnabled(enabled);
+    emit legionGoNativeEnabledChanged();
+}
+#endif
+
+int QmlSettings::sensorPriorityLegionGo() const
+{
+    return settings->GetSensorPriorityLegionGo();
+}
+
+void QmlSettings::setSensorPriorityLegionGo(int priority)
+{
+    settings->SetSensorPriorityLegionGo(priority);
+    emit sensorPriorityLegionGoChanged();
+}
+
+int QmlSettings::sensorPriorityRogAlly() const
+{
+    return settings->GetSensorPriorityRogAlly();
+}
+
+void QmlSettings::setSensorPriorityRogAlly(int priority)
+{
+    settings->SetSensorPriorityRogAlly(priority);
+    emit sensorPriorityRogAllyChanged();
+}
+
+int QmlSettings::sensorPrioritySDL() const
+{
+    return settings->GetSensorPrioritySDL();
+}
+
+void QmlSettings::setSensorPrioritySDL(int priority)
+{
+    settings->SetSensorPrioritySDL(priority);
+    emit sensorPrioritySDLChanged();
+}
+
 bool QmlSettings::fullscreenDoubleClick() const
 {
     return settings->GetFullscreenDoubleClickEnabled();

@@ -47,6 +47,9 @@ void rogally_free(Rogally *rogally);
 /* Deliver the latest pending sensor event on the caller's thread, if available. */
 void rogally_read(Rogally *rogally, RogallyEventCb cb, void *user);
 
+/* Check if running on ROG Ally hardware (for auto-detection) */
+bool is_rog_ally_hardware(void);
+
 #ifdef __cplusplus
 }
 #endif

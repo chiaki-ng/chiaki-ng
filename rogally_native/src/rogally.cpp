@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <rogally.h>
+#include <rogally_protocol.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -16,6 +17,70 @@
 #include <new>
 #include <system_error>
 #include <thread>
+#include <vector>
+
+// Check if running on ASUS ROG Ally hardware
+bool is_rog_ally_hardware(void)
+{
+    // Method 1: Check SMBIOS System Product Name
+    HKEY hKey;
+    LSTATUS status = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+        L"HARDWARE\\DESCRIPTION\\System\\BIOS", 0, KEY_READ | KEY_WOW64_64KEY, &hKey);
+    if (status == ERROR_SUCCESS) {
+        wchar_t productName[256];
+        DWORD productNameSize = sizeof(productName);
+        status = RegQueryValueExW(hKey, L"SystemProductName", NULL, NULL,
+            (LPBYTE)productName, &productNameSize);
+        RegCloseKey(hKey);
+        if (status == ERROR_SUCCESS) {
+            // ROG Ally models: RC71L, RC71L_Z1E, etc.
+            std::wstring name(productName);
+            if (name.find(L"RC71") != std::wstring::npos ||
+                name.find(L"ROG Ally") != std::wstring::npos) {
+                return true;
+            }
+        }
+    }
+
+    // Method 2: Check System Manufacturer
+    status = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+        L"HARDWARE\\DESCRIPTION\\System\\BIOS", 0, KEY_READ | KEY_WOW64_64KEY, &hKey);
+    if (status == ERROR_SUCCESS) {
+        wchar_t manufacturer[256];
+        DWORD manufacturerSize = sizeof(manufacturer);
+        status = RegQueryValueExW(hKey, L"SystemManufacturer", NULL, NULL,
+            (LPBYTE)manufacturer, &manufacturerSize);
+        RegCloseKey(hKey);
+        if (status == ERROR_SUCCESS) {
+            std::wstring mfr(manufacturer);
+            if (mfr.find(L"ASUS") != std::wstring::npos ||
+                mfr.find(L"Asus") != std::wstring::npos) {
+                // Could be ASUS but not ROG Ally, check product name again
+                status = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                    L"HARDWARE\\DESCRIPTION\\System\\BIOS", 0, KEY_READ | KEY_WOW64_64KEY, &hKey);
+                if (status == ERROR_SUCCESS) {
+                    wchar_t productName[256];
+                    DWORD productNameSize = sizeof(productName);
+                    status = RegQueryValueExW(hKey, L"SystemProductName", NULL, NULL,
+                        (LPBYTE)productName, &productNameSize);
+                    RegCloseKey(hKey);
+                    if (status == ERROR_SUCCESS) {
+                        std::wstring name(productName);
+                        if (name.find(L"RC71") != std::wstring::npos ||
+                            name.find(L"ROG Ally") != std::wstring::npos) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Method 3: Check via WMI (fallback) - using WinRT SystemIdentification
+    // This is more complex, so we'll rely on registry for now
+
+    return false;
+}
 
 /* Minimal WinRT ABI declarations, avoiding SDK-generated sensor headers. */
 struct IAccelerometer;
@@ -170,20 +235,22 @@ static void rogally_worker(Rogally *r)
     float last_gyro_x = 0.0f, last_gyro_y = 0.0f, last_gyro_z = 0.0f;
     while (!r->stop_requested.load()) {
         bool motion_dirty = false;
+            double ax = 0.0, ay = 0.0, az = 0.0;
+            double gx = 0.0, gy = 0.0, gz = 0.0;
+            bool have_accel = false;
+            bool have_gyro = false;
 
         if (has_accel && accelerometer) {
             IAccelerometerReading *reading = NULL;
             HRESULT reading_hr = accelerometer->GetCurrentReading(&reading);
             if (SUCCEEDED(reading_hr) && reading) {
-                double ax, ay, az;
-                HRESULT x_hr = reading->get_AccelerationX(&ax);
-                HRESULT y_hr = reading->get_AccelerationY(&ay);
-                HRESULT z_hr = reading->get_AccelerationZ(&az);
+                    double rax, ray, raz;
+                    HRESULT x_hr = reading->get_AccelerationX(&rax);
+                    HRESULT y_hr = reading->get_AccelerationY(&ray);
+                    HRESULT z_hr = reading->get_AccelerationZ(&raz);
                 if (SUCCEEDED(x_hr) && SUCCEEDED(y_hr) && SUCCEEDED(z_hr)) {
-                    last_accel_x = (float)ax;
-                    last_accel_y = (float)ay;
-                    last_accel_z = (float)az;
-                    motion_dirty = true;
+                        ax = rax; ay = ray; az = raz;
+                        have_accel = true;
                 }
                 reading->Release();
             }
@@ -193,20 +260,38 @@ static void rogally_worker(Rogally *r)
             IGyrometerReading *reading = NULL;
             HRESULT reading_hr = gyrometer->GetCurrentReading(&reading);
             if (SUCCEEDED(reading_hr) && reading) {
-                double gx, gy, gz;
-                HRESULT x_hr = reading->get_AngularVelocityX(&gx);
-                HRESULT y_hr = reading->get_AngularVelocityY(&gy);
-                HRESULT z_hr = reading->get_AngularVelocityZ(&gz);
+                    double rgx, rgy, rgz;
+                    HRESULT x_hr = reading->get_AngularVelocityX(&rgx);
+                    HRESULT y_hr = reading->get_AngularVelocityY(&rgy);
+                    HRESULT z_hr = reading->get_AngularVelocityZ(&rgz);
                 if (SUCCEEDED(x_hr) && SUCCEEDED(y_hr) && SUCCEEDED(z_hr)) {
-                    const float degrees_to_radians = 0.017453292519943295f;
-                    last_gyro_x = (float)gx * degrees_to_radians;
-                    last_gyro_y = (float)gy * degrees_to_radians;
-                    last_gyro_z = (float)gz * degrees_to_radians;
-                    motion_dirty = true;
+                        gx = rgx; gy = rgy; gz = rgz;
+                        have_gyro = true;
                 }
                 reading->Release();
             }
         }
+
+            if (have_accel || have_gyro) {
+                RogallyProtocolMotion motion = {};
+                bool ok = false;
+                if (have_accel && have_gyro) {
+                    ok = rogally_protocol_motion(ax, ay, az, gx, gy, gz, &motion);
+                } else if (have_accel) {
+                    ok = rogally_protocol_accel(ax, ay, az, &motion);
+                } else if (have_gyro) {
+                    ok = rogally_protocol_gyro(gx, gy, gz, &motion);
+                }
+                if (ok) {
+                    last_accel_x = motion.accel_x;
+                    last_accel_y = motion.accel_y;
+                    last_accel_z = motion.accel_z;
+                    last_gyro_x = motion.gyro_x;
+                    last_gyro_y = motion.gyro_y;
+                    last_gyro_z = motion.gyro_z;
+                    motion_dirty = true;
+                }
+            }
 
         if (motion_dirty) {
             RogallyEvent event = {};
@@ -233,6 +318,12 @@ static void rogally_worker(Rogally *r)
 
 Rogally *rogally_new(void)
 {
+    // Auto-detect ROG Ally hardware - if not on ROG Ally, don't initialize
+    if (!is_rog_ally_hardware()) {
+        fprintf(stderr, "rogally: Not running on ROG Ally hardware, skipping initialization\n");
+        return NULL;
+    }
+
     Rogally *r = NULL;
     try {
         r = new Rogally();

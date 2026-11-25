@@ -302,7 +302,24 @@ class Settings : public QObject
 
 		float GetRogallyGyroDeadzone() const      { return settings.value("settings/rogally_gyro_deadzone", 0.02f).toFloat(); }
 		void SetRogallyGyroDeadzone(float dz)     { settings.setValue("settings/rogally_gyro_deadzone", dz); }
+
+		// Auto-detect ROG Ally hardware (disable on non-ROG Ally devices like Legion Go)
+		bool GetRogallyAutoDetect() const         { return settings.value("settings/rogally_auto_detect", true).toBool(); }
+		void SetRogallyAutoDetect(bool enabled)   { settings.setValue("settings/rogally_auto_detect", enabled); }
 #endif
+
+#ifdef CHIAKI_GUI_ENABLE_LEGION_GO_NATIVE
+		bool GetLegionGoNativeEnabled() const     { return settings.value("settings/legiongo_native_enabled", true).toBool(); }
+		void SetLegionGoNativeEnabled(bool enabled) { settings.setValue("settings/legiongo_native_enabled", enabled); }
+#endif
+
+	// Sensor priority order (0=highest): 0=LegionGo, 1=ROGAlly, 2=SDL
+	int GetSensorPriorityLegionGo() const         { return settings.value("settings/sensor_priority_legiongo", 0).toInt(); }
+	void SetSensorPriorityLegionGo(int priority)  { settings.setValue("settings/sensor_priority_legiongo", priority); }
+	int GetSensorPriorityRogAlly() const          { return settings.value("settings/sensor_priority_rogaly", 1).toInt(); }
+	void SetSensorPriorityRogAlly(int priority)   { settings.setValue("settings/sensor_priority_rogaly", priority); }
+	int GetSensorPrioritySDL() const              { return settings.value("settings/sensor_priority_sdl", 2).toInt(); }
+	void SetSensorPrioritySDL(int priority)       { settings.setValue("settings/sensor_priority_sdl", priority); }
 
 		bool GetAutomaticConnect() const         { return settings.value("settings/automatic_connect", false).toBool(); }
 		void SetAutomaticConnect(bool autoconnect)    { settings.setValue("settings/automatic_connect", autoconnect); }

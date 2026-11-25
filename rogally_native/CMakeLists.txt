@@ -10,7 +10,9 @@ endif()
 
 add_library(rogally
     include/rogally.h
+    include/rogally_protocol.h
     src/rogally.cpp
+    src/rogally_protocol.c
 )
 
 target_include_directories(rogally PUBLIC include)
