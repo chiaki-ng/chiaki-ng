@@ -39,11 +39,11 @@ class StreamMediaTest
 	fun connectInfo_carriesMediaChoice()
 	{
 		val key = ByteArray(16)
-		val info = StreamMedia(video = false, audio = true).connectInfo(true, "192.168.1.2", key, key, preferred, preset)
+		val info = StreamMedia(video = false, audio = true).connectInfo(true, "192.0.2.10", key, key, preferred, preset)
 		assertFalse(info.videoEnabled)
 		assertTrue(info.audioEnabled)
 		assertEquals(360, info.videoProfile.height)
-		assertEquals("192.168.1.2", info.host)
+		assertEquals("192.0.2.10", info.host)
 	}
 
 	@Test
