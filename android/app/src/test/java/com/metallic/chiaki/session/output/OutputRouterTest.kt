@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class FakeOutput(val deviceId: Int?, override val appliesIntensity: Boolean = false): ControllerOutput
+class FakeOutput(val deviceId: Int?, override val appliesIntensity: Boolean = false, val failClose: Boolean = false): ControllerOutput
 {
 	val calls = mutableListOf<String>()
 	var closed = false
@@ -16,14 +16,40 @@ class FakeOutput(val deviceId: Int?, override val appliesIntensity: Boolean = fa
 	override fun playerIndex(index: Int) { calls.add("player $index") }
 	override fun triggerEffects(typeLeft: UByte, left: ByteArray, typeRight: UByte, right: ByteArray) { calls.add("triggers $typeLeft $typeRight") }
 	override fun intensity(value: UByte) { calls.add("intensity $value") }
-	override fun close() { closed = true }
+	override fun close()
+	{
+		closed = true
+		if(failClose)
+			throw IllegalStateException("system service failed")
+	}
 }
 
 class OutputRouterTest
 {
 	private val created = mutableListOf<FakeOutput>()
-	private fun router(rumbleEnabled: Boolean = true, appliesIntensity: Boolean = false) =
-		OutputRouter(rumbleEnabled) { id -> FakeOutput(id, appliesIntensity).also { created.add(it) } }
+	private fun router(rumbleEnabled: Boolean = true, appliesIntensity: Boolean = false, failClose: Boolean = false) =
+		OutputRouter(rumbleEnabled) { id -> FakeOutput(id, appliesIntensity, failClose).also { created.add(it) } }
+
+	// Some vendor builds throw from the system service when closing; leaving the stream must not crash.
+	@Test
+	fun close_survivesThrowingOutput()
+	{
+		val r = router(failClose = true)
+		r.setActiveController(1)
+		r.close()
+		assertTrue(created.single().closed)
+	}
+
+	@Test
+	fun switchController_survivesThrowingClose()
+	{
+		val r = router(failClose = true)
+		r.setActiveController(1)
+		r.setActiveController(2)
+		r.onRumble(10U, 20U)
+		assertTrue(created[0].closed)
+		assertEquals(listOf("intensity 0", "rumble 10 20"), created[1].calls)
+	}
 
 	@Test
 	fun createsOutputForActiveController()
