@@ -328,6 +328,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->psn_account_id = settings->GetPsnAccountId();
 	this->duid = std::move(duid);
 	this->auto_regist = auto_regist;
+	this->touchpad_click_only = settings->GetTouchpadClickOnly();
 	this->dpad_touch_increment = settings->GetDpadTouchEnabled() ? settings->GetDpadTouchIncrement(): 0;
 	this->dpad_touch_shortcut1 = settings->GetDpadTouchShortcut1();
 	if(this->dpad_touch_shortcut1 > 0)
@@ -519,6 +520,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	dpad_touch_id =-1;
 	chiaki_controller_state_set_idle(&dpad_touch_state);
 	dpad_touch_value = QPair<uint16_t, uint16_t>(0,0);
+	touchpad_click_only = connect_info.touchpad_click_only;
 	dpad_touch_increment = connect_info.dpad_touch_increment;
 	dpad_touch_timer = new QTimer(this);
 	connect(dpad_touch_timer, &QTimer::timeout, this, &StreamSession::DpadSendFeedbackState);
@@ -1277,6 +1279,12 @@ void StreamSession::DpadSendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
+		// Suppress physical SDL touch contacts, not the touchpad button.
+		if(touchpad_click_only)
+		{
+			for(auto &touch : controller_state.touches)
+				touch.id = -1;
+		}
 		chiaki_controller_state_or(&state, &state, &controller_state);
 	}
 
@@ -1333,6 +1341,12 @@ void StreamSession::SendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
+		// Suppress physical SDL touch contacts, not the touchpad button.
+		if(touchpad_click_only)
+		{
+			for(auto &touch : controller_state.touches)
+				touch.id = -1;
+		}
 		chiaki_controller_state_or(&state, &state, &controller_state);
 	}
 

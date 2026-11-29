@@ -2590,6 +2590,29 @@ DialogView {
                             Layout.alignment: Qt.AlignHCenter
                             Label {
                                 Layout.alignment: Qt.AlignRight
+                                text: qsTr("Touchpad Click Only Mode:")
+                            }
+                            C.CheckBox {
+                                id: touchpadClickOnly
+                                checked: Chiaki.settings.touchpadClickOnly
+                                onToggled: Chiaki.settings.touchpadClickOnly = checked
+                                KeyNavigation.priority: KeyNavigation.BeforeItem
+                                KeyNavigation.up: backgroundController
+                                KeyNavigation.down: dpadTouch
+                            }
+                            Label {
+                                text: qsTr("(Unchecked)")
+                            }
+                        }
+                        Label {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: qsTr("Ignore physical controller touch gestures; keep clicks. Applies on next connection.")
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
                                 text: qsTr("Dpad Touchpad Emulation")
                             }
                             C.CheckBox {
@@ -2597,7 +2620,7 @@ DialogView {
                                 checked: Chiaki.settings.dpadTouchEnabled
                                 onToggled: Chiaki.settings.dpadTouchEnabled = !Chiaki.settings.dpadTouchEnabled
                                 KeyNavigation.priority: KeyNavigation.BeforeItem
-                                KeyNavigation.up: backgroundController
+                                KeyNavigation.up: touchpadClickOnly
                                 KeyNavigation.left: dpadTouch
                                 KeyNavigation.right: dpadTouch
                                 KeyNavigation.down: {
