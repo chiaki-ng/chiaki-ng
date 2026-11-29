@@ -1007,6 +1007,16 @@ void Settings::SetDpadTouchEnabled(bool enabled)
 	settings.setValue("settings/dpad_touch_enabled", enabled);
 }
 
+bool Settings::GetTouchpadClickOnly() const
+{
+	return settings.value("settings/touchpad_click_only", false).toBool();
+}
+
+void Settings::SetTouchpadClickOnly(bool enabled)
+{
+	settings.setValue("settings/touchpad_click_only", enabled);
+}
+
 uint16_t Settings::GetDpadTouchIncrement() const
 {
 	return settings.value("settings/dpad_touch_increment", 30).toUInt();
