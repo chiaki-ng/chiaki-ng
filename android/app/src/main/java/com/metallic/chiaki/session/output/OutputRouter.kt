@@ -114,7 +114,7 @@ class OutputRouter(
 	fun close()
 	{
 		closed = true
-		output?.close()
+		output?.let(::closeOutput)
 		output = null
 	}
 
@@ -127,7 +127,7 @@ class OutputRouter(
 
 	private fun replaceOutput(): ControllerOutput
 	{
-		output?.close()
+		output?.let(::closeOutput)
 		val out = createOutput(deviceId)
 		output = out
 		ledColor?.let { (r, g, b) -> out.led(r, g, b) }
@@ -136,5 +136,15 @@ class OutputRouter(
 		if(intensity.triggersOn)
 			triggerEffects?.let { out.triggerEffects(it.typeLeft, it.left, it.typeRight, it.right) }
 		return out
+	}
+
+	/** Some vendor builds throw from the system service on close, which must neither crash nor keep the next output from starting. */
+	private fun closeOutput(out: ControllerOutput)
+	{
+		try
+		{
+			out.close()
+		}
+		catch(_: RuntimeException) {}
 	}
 }

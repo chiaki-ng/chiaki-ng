@@ -9,6 +9,7 @@ import android.hardware.lights.LightsRequest
 import android.os.Build
 import android.os.CombinedVibration
 import android.os.VibrationEffect
+import android.util.Log
 import android.view.InputDevice
 import androidx.annotation.RequiresApi
 
@@ -18,6 +19,7 @@ class InputDeviceOutput(device: InputDevice): ControllerOutput
 {
 	companion object
 	{
+		private const val TAG = "InputDeviceOutput"
 		private const val RUMBLE_DURATION_MS = 1000L
 
 		fun canRumble(device: InputDevice) = device.vibratorManager.vibratorIds.isNotEmpty()
@@ -81,7 +83,11 @@ class InputDeviceOutput(device: InputDevice): ControllerOutput
 
 	override fun close()
 	{
-		vibratorManager.cancel()
-		lightsSession?.close()
+		// Some vendor builds throw from inside the system service here,
+		// so a failure of one must not skip the other.
+		runCatching { vibratorManager.cancel() }
+			.onFailure { Log.w(TAG, "Closing the controller's vibrator failed", it) }
+		runCatching { lightsSession?.close() }
+			.onFailure { Log.w(TAG, "Closing the controller's lights failed", it) }
 	}
 }
