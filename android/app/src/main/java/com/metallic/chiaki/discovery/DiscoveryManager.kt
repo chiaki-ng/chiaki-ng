@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
 
 val DiscoveryHost.serverMac get() = this.hostId?.hexToByteArray()?.let {
 	if(it.size == MacAddress.LENGTH)
@@ -34,6 +35,8 @@ class DiscoveryManager
 
 	private var discoveryService: DiscoveryService? = null
 
+	private val background = Executors.newCachedThreadPool()
+
 	private val _discoveryActive = MutableStateFlow(false)
 	val discoveryActive: StateFlow<Boolean> get() = _discoveryActive.asStateFlow()
 	var active = false
@@ -47,6 +50,31 @@ class DiscoveryManager
 
 	private val _discoveredHosts = MutableStateFlow<List<DiscoveryHost>>(listOf())
 	val discoveredHosts: StateFlow<List<DiscoveryHost>> get() = _discoveredHosts.asStateFlow()
+
+	private val manualHostProbes = ManualHostProbes<DiscoveryService>(
+		start = { host, onHosts ->
+			try
+			{
+				DiscoveryService(DiscoveryServiceOptions(
+					1U, DROP_PINGS, PING_MS, InetSocketAddress(if(host.contains(':')) "::" else "0.0.0.0", PORT), host
+				), onHosts)
+			}
+			catch(e: CreateError)
+			{
+				Log.e("DiscoveryManager", "Failed to start Discovery Service for $host: $e")
+				null
+			}
+		},
+		stop = { service -> background.execute { service.dispose() } })
+
+	val manualHostReplies: StateFlow<Map<String, DiscoveryHost>> get() = manualHostProbes.states
+
+	var manualHosts: Set<String> = setOf()
+		set(value)
+		{
+			field = value
+			updateService()
+		}
 
 	fun resume()
 	{
@@ -63,6 +91,7 @@ class DiscoveryManager
 	fun dispose()
 	{
 		active = false
+		background.shutdown()
 	}
 
 	fun sendWakeup(host: String, registKey: ByteArray, ps5: Boolean)
@@ -72,11 +101,16 @@ class DiscoveryManager
 			Log.e("DiscoveryManager", "Failed to convert registKey to int", e)
 			return
 		}
-		DiscoveryService.wakeup(discoveryService, host, credential, ps5)
+		background.execute { DiscoveryService.wakeup(null, host, credential, ps5) }
 	}
 
 	private fun updateService()
 	{
+		if(active && !paused)
+			manualHostProbes.run(manualHosts)
+		else
+			manualHostProbes.stopAll(clearStates = !active)
+
 		if(active && !paused && discoveryService == null)
 		{
 			_discoveredHosts.value = listOf()
