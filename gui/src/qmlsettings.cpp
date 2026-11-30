@@ -655,6 +655,17 @@ void QmlSettings::setPacketLossReportedMax(int packet_loss_reported_max)
     emit packetLossReportedMaxChanged();
 }
 
+int QmlSettings::jitterBufferMs() const
+{
+    return settings->GetJitterBufferMs();
+}
+
+void QmlSettings::setJitterBufferMs(int ms)
+{
+    settings->SetJitterBufferMs(ms);
+    emit jitterBufferMsChanged();
+}
+
 int QmlSettings::videoPreset() const
 {
     return static_cast<int>(settings->GetPlaceboPreset());
@@ -1962,6 +1973,7 @@ void QmlSettings::refreshAllKeys()
     emit streamMenuShortcut4Changed();
     emit controllerMappingChanged();
     emit packetLossReportedMaxChanged();
+    emit jitterBufferMsChanged();
     emit currentProfileChanged();
     emit profilesChanged();
     refreshAllPlaceboKeys();

@@ -133,6 +133,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_senkusha_run(ChiakiSenkusha *senkusha, uint
 
 	ChiakiTakionConnectInfo takion_info;
 	takion_info.log = senkusha->log;
+	takion_info.av_reorder_timeout_ms = 0;
 	if(!socket)
 	{
 		takion_info.close_socket = true;
