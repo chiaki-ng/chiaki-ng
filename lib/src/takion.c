@@ -43,8 +43,8 @@
 #define TAKION_INBOUND_STREAMS 0x64
 
 #define TAKION_REORDER_QUEUE_SIZE_EXP 4 // => 16 entries
-#define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 6 // => 64 entries
-#define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps
+#define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 6 // => 64 entries, enough for the default reorder timeout
+#define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP_MAX 9 // => 512 entries
 
 #define TAKION_POSTPONE_PACKETS_SIZE 32
 
@@ -197,6 +197,23 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 	takion->close_socket = info->close_socket;
 	takion->version = info->protocol_version;
 	takion->disable_audio_video = info->disable_audio_video;
+
+	// A longer wait for late video packets needs a deeper reorder queue to hold the
+	// packets arriving meanwhile: double the queue for each doubling of the timeout.
+	uint32_t reorder_timeout_ms = info->av_reorder_timeout_ms;
+	if(reorder_timeout_ms == 0)
+		reorder_timeout_ms = CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_DEFAULT;
+	if(reorder_timeout_ms > CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_MAX)
+		reorder_timeout_ms = CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_MAX;
+	takion->av_reorder_timeout_us = (int64_t)reorder_timeout_ms * 1000;
+	takion->video_queue_size_exp = TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP;
+	for(uint32_t covered_ms = CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_DEFAULT;
+		covered_ms < reorder_timeout_ms && takion->video_queue_size_exp < TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP_MAX;
+		covered_ms *= 2)
+		takion->video_queue_size_exp++;
+	if(reorder_timeout_ms != CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_DEFAULT)
+		CHIAKI_LOGI(takion->log, "Takion video reorder timeout %u ms, queue size %u",
+			(unsigned int)reorder_timeout_ms, 1u << takion->video_queue_size_exp);
 
 	switch(takion->version)
 	{
@@ -972,7 +989,7 @@ static void takion_av_drop(uint64_t seq_num, void *elem_user, void *cb_user)
 
 /**
  * Pull and dispatch all in-order entries from the given AV queue.
- * If the head packet is missing, wait up to TAKION_AV_REORDER_TIMEOUT_US before
+ * If the head packet is missing, wait up to takion->av_reorder_timeout_us before
  * skipping it, then retry. This handles WiFi jitter without stalling on lost packets.
  */
 static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReorderQueue *queue,
@@ -1032,7 +1049,7 @@ static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReord
 			break;
 		}
 
-		if(now - *head_wait_start_us <= TAKION_AV_REORDER_TIMEOUT_US)
+		if(now - *head_wait_start_us <= takion->av_reorder_timeout_us)
 			break;
 
 		// Timeout exceeded: skip directly to the first buffered packet so startup
@@ -1082,7 +1099,7 @@ static uint64_t takion_av_queues_next_timeout_ms(ChiakiTakion *takion)
 		if(head_wait_start_us == 0)
 			continue;
 
-		int64_t remaining_us = TAKION_AV_REORDER_TIMEOUT_US - (now - head_wait_start_us);
+		int64_t remaining_us = takion->av_reorder_timeout_us - (now - head_wait_start_us);
 		if(remaining_us <= 0)
 			return 0;
 
@@ -1713,7 +1730,7 @@ static void takion_handle_packet_av(ChiakiTakion *takion, uint8_t base_type, uin
 	bool *initialized = &takion->video_queue_initialized;
 	int64_t *head_wait = &takion->video_queue_head_wait_start_us;
 	uint64_t *head_wait_seq_num = &takion->video_queue_head_wait_seq_num;
-	size_t size_exp = TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP;
+	size_t size_exp = takion->video_queue_size_exp;
 
 	if(!*initialized)
 	{

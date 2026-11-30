@@ -104,6 +104,9 @@ typedef struct chiaki_takion_event_t
 
 typedef void (*ChiakiTakionCallback)(ChiakiTakionEvent *event, void *user);
 
+#define CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_DEFAULT 16 // ~1 frame at 60fps
+#define CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_MAX 100
+
 typedef struct chiaki_takion_connect_info_t
 {
 	ChiakiLog *log;
@@ -117,6 +120,7 @@ typedef struct chiaki_takion_connect_info_t
 	bool enable_dualsense;
 	uint8_t protocol_version;
 	bool close_socket; // close socket when finishing takion
+	uint32_t av_reorder_timeout_ms; // max wait for a missing video packet before skipping it, 0 = default
 } ChiakiTakionConnectInfo;
 
 
@@ -157,6 +161,8 @@ typedef struct chiaki_takion_t
 	bool video_queue_initialized;
 	int64_t video_queue_head_wait_start_us;
 	uint64_t video_queue_head_wait_seq_num;
+	int64_t av_reorder_timeout_us;
+	size_t video_queue_size_exp;
 	ChiakiTakionSendBuffer send_buffer;
 	/**
 	 * send_buffer only exists from the end of the handshake until the receive loop ends.

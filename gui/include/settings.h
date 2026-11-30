@@ -390,6 +390,9 @@ class Settings : public QObject
 		float GetPacketLossReportedMax() const;
 		void SetPacketLossReportedMax(float reported_max);
 
+		int GetJitterBufferMs() const;
+		void SetJitterBufferMs(int ms);
+
 		RegisteredHost GetAutoConnectHost() const;
 		void SetAutoConnectHost(const QByteArray &mac);
 

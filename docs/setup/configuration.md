@@ -450,7 +450,11 @@ To fix these issues, try the following:
 
     **720p** requires less bandwidth than 1080p. This will help if your wireless connection is the problem, especially since it's very easy to do. This can fix video artifacts (white / green flashes) and audio choppiness (both results of connection problems).
 
-4. Try **short preamble**
+4. Raise the **Jitter Buffer**
+
+    On Wi-Fi, video packets sometimes arrive late or out of order. By default `chiaki-ng` waits up to **16 ms** for a missing video packet before skipping it, which can show up as artifacts or dropped frames on a jittery connection. In **Settings > Audio/WiFi**, raise `Jitter Buffer` (for example to 33 or 50 ms) to give late packets more time to arrive. Higher values only add delay when a packet is actually late, but keep it as low as works for you.
+
+5. Try **short preamble**
 
     If you are still having trouble (I didn’t need this but it can help in general and helped significantly improve performance for other streaming services such as Game Pass on my Steam Deck), try using using [short preamble instead of long preamble](https://www.interline.pl/Information-and-Tips/Preamble-Type-Short-Or-Long){target="_blank" rel="noopener"} in your router settings. You need to change this directly in your router settings for the given network and can do it per network if you set up more than one. This is incompatible with old devices (using wifi b/g instead of n or ac). Devices from 2011 and newer are required by law to support it and so will definitely work. Older devices may or may not support it depending on if they have either n or ac wireless support. Short preamble helps the $5GHz$ connection for devices that support it (essentially anything that’s connecting on a $5GHz$ network should use it). For streaming, you can set up one network that uses short for your newer devices ($5GHz$ network for me) and one with long for older devices ($2.4 GHz$ network for me since older devices don’t support $5GHz$ anyway). My connection worked fine with long preamble on a $2.4 GHz$ network for Chiaki but short (and a $5GHz$ network for that matter) works better in general for devices that support it and has helped others using Chiaki as well as me to help reduce Game Pass streaming lag (which is still much worse than Chiaki and not close to native, but works well for games that don’t require fast or moderately fast reaction times).
 
