@@ -14,6 +14,8 @@ DialogView {
     property bool submitting: false
     property bool closing: false
     property var psnurl: ""
+    property string accountLookupUrl: "https://osint.ly/tools/playstation"
+    property var lookupRequest: null
     title: qsTr("PSN Login")
     buttonVisible: false
     buttonText: qsTr("Get Account ID")
@@ -381,7 +383,10 @@ DialogView {
                 id: formLabel
                 Layout.alignment: Qt.AlignCenter
                 Layout.bottomMargin: 50
-                text: qsTr("This requires your PSN privacy settings to allow anyone to find you in your search")
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Layout.maximumWidth: 700
+                text: qsTr("Enter your PSN username (requires your PSN privacy settings to allow anyone to find you in search) or your numeric PSN account ID")
             }
 
             C.TextField {
@@ -390,38 +395,115 @@ DialogView {
                 Layout.preferredWidth: 400
                 Layout.alignment: Qt.AlignCenter
                 firstInFocusChain: true
-                placeholderText: qsTr("Username")
+                placeholderText: qsTr("Username or numeric account ID")
                 onAccepted: submitButton.clicked()
+                KeyNavigation.down: submitButton
             }
 
             C.Button {
                 id: submitButton
                 Layout.preferredWidth: 400
                 Layout.alignment: Qt.AlignCenter
-                lastInFocusChain: true
                 text: qsTr("Submit")
+                KeyNavigation.up: usernameField
+                KeyNavigation.down: lookupSiteButton
+                function lookupFailed(message) {
+                    lookupTimeout.stop();
+                    dialog.lookupRequest = null;
+                    formLabel.text = message;
+                    submitButton.enabled = true;
+                }
                 onClicked: {
                     const username = usernameField.text.trim();
-                    if (!username.length || !enabled)
+                    if (!username.length || !submitButton.enabled)
                         return;
+                    // PSN online IDs must start with a letter, so all digits means a numeric account ID
+                    if (/^[0-9]+$/.test(username)) {
+                        const encodedId = Chiaki.psnAccountIdFromNumber(username);
+                        if (encodedId) {
+                            dialog.callback(encodedId);
+                            dialog.close();
+                        } else {
+                            formLabel.text = qsTr("Error: invalid numeric account ID!");
+                        }
+                        return;
+                    }
+                    const unavailable = qsTr("Public lookup service is unavailable (%1). Use the button below to find your numeric account ID and enter it above, or use PSN Login instead.");
                     const request = new XMLHttpRequest();
                     request.onreadystatechange = function() {
-                        if (request.readyState === XMLHttpRequest.DONE) {
-                            const response = JSON.parse(request.response);
-                            const accountId = response["encoded_id"];
-                            if (accountId) {
-                                dialog.callback(accountId);
-                                dialog.close();
-                            } else {
-                                enabled = true;
-                                formLabel.text = qsTr("Error: %1!").arg(response["error"]);
-                            }
+                        if (request.readyState !== XMLHttpRequest.DONE || dialog.lookupRequest !== request)
+                            return;
+                        if (request.status === 0) {
+                            submitButton.lookupFailed(unavailable.arg(qsTr("no response")));
+                            return;
+                        }
+                        let response = null;
+                        try {
+                            if (request.responseText)
+                                response = JSON.parse(request.responseText);
+                        } catch (error) {
+                            console.error("Public lookup returned invalid JSON: " + error);
+                        }
+                        const accountId = response ? response["encoded_id"] : null;
+                        if (request.status === 200 && accountId) {
+                            lookupTimeout.stop();
+                            dialog.lookupRequest = null;
+                            dialog.callback(accountId);
+                            dialog.close();
+                        } else if (response && response["error"]) {
+                            submitButton.lookupFailed(qsTr("Error: %1!").arg(response["error"]));
+                        } else {
+                            submitButton.lookupFailed(unavailable.arg(qsTr("HTTP %1").arg(request.status)));
                         }
                     }
+                    dialog.lookupRequest = request;
+                    submitButton.enabled = false;
                     request.open("GET", "https://psn.flipscreen.games/search.php?username=%1".arg(encodeURIComponent(username)));
                     request.send();
-                    enabled = false;
+                    lookupTimeout.restart();
                 }
+            }
+
+            Timer {
+                id: lookupTimeout
+                interval: 15000
+                repeat: false
+                onTriggered: {
+                    const request = dialog.lookupRequest;
+                    dialog.lookupRequest = null;
+                    if (request)
+                        request.abort();
+                    submitButton.lookupFailed(qsTr("Public lookup service is unavailable (%1). Use the button below to find your numeric account ID and enter it above, or use PSN Login instead.").arg(qsTr("timed out")));
+                }
+            }
+
+            C.Button {
+                id: lookupSiteButton
+                Layout.preferredWidth: 400
+                Layout.alignment: Qt.AlignCenter
+                Layout.topMargin: 30
+                lastInFocusChain: true
+                text: qsTr("Find your numeric account ID online")
+                KeyNavigation.up: submitButton
+                onClicked: {
+                    lookupUrlField.selectAll();
+                    lookupUrlField.copy();
+                    Qt.openUrlExternally(dialog.accountLookupUrl);
+                }
+            }
+
+            TextField {
+                id: lookupUrlField
+                text: dialog.accountLookupUrl
+                visible: false
+            }
+
+            Label {
+                Layout.alignment: Qt.AlignCenter
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Layout.maximumWidth: 700
+                text: qsTr("Opens %1 (link copied to clipboard). Look up your username there, then enter the numeric account ID above.").arg(dialog.accountLookupUrl)
             }
         }
 
