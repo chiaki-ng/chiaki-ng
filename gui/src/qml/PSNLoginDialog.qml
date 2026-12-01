@@ -235,6 +235,11 @@ DialogView {
                     rightMargin: 10
                 }
                 Component.onCompleted: {
+                    // Only the PSN Login flow uses the web view. Without QtWebEngine (e.g. the
+                    // Windows builds) the fallback below opens the external browser and shows the
+                    // redirect URL form, which must not happen for Public Lookup.
+                    if (!dialog.login)
+                        return;
                     try {
                         web = Qt.createQmlObject("
                         import QtWebEngine
