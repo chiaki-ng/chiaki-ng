@@ -16,7 +16,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 
 	val controllerState: ControllerState get()
 	{
-		val controllerState = sensorControllerState or keyControllerState or motionControllerState
+		val controllerState = sensorControllerState or keyControllerState or motionControllerState or touchpadControllerState
 
 		val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 		@Suppress("DEPRECATION")
@@ -46,6 +46,8 @@ class StreamInput(val context: Context, val preferences: Preferences)
 	private val sensorControllerState = ControllerState() // from Motion Sensors
 	private val keyControllerState = ControllerState() // from KeyEvents
 	private val motionControllerState = ControllerState() // from MotionEvents
+	private var touchpadControllerState = ControllerState() // from the controller's touchpad, through pointer capture
+	private val touchpadTouchIds = mutableMapOf<Int, UByte>() // pointer id -> touch id
 	var touchControllerState = ControllerState()
 		set(value)
 		{
@@ -202,5 +204,55 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		//Log.i("StreamSession", "motionEvent => $motionControllerState")
 		controllerStateUpdated()
 		return true
+	}
+
+	/**
+	 * Events of a captured pointer. Without capture, Android turns a DualSense touchpad
+	 * into a mouse cursor; captured, its fingers and click go to the console's touchpad.
+	 */
+	fun onCapturedPointerEvent(event: MotionEvent): Boolean
+	{
+		if(!event.isFromSource(InputDevice.SOURCE_TOUCHPAD))
+			return false
+		val state = touchpadControllerState
+		state.buttons = if(event.buttonState and MotionEvent.BUTTON_PRIMARY != 0) ControllerState.BUTTON_TOUCHPAD else 0U
+
+		val lifted = when(event.actionMasked)
+		{
+			MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> null // all fingers
+			MotionEvent.ACTION_POINTER_UP -> event.getPointerId(event.actionIndex)
+			else -> -1
+		}
+		val down = if(lifted == null) emptySet() else (0 until event.pointerCount).map { event.getPointerId(it) }.filter { it != lifted }.toSet()
+		touchpadTouchIds.entries.removeAll { (pointerId, touchId) -> (pointerId !in down).also { if(it) state.stopTouch(touchId) } }
+
+		fun scale(v: Float, range: InputDevice.MotionRange?, max: UShort): UShort =
+			if(range == null || range.range <= 0f) 0U
+			else ((v - range.min) / range.range * max.toFloat()).toInt().coerceIn(0, max.toInt() - 1).toUShort()
+		val rangeX = event.device?.getMotionRange(MotionEvent.AXIS_X, event.source)
+		val rangeY = event.device?.getMotionRange(MotionEvent.AXIS_Y, event.source)
+		for(i in 0 until event.pointerCount)
+		{
+			val pointerId = event.getPointerId(i)
+			if(pointerId !in down)
+				continue
+			val x = scale(event.getX(i), rangeX, ControllerState.TOUCHPAD_WIDTH)
+			val y = scale(event.getY(i), rangeY, ControllerState.TOUCHPAD_HEIGHT)
+			val touchId = touchpadTouchIds[pointerId]
+			if(touchId == null)
+				state.startTouch(x, y)?.let { touchpadTouchIds[pointerId] = it }
+			else
+				state.setTouchPos(touchId, x, y)
+		}
+		controllerStateUpdated()
+		return true
+	}
+
+	/** The capture went away (e.g. a dialog took focus): don't leave the touchpad pressed. */
+	fun onPointerCaptureLost()
+	{
+		touchpadTouchIds.clear()
+		touchpadControllerState = ControllerState()
+		controllerStateUpdated()
 	}
 }
