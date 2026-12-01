@@ -109,7 +109,7 @@
 
                 3. Choose your console type
 
-                4. If you registered for remote connection via PSN your `PSN Account-ID` will be automatically entered. Otherwise, either use PSN via the `PSN Login` button or public lookup using the `Public Lookup` button to obtain your `PSN Account-ID`.
+                4. If you registered for remote connection via PSN your `PSN Account-ID` will be automatically entered. Otherwise, either use PSN via the `PSN Login` button or public lookup using the `Public Lookup` button to obtain your `PSN Account-ID`. `Public Lookup` accepts either your PSN username or your numeric PSN account ID (which is converted locally). If the username lookup service is unavailable, use the `Find your numeric account ID online` button to look up your numeric account ID and enter that instead, or use `PSN Login`.
 
                 5. Get a registration code for remote play
 
