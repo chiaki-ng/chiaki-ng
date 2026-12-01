@@ -170,6 +170,8 @@ typedef struct chiaki_takion_t
 	chiaki_socket_t sock;
 	ChiakiThread thread;
 	ChiakiStopPipe stop_pipe;
+	ChiakiStopPipeSocket sock_wait;
+	bool sock_wait_initialized;
 	uint32_t tag_local;
 	uint32_t tag_remote;
 	bool close_socket;
