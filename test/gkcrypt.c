@@ -5,6 +5,8 @@
 #include <chiaki/ecdh.h>
 #include <chiaki/gkcrypt.h>
 
+#include "test_log.h"
+
 static MunitResult test_ecdh(const MunitParameter params[], void *user)
 {
 	static const uint8_t handshake_key[] = { 0xfc, 0x5d, 0x4b, 0xa0, 0x3a, 0x35, 0x3a, 0xbb, 0x6a, 0x7f, 0xac, 0x79, 0x1b, 0x17, 0xbb, 0x34 };
@@ -379,6 +381,129 @@ static MunitResult test_gmac_multiple_of_key_refresh(const MunitParameter params
 	return MUNIT_OK;
 }
 
+static MunitResult test_gmac_reuse(const MunitParameter params[], void *user)
+{
+	(void)params;
+	(void)user;
+
+	static const uint8_t handshake_key[] = { 0x70, 0x58, 0x37, 0x50, 0x91, 0xea, 0xd1, 0x37, 0x71, 0x58, 0xec, 0xb3, 0xb, 0xea, 0x23, 0x87 };
+	static const uint8_t ecdh_secret[] = { 0x3c, 0x3a, 0xf0, 0xec, 0xd6, 0x33, 0x1b, 0xb1, 0x6d, 0x24, 0x4f, 0x48, 0x19, 0xde, 0x6, 0x3d,
+										0xc7, 0xe, 0xac, 0x95, 0x70, 0xac, 0x24, 0x92, 0x86, 0xa7, 0x24, 0xd0, 0x7a, 0x37, 0x55, 0x52 };
+
+	// Exercises same key (cached), key refresh forward, out-of-order older key (tmp key), and returning to current key
+	static const uint64_t positions[] = {
+		0x100,
+		0x200,
+		0x5000,
+		CHIAKI_GKCRYPT_GMAC_KEY_REFRESH_KEY_POS + 0x10,
+		CHIAKI_GKCRYPT_GMAC_KEY_REFRESH_KEY_POS + 0x200,
+		CHIAKI_GKCRYPT_GMAC_KEY_REFRESH_KEY_POS * 2 + 0x30,
+		0x300, // out-of-order back to key_index 0
+		CHIAKI_GKCRYPT_GMAC_KEY_REFRESH_KEY_POS * 2 + 0x400, // back to key_index 2
+		CHIAKI_GKCRYPT_GMAC_KEY_REFRESH_KEY_POS + 0x500 // out-of-order key_index 1
+	};
+
+	uint8_t payload[512];
+	for(size_t i = 0; i < sizeof(payload); i++)
+		payload[i] = (uint8_t)(i * 37 + 11);
+
+	ChiakiGKCrypt reused;
+	munit_assert_int(chiaki_gkcrypt_init(&reused, get_test_log(), 0, 3, handshake_key, ecdh_secret), ==, CHIAKI_ERR_SUCCESS);
+
+	for(size_t i = 0; i < sizeof(positions) / sizeof(positions[0]); i++)
+	{
+		size_t len = 64 + (i * 41) % (sizeof(payload) - 64);
+		uint8_t gmac_reused[CHIAKI_GKCRYPT_GMAC_SIZE];
+		uint8_t gmac_fresh[CHIAKI_GKCRYPT_GMAC_SIZE];
+
+		munit_assert_int(chiaki_gkcrypt_gmac(&reused, positions[i], payload, len, gmac_reused), ==, CHIAKI_ERR_SUCCESS);
+
+		ChiakiGKCrypt fresh;
+		munit_assert_int(chiaki_gkcrypt_init(&fresh, get_test_log(), 0, 3, handshake_key, ecdh_secret), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_int(chiaki_gkcrypt_gmac(&fresh, positions[i], payload, len, gmac_fresh), ==, CHIAKI_ERR_SUCCESS);
+		chiaki_gkcrypt_fini(&fresh);
+
+		munit_assert_memory_equal(CHIAKI_GKCRYPT_GMAC_SIZE, gmac_reused, gmac_fresh);
+	}
+
+	chiaki_gkcrypt_fini(&reused);
+	return MUNIT_OK;
+}
+
+static MunitResult test_key_stream_buffered(const MunitParameter params[], void *user)
+{
+	(void)params;
+	(void)user;
+
+	munit_assert_int(CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT, ==, 0x400);
+
+	static const uint8_t handshake_key[] = { 0x14, 0xf1, 0xe6, 0x94, 0x6c, 0x5d, 0xce, 0xa8, 0xb7, 0xaa, 0x48, 0x50, 0xf6, 0x4d, 0x21, 0xac };
+	static const uint8_t ecdh_secret[] = { 0xc, 0xeb, 0x77, 0x9, 0x83, 0x4d, 0x7a, 0xfc, 0x50, 0xb8, 0x46, 0x8c, 0xc6, 0x3c, 0x1e, 0x7c, 0x4e, 0x4a, 0x88, 0x93, 0x42, 0x80, 0xc1, 0x28, 0xe6, 0x1e, 0xe9, 0xd4, 0x1b, 0x8c, 0x69, 0x36 };
+
+	// Reference unbuffered instance
+	ChiakiGKCrypt ref;
+	munit_assert_int(chiaki_gkcrypt_init(&ref, get_test_log(), 0, 3, handshake_key, ecdh_secret), ==, CHIAKI_ERR_SUCCESS);
+
+	// Small 128KB buffered instance to force circular wraparound and batch refills quickly
+	ChiakiGKCrypt buffered;
+	munit_assert_int(chiaki_gkcrypt_init(&buffered, get_test_log(), 32, 3, handshake_key, ecdh_secret), ==, CHIAKI_ERR_SUCCESS);
+
+	uint8_t buf_a[3000];
+	uint8_t buf_b[3000];
+
+	// Stream across > 3x the 128KB circular buffer with both stack-path (<2048) and heap-path (>2048) sizes
+	uint64_t pos = 7; // unaligned start
+	for(int i = 0; i < 320; i++)
+	{
+		size_t sz = (i % 17 == 0) ? 2800 : (1300 + (size_t)(i % 150));
+		for(size_t j = 0; j < sz; j++)
+			buf_a[j] = buf_b[j] = (uint8_t)((i * 13 + j * 7) & 0xff);
+
+		munit_assert_int(chiaki_gkcrypt_decrypt(&buffered, pos, buf_a, sz), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_int(chiaki_gkcrypt_decrypt(&ref, pos, buf_b, sz), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_memory_equal(sz, buf_a, buf_b);
+
+		pos += sz + (uint64_t)(i % 19);
+	}
+
+	// Skip far ahead beyond the buffer and verify recovery + continued decryption
+	pos += 0x200000;
+	for(int i = 0; i < 40; i++)
+	{
+		size_t sz = 1400;
+		for(size_t j = 0; j < sz; j++)
+			buf_a[j] = buf_b[j] = (uint8_t)((i * 29 + j) & 0xff);
+
+		munit_assert_int(chiaki_gkcrypt_decrypt(&buffered, pos, buf_a, sz), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_int(chiaki_gkcrypt_decrypt(&ref, pos, buf_b, sz), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_memory_equal(sz, buf_a, buf_b);
+
+		pos += sz;
+	}
+
+	chiaki_gkcrypt_fini(&buffered);
+
+	// Verify default 4MB buffer handles a 420KB burst cleanly
+	ChiakiGKCrypt big_buf;
+	munit_assert_int(chiaki_gkcrypt_init(&big_buf, get_test_log(), CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT, 3, handshake_key, ecdh_secret), ==, CHIAKI_ERR_SUCCESS);
+	pos = 0x10;
+	for(int i = 0; i < 300; i++)
+	{
+		size_t sz = 1400;
+		for(size_t j = 0; j < sz; j++)
+			buf_a[j] = buf_b[j] = (uint8_t)((i + j) & 0xff);
+
+		munit_assert_int(chiaki_gkcrypt_decrypt(&big_buf, pos, buf_a, sz), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_int(chiaki_gkcrypt_decrypt(&ref, pos, buf_b, sz), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_memory_equal(sz, buf_a, buf_b);
+		pos += sz;
+	}
+
+	chiaki_gkcrypt_fini(&big_buf);
+	chiaki_gkcrypt_fini(&ref);
+	return MUNIT_OK;
+}
+
 
 MunitTest tests_gkcrypt[] = {
 	{
@@ -432,6 +557,22 @@ MunitTest tests_gkcrypt[] = {
 	{
 		"/gmac_multiple_of_key_refresh",
 		test_gmac_multiple_of_key_refresh,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/gmac_reuse",
+		test_gmac_reuse,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/key_stream_buffered",
+		test_key_stream_buffered,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,
