@@ -59,7 +59,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 	const bool use_v4l2 = hw_decoder_name && strcmp(hw_decoder_name, "v4l2m2m") == 0;
 	if(use_v4l2 && codec == CHIAKI_CODEC_H265_HDR)
 	{
-		CHIAKI_LOGE(log, "V4L2 HDR decoding is not supported by this experimental backend");
+		CHIAKI_LOGE(log, "HDR is not supported by v4l2m2m decoder");
 		goto error_mutex;
 	}
 	decoder->av_codec = use_v4l2
