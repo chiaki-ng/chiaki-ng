@@ -23,6 +23,18 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool steamDeckHaptics READ steamDeckHaptics WRITE setSteamDeckHaptics NOTIFY steamDeckHapticsChanged)
     Q_PROPERTY(bool verticalDeck READ verticalDeck WRITE setVerticalDeck NOTIFY verticalDeckChanged)
 #endif
+#ifdef CHIAKI_GUI_ENABLE_ROGALLY_NATIVE
+    Q_PROPERTY(bool rogallyEnabled READ rogallyEnabled WRITE setRogallyEnabled NOTIFY rogallyEnabledChanged)
+    Q_PROPERTY(bool rogallyVerticalEnabled READ rogallyVerticalEnabled WRITE setRogallyVerticalEnabled NOTIFY rogallyVerticalEnabledChanged)
+    Q_PROPERTY(float rogallyGyroDeadzone READ rogallyGyroDeadzone WRITE setRogallyGyroDeadzone NOTIFY rogallyGyroDeadzoneChanged)
+    Q_PROPERTY(bool rogallyAutoDetect READ rogallyAutoDetect WRITE setRogallyAutoDetect NOTIFY rogallyAutoDetectChanged)
+#endif
+#ifdef CHIAKI_GUI_ENABLE_LEGION_GO_NATIVE
+    Q_PROPERTY(bool legionGoNativeEnabled READ legionGoNativeEnabled WRITE setLegionGoNativeEnabled NOTIFY legionGoNativeEnabledChanged)
+#endif
+    Q_PROPERTY(int sensorPriorityLegionGo READ sensorPriorityLegionGo WRITE setSensorPriorityLegionGo NOTIFY sensorPriorityLegionGoChanged)
+    Q_PROPERTY(int sensorPriorityRogAlly READ sensorPriorityRogAlly WRITE setSensorPriorityRogAlly NOTIFY sensorPriorityRogAllyChanged)
+    Q_PROPERTY(int sensorPrioritySDL READ sensorPrioritySDL WRITE setSensorPrioritySDL NOTIFY sensorPrioritySDLChanged)
     Q_PROPERTY(bool buttonsByPosition READ buttonsByPosition WRITE setButtonsByPosition NOTIFY buttonsByPositionChanged)
     Q_PROPERTY(bool startMicUnmuted READ startMicUnmuted WRITE setStartMicUnmuted NOTIFY startMicUnmutedChanged)
 #ifdef CHIAKI_GUI_ENABLE_SPEEX
@@ -72,6 +84,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(QStringList profiles READ profiles NOTIFY profilesChanged)
     Q_PROPERTY(QString currentProfile READ currentProfile WRITE setCurrentProfile NOTIFY currentProfileChanged)
     Q_PROPERTY(QVariantList controllerMapping READ controllerMapping NOTIFY controllerMappingChanged)
+    Q_PROPERTY(QVariantList buttonCombos READ buttonCombos NOTIFY buttonCombosChanged)
     Q_PROPERTY(uint wifiDroppedNotif READ wifiDroppedNotif WRITE setWifiDroppedNotif NOTIFY wifiDroppedNotifChanged)
     Q_PROPERTY(bool portGuessingEnabled READ portGuessingEnabled WRITE setPortGuessingEnabled NOTIFY portGuessingEnabledChanged)
     Q_PROPERTY(int portGuessCount READ portGuessCount WRITE setPortGuessCount NOTIFY portGuessCountChanged)
@@ -218,6 +231,29 @@ public:
     bool verticalDeck() const;
     void setVerticalDeck(bool vertical);
 #endif
+#ifdef CHIAKI_GUI_ENABLE_ROGALLY_NATIVE
+    bool rogallyEnabled() const;
+    void setRogallyEnabled(bool enabled);
+
+    bool rogallyVerticalEnabled() const;
+    void setRogallyVerticalEnabled(bool enabled);
+
+    float rogallyGyroDeadzone() const;
+    void setRogallyGyroDeadzone(float dz);
+
+    bool rogallyAutoDetect() const;
+    void setRogallyAutoDetect(bool enabled);
+#endif
+#ifdef CHIAKI_GUI_ENABLE_LEGION_GO_NATIVE
+    bool legionGoNativeEnabled() const;
+    void setLegionGoNativeEnabled(bool enabled);
+#endif
+    int sensorPriorityLegionGo() const;
+    void setSensorPriorityLegionGo(int priority);
+    int sensorPriorityRogAlly() const;
+    void setSensorPriorityRogAlly(int priority);
+    int sensorPrioritySDL() const;
+    void setSensorPrioritySDL(int priority);
 
     bool buttonsByPosition() const;
     void setButtonsByPosition(bool buttonsByPosition);
@@ -596,11 +632,17 @@ public:
     QStringList availableAudioInDevices() const;
     QVariantList registeredHosts() const;
     QVariantList controllerMapping() const;
+    QVariantList buttonCombos() const;
     QStringList profiles() const;
 
     Q_INVOKABLE void deleteRegisteredHost(int index);
     Q_INVOKABLE void refreshAudioDevices();
     Q_INVOKABLE QString changeControllerKey(int button, int key);
+    Q_INVOKABLE uint buttonComboButton(int combo, int slot) const;
+    Q_INVOKABLE void setButtonComboButton(int combo, int slot, uint button);
+    Q_INVOKABLE uint buttonComboEmit(int combo) const;
+    Q_INVOKABLE void setButtonComboEmit(int combo, uint button);
+    Q_INVOKABLE void resetButtonCombo(int combo);
     Q_INVOKABLE void clearKeyMapping();
     Q_INVOKABLE void exportSettings();
     Q_INVOKABLE QString chooseSteamBasePath();
@@ -629,6 +671,18 @@ signals:
     void verticalDeckChanged();
     void steamDeckHapticsChanged();
 #endif
+#ifdef CHIAKI_GUI_ENABLE_ROGALLY_NATIVE
+    void rogallyEnabledChanged();
+    void rogallyVerticalEnabledChanged();
+    void rogallyGyroDeadzoneChanged();
+    void rogallyAutoDetectChanged();
+#endif
+#ifdef CHIAKI_GUI_ENABLE_LEGION_GO_NATIVE
+    void legionGoNativeEnabledChanged();
+#endif
+    void sensorPriorityLegionGoChanged();
+    void sensorPriorityRogAllyChanged();
+    void sensorPrioritySDLChanged();
 #ifdef CHIAKI_GUI_ENABLE_SPEEX
     void speechProcessingChanged();
     void noiseSuppressLevelChanged();
@@ -676,6 +730,7 @@ signals:
     void autoConnectMacChanged();
     void audioDevicesChanged();
     void registeredHostsChanged();
+    void buttonCombosChanged();
     void psnAuthTokenChanged();
     void psnRefreshTokenChanged();
     void psnAuthTokenExpiryChanged();

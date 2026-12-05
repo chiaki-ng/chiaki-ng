@@ -293,6 +293,34 @@ class Settings : public QObject
 		void SetSteamDeckHapticsEnabled(bool enabled) { settings.setValue("settings/steamdeck_haptics", enabled); }
 #endif
 
+#ifdef CHIAKI_GUI_ENABLE_ROGALLY_NATIVE
+		bool GetRogallyEnabled() const            { return settings.value("settings/rogally_enabled", true).toBool(); }
+		void SetRogallyEnabled(bool enabled)      { settings.setValue("settings/rogally_enabled", enabled); }
+
+		bool GetRogallyVerticalEnabled() const    { return settings.value("settings/rogally_gyro_inverted", false).toBool(); }
+		void SetRogallyVerticalEnabled(bool enabled) { settings.setValue("settings/rogally_gyro_inverted", enabled); }
+
+		float GetRogallyGyroDeadzone() const      { return settings.value("settings/rogally_gyro_deadzone", 0.02f).toFloat(); }
+		void SetRogallyGyroDeadzone(float dz)     { settings.setValue("settings/rogally_gyro_deadzone", dz); }
+
+		// Auto-detect ROG Ally hardware (disable on non-ROG Ally devices like Legion Go)
+		bool GetRogallyAutoDetect() const         { return settings.value("settings/rogally_auto_detect", true).toBool(); }
+		void SetRogallyAutoDetect(bool enabled)   { settings.setValue("settings/rogally_auto_detect", enabled); }
+#endif
+
+#ifdef CHIAKI_GUI_ENABLE_LEGION_GO_NATIVE
+		bool GetLegionGoNativeEnabled() const     { return settings.value("settings/legiongo_native_enabled", true).toBool(); }
+		void SetLegionGoNativeEnabled(bool enabled) { settings.setValue("settings/legiongo_native_enabled", enabled); }
+#endif
+
+	// Sensor priority order (0=highest): 0=LegionGo, 1=ROGAlly, 2=SDL
+	int GetSensorPriorityLegionGo() const         { return settings.value("settings/sensor_priority_legiongo", 0).toInt(); }
+	void SetSensorPriorityLegionGo(int priority)  { settings.setValue("settings/sensor_priority_legiongo", priority); }
+	int GetSensorPriorityRogAlly() const          { return settings.value("settings/sensor_priority_rogaly", 1).toInt(); }
+	void SetSensorPriorityRogAlly(int priority)   { settings.setValue("settings/sensor_priority_rogaly", priority); }
+	int GetSensorPrioritySDL() const              { return settings.value("settings/sensor_priority_sdl", 2).toInt(); }
+	void SetSensorPrioritySDL(int priority)       { settings.setValue("settings/sensor_priority_sdl", priority); }
+
 		bool GetAutomaticConnect() const         { return settings.value("settings/automatic_connect", false).toBool(); }
 		void SetAutomaticConnect(bool autoconnect)    { settings.setValue("settings/automatic_connect", autoconnect); }
 
@@ -460,6 +488,15 @@ class Settings : public QObject
 
 		uint GetDpadTouchShortcut4() const;
 		void SetDpadTouchShortcut4(uint button);
+
+		// Button combos: when a specific combination of buttons is held simultaneously,
+		// the combo emits its mapped PlayStation button. Maximum 2 buttons per combo.
+		static const int BUTTON_COMBO_COUNT = 4;
+		static const int BUTTON_COMBO_MAX_BUTTONS = 2;
+		uint GetButtonComboButton(int combo, int slot) const;
+		void SetButtonComboButton(int combo, int slot, uint button);
+		uint GetButtonComboEmit(int combo) const;
+		void SetButtonComboEmit(int combo, uint button);
 
 		bool GetStreamMenuEnabled() const;
 		void SetStreamMenuEnabled(bool enabled);
