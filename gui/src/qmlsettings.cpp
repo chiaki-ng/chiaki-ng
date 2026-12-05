@@ -1853,6 +1853,19 @@ QVariantList QmlSettings::controllerMapping() const
     return out;
 }
 
+QVariantList QmlSettings::buttonCombos() const
+{
+    QVariantList combos;
+    for (int combo = 0; combo < Settings::BUTTON_COMBO_COUNT; ++combo) {
+        QVariantMap values;
+        values["firstButton"] = settings->GetButtonComboButton(combo, 0);
+        values["secondButton"] = settings->GetButtonComboButton(combo, 1);
+        values["emitButton"] = settings->GetButtonComboEmit(combo);
+        combos.append(values);
+    }
+    return combos;
+}
+
 QString QmlSettings::stringForDpadShortcut() const
 {
     QString shortcut_string = "";
@@ -1959,6 +1972,42 @@ QString QmlSettings::changeControllerKey(int button, int key)
     settings->SetControllerButtonMapping(button, qt_key);
     emit controllerMappingChanged(); // Refresh the list, otherwise it still holds the old mapping and "Reset All Keys" may not update it
     return QKeySequence(qt_key).toString();
+}
+
+uint QmlSettings::buttonComboButton(int combo, int slot) const
+{
+    return settings->GetButtonComboButton(combo, slot);
+}
+
+void QmlSettings::setButtonComboButton(int combo, int slot, uint button)
+{
+    settings->SetButtonComboButton(combo, slot, button);
+    emit buttonCombosChanged();
+}
+
+uint QmlSettings::buttonComboEmit(int combo) const
+{
+    return settings->GetButtonComboEmit(combo);
+}
+
+void QmlSettings::setButtonComboEmit(int combo, uint button)
+{
+    settings->SetButtonComboEmit(combo, button);
+    emit buttonCombosChanged();
+}
+
+void QmlSettings::resetButtonCombo(int combo)
+{
+    if (combo < 0 || combo >= Settings::BUTTON_COMBO_COUNT) {
+        qWarning() << "Ignoring reset for invalid button combo" << combo;
+        return;
+    }
+
+    settings->SetButtonComboButton(combo, 0, 0);
+    settings->SetButtonComboButton(combo, 1, 0);
+    settings->SetButtonComboEmit(combo, 0);
+    qInfo() << "Reset button combo" << combo;
+    emit buttonCombosChanged();
 }
 
 void QmlSettings::setSettings(Settings *new_settings)

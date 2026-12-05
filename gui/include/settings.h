@@ -489,6 +489,15 @@ class Settings : public QObject
 		uint GetDpadTouchShortcut4() const;
 		void SetDpadTouchShortcut4(uint button);
 
+		// Button combos: when a specific combination of buttons is held simultaneously,
+		// the combo emits its mapped PlayStation button. Maximum 2 buttons per combo.
+		static const int BUTTON_COMBO_COUNT = 4;
+		static const int BUTTON_COMBO_MAX_BUTTONS = 2;
+		uint GetButtonComboButton(int combo, int slot) const;
+		void SetButtonComboButton(int combo, int slot, uint button);
+		uint GetButtonComboEmit(int combo) const;
+		void SetButtonComboEmit(int combo, uint button);
+
 		bool GetStreamMenuEnabled() const;
 		void SetStreamMenuEnabled(bool enabled);
 

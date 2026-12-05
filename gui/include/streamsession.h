@@ -295,6 +295,13 @@ class StreamSession : public QObject
 	uint dpad_touch_shortcut2;
 	uint dpad_touch_shortcut3;
 	uint dpad_touch_shortcut4;
+	// Each combo is a combination of up to 2 buttons plus the button to emit when held
+	uint64_t button_combo_mask[Settings::BUTTON_COMBO_COUNT];
+	uint64_t button_combo_emit[Settings::BUTTON_COMBO_COUNT];
+	uint64_t button_combo_pending_inputs = 0;
+	uint64_t button_combo_consumed_inputs = 0;
+	uint64_t button_combo_release_pulse = 0;
+	quint64 button_combo_release_generation = 0;
 	int8_t dpad_touch_id;
 	QPair<uint16_t, uint16_t> dpad_touch_value;
 	QTimer *dpad_touch_timer, *dpad_touch_stop_timer;

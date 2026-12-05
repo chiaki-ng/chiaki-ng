@@ -84,6 +84,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(QStringList profiles READ profiles NOTIFY profilesChanged)
     Q_PROPERTY(QString currentProfile READ currentProfile WRITE setCurrentProfile NOTIFY currentProfileChanged)
     Q_PROPERTY(QVariantList controllerMapping READ controllerMapping NOTIFY controllerMappingChanged)
+    Q_PROPERTY(QVariantList buttonCombos READ buttonCombos NOTIFY buttonCombosChanged)
     Q_PROPERTY(uint wifiDroppedNotif READ wifiDroppedNotif WRITE setWifiDroppedNotif NOTIFY wifiDroppedNotifChanged)
     Q_PROPERTY(bool portGuessingEnabled READ portGuessingEnabled WRITE setPortGuessingEnabled NOTIFY portGuessingEnabledChanged)
     Q_PROPERTY(int portGuessCount READ portGuessCount WRITE setPortGuessCount NOTIFY portGuessCountChanged)
@@ -631,11 +632,17 @@ public:
     QStringList availableAudioInDevices() const;
     QVariantList registeredHosts() const;
     QVariantList controllerMapping() const;
+    QVariantList buttonCombos() const;
     QStringList profiles() const;
 
     Q_INVOKABLE void deleteRegisteredHost(int index);
     Q_INVOKABLE void refreshAudioDevices();
     Q_INVOKABLE QString changeControllerKey(int button, int key);
+    Q_INVOKABLE uint buttonComboButton(int combo, int slot) const;
+    Q_INVOKABLE void setButtonComboButton(int combo, int slot, uint button);
+    Q_INVOKABLE uint buttonComboEmit(int combo) const;
+    Q_INVOKABLE void setButtonComboEmit(int combo, uint button);
+    Q_INVOKABLE void resetButtonCombo(int combo);
     Q_INVOKABLE void clearKeyMapping();
     Q_INVOKABLE void exportSettings();
     Q_INVOKABLE QString chooseSteamBasePath();
@@ -723,6 +730,7 @@ signals:
     void autoConnectMacChanged();
     void audioDevicesChanged();
     void registeredHostsChanged();
+    void buttonCombosChanged();
     void psnAuthTokenChanged();
     void psnRefreshTokenChanged();
     void psnAuthTokenExpiryChanged();

@@ -19,6 +19,7 @@ extern MunitTest tests_aia[];
 extern MunitTest tests_bitstream[];
 extern MunitTest tests_legiongo_protocol[];
 extern MunitTest tests_rogally_protocol[];
+extern MunitTest tests_button_combo[];
 #if CHIAKI_LIB_ENABLE_FFMPEG_DECODER
 extern MunitTest tests_ffmpegdecoder[];
 #endif
@@ -120,6 +121,13 @@ static MunitSuite suites[] = {
 		{
 			"/rogally_protocol",
 			tests_rogally_protocol,
+			NULL,
+			1,
+			MUNIT_SUITE_OPTION_NONE
+		},
+		{
+			"/button_combo",
+			tests_button_combo,
 			NULL,
 			1,
 			MUNIT_SUITE_OPTION_NONE

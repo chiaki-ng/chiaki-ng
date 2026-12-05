@@ -1045,6 +1045,22 @@ void Settings::SetDpadTouchShortcut4(uint button) {
 	settings.setValue("settings/dpad_touch_shortcut4", button);
 }
 
+uint Settings::GetButtonComboButton(int combo, int slot) const {
+	return settings.value(QString("settings/button_combo%1_button%2").arg(combo).arg(slot), 0).toUInt();
+}
+void Settings::SetButtonComboButton(int combo, int slot, uint button) {
+	settings.setValue(QString("settings/button_combo%1_button%2").arg(combo).arg(slot), button);
+	qInfo() << "Set button combo" << combo << "slot" << slot << "to button" << button;
+}
+
+uint Settings::GetButtonComboEmit(int combo) const {
+	return settings.value(QString("settings/button_combo%1_emit").arg(combo), 0).toUInt();
+}
+void Settings::SetButtonComboEmit(int combo, uint button) {
+	settings.setValue(QString("settings/button_combo%1_emit").arg(combo), button);
+	qInfo() << "Set button combo" << combo << "emit button to" << button;
+}
+
 bool Settings::GetStreamMenuEnabled() const
 {
 	return settings.value("settings/stream_menu_enabled", true).toBool();

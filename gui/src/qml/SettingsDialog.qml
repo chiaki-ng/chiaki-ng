@@ -2836,6 +2836,10 @@ DialogView {
                                 text: qsTr("(console setting)")
                             }
                         }
+
+                        ButtonCombos {
+                            id: buttonCombos
+                        }
                     }
                 }
             }
@@ -3197,7 +3201,7 @@ DialogView {
             }
         }
 
-        Dialog {
+                Dialog {
             id: controllerMappingDialog
             property bool resetFocus: true
             property bool resetMapping: false
@@ -3279,7 +3283,9 @@ DialogView {
 
             function onControllerMappingInProgressChanged()
             {
-                if(Chiaki.controllerMappingInProgress)
+                // Only the controller mapping dialog drives this; the combo recorder
+                // must stay open until the user presses Accept
+                if(Chiaki.controllerMappingInProgress && !buttonCombos.captureDialogOpen)
                     openTimer.start();
             }
 

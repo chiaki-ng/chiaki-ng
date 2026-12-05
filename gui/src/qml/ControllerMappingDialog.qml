@@ -276,57 +276,25 @@ DialogView {
             }
         }
 
-        Dialog {
+        ButtonCaptureDialog {
             id: buttonDialog
             property int buttonValue
             property int buttonIndex
             property int mappingIndex
-            property bool resetFocus: true
-            focus: false
-            parent: Overlay.overlay
-            x: Math.round((root.width - width) / 2)
-            y: Math.round((root.height - height) / 2)
-            title: qsTr("Button Capture")
-            modal: true
-            standardButtons: Dialog.Close
-            closePolicy: Popup.CloseOnPressOutside
-            onOpened: {
-                Chiaki.controllerMappingSelectButton();
-                buttonLabel.forceActiveFocus((Qt.TabFocusReason));
-            }
-            onClosed: {
-                if(quitButtonMapping)
-                    Chiaki.controllerMappingButtonQuit();
-                else
-                    quitButtonMapping = true;
-                if(resetFocus)
-                {
-                    let item = chiakiButtons.itemAt(mappingIndex)
-                    if(item)
-                    {
-                        let item2 = item.children[buttonIndex + 1];
-                        if(item2)
-                            item2.forceActiveFocus(Qt.TabFocusReason);
-                    }
-                }
-                else
-                    resetFocus = true;
-                buttonLabel.focus = false;
-                focus = false;
-            }
-            Material.roundedScale: Material.MediumScale
+            comboRecording: false
+            captureText: qsTr("Press any ") + Chiaki.currentControllerType + qsTr(" button to map to DualSense controller button or click close")
 
             function show(opts) {
                 buttonValue = opts.value;
                 buttonIndex = opts.buttonIndex;
                 mappingIndex = opts.mappingIndex;
+                resetFocus = true;
                 open();
             }
 
-            Label {
-                Layout.preferredWidth: 400
-                id: buttonLabel
-                text: qsTr("Press any ") + Chiaki.currentControllerType + qsTr(" button to map to DualSense controller button or click close")
+            onCaptured: (value, physicalButton) => {
+                Chiaki.updateButton(buttonDialog.buttonValue, physicalButton, buttonDialog.buttonIndex);
+                quitButtonMapping = false;
             }
         }
 
@@ -337,13 +305,6 @@ DialogView {
             {
                 if(!Chiaki.controllerMappingInProgress && !finalClosing)
                     dialog.close();
-            }
-
-            function onControllerMappingButtonSelected(pressedButton, chiaki_button_value, chiaki_button_name)
-            {
-                Chiaki.updateButton(buttonDialog.buttonValue, pressedButton, buttonDialog.buttonIndex);
-                quitButtonMapping = false;
-                buttonDialog.close();
             }
         }
     }

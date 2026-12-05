@@ -3,6 +3,7 @@
 #include <controllermanager.h>
 #include <settings.h>
 #include <streamsession.h>
+#include <buttoncombo.h>
 
 #include <chiaki/base64.h>
 #include <chiaki/remote/holepunch.h>
@@ -422,7 +423,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo& connect_info, QObje
 	sensor_priority_rogaly = connect_info.sensor_priority_rogaly;
 	sensor_priority_sdl = connect_info.sensor_priority_sdl;
 	active_motion_source_id = INT_MIN;
-	
+
 	chiaki_controller_state_set_idle(&last_feedback_state);
 	feedback_state_logged = false;
 	connected = false;
@@ -523,6 +524,22 @@ StreamSession::StreamSession(const StreamSessionConnectInfo& connect_info, QObje
 	dpad_touch_shortcut2 = connect_info.dpad_touch_shortcut2;
 	dpad_touch_shortcut3 = connect_info.dpad_touch_shortcut3;
 	dpad_touch_shortcut4 = connect_info.dpad_touch_shortcut4;
+	for (int combo = 0; combo < Settings::BUTTON_COMBO_COUNT; combo++)
+	{
+		button_combo_mask[combo] = 0;
+			for (int slot = 0; slot < Settings::BUTTON_COMBO_MAX_BUTTONS; slot++)
+		{
+			unsigned int button = connect_info.settings->GetButtonComboButton(combo, slot);
+				button_combo_mask[combo] = chiaki_button_combo_add_button(button_combo_mask[combo], button);
+		}
+		unsigned int emit_value = connect_info.settings->GetButtonComboEmit(combo);
+			button_combo_emit[combo] = emit_value;
+			if(button_combo_mask[combo] && button_combo_emit[combo])
+			{
+				CHIAKI_LOGI(GetChiakiLog(), "Configured button combo %d: input mask 0x%08x, output 0x%08x",
+						combo, (unsigned)button_combo_mask[combo], (unsigned)button_combo_emit[combo]);
+			}
+	}
 	haptic_override = connect_info.haptic_override;
 #if CHIAKI_LIB_ENABLE_PI_DECODER
 	if (connect_info.decoder == Decoder::Pi && chiaki_connect_info.video_profile.codec != CHIAKI_CODEC_H264)
@@ -1673,7 +1690,59 @@ void StreamSession::SendFeedbackState()
 	else
 		active_motion_source_id = INT_MIN;
 
-	if (input_block)
+	// Button combos: when all buttons in a combo are held simultaneously,
+	// defer their individual presses until the combo is ruled out or completed.
+	const uint64_t combo_input_buttons = chiaki_button_combo_input_mask(state.buttons, state.l2_state, state.r2_state);
+	ChiakiButtonComboUpdateResult combo_update = {0};
+	if(input_block)
+	{
+		button_combo_pending_inputs = 0;
+		button_combo_consumed_inputs = 0;
+		button_combo_release_pulse = 0;
+		button_combo_release_generation++;
+		combo_update.outgoing_buttons = combo_input_buttons;
+	}
+	else
+	{
+		combo_update = chiaki_button_combo_update(
+				combo_input_buttons, button_combo_mask, button_combo_emit, Settings::BUTTON_COMBO_COUNT,
+				&button_combo_pending_inputs, &button_combo_consumed_inputs);
+		button_combo_release_pulse &= ~combo_update.fired_inputs;
+		if(combo_update.released_buttons)
+		{
+			button_combo_release_pulse |= combo_update.released_buttons;
+			CHIAKI_LOGI(GetChiakiLog(), "Button combo input released without a match; replaying 0x%08x individually",
+					(unsigned)combo_update.released_buttons);
+			const quint64 generation = ++button_combo_release_generation;
+			QTimer::singleShot(50, this, [this, generation]
+			{
+				if(generation != button_combo_release_generation)
+					return;
+				button_combo_release_pulse = 0;
+				SendFeedbackState();
+			});
+		}
+	}
+
+	for (int combo = 0; combo < Settings::BUTTON_COMBO_COUNT; combo++)
+	{
+		if (button_combo_mask[combo] && button_combo_emit[combo] &&
+			(combo_input_buttons & button_combo_mask[combo]) == button_combo_mask[combo])
+		{
+			if (!(state.buttons & button_combo_emit[combo]))
+				CHIAKI_LOGI(GetChiakiLog(), "Button combo %d fired, emitting 0x%08x", combo, (unsigned)button_combo_emit[combo]);
+		}
+	}
+	state.buttons = (uint32_t)((combo_update.outgoing_buttons | button_combo_release_pulse) & UINT16_MAX);
+	if(combo_update.reserved_buttons & CHIAKI_CONTROLLER_ANALOG_BUTTON_L2)
+		state.l2_state = 0;
+	if(combo_update.reserved_buttons & CHIAKI_CONTROLLER_ANALOG_BUTTON_R2)
+		state.r2_state = 0;
+	if(button_combo_release_pulse & CHIAKI_CONTROLLER_ANALOG_BUTTON_L2)
+		state.l2_state = 0xff;
+	if(button_combo_release_pulse & CHIAKI_CONTROLLER_ANALOG_BUTTON_R2)
+		state.r2_state = 0xff;
+if (input_block)
 	{
 		// Only unblock input after all buttons were released
 		if (input_block == 2 && !state.buttons)

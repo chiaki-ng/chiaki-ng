@@ -33,6 +33,7 @@ class ControllerManager : public QObject
 #endif
 		QMap<int, Controller *> open_controllers;
 		bool creating_controller_mapping;
+				bool combo_recording_in_progress;
 		bool joystick_allow_background_events;
 		bool is_app_active;
 		bool moved;
@@ -59,6 +60,7 @@ class ControllerManager : public QObject
 		void SetDualSenseIntensity(uint8_t intensity) { dualsense_intensity = intensity; };
 		uint8_t GetDualSenseIntensity() { return dualsense_intensity; };
 		void creatingControllerMapping(bool creating_controller_mapping);
+				void setComboRecordingInProgress(bool in_progress);
 		QSet<int> GetAvailableControllers();
 		Controller *OpenController(int device_id);
 
@@ -150,6 +152,7 @@ class Controller : public QObject
 		void StateChanged();
 		void MicButtonPush();
 		void NewButtonMapping(QString button);
+		void NewComboButtonMapping(uint button);
 		void UpdatingControllerMapping(Controller* controller);
 };
 #endif // CHIAKI_CONTROLLERMANAGER_H
