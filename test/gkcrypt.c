@@ -380,7 +380,49 @@ static MunitResult test_gmac_multiple_of_key_refresh(const MunitParameter params
 }
 
 
+static MunitResult test_ecdh_generated(const MunitParameter params[], void *user)
+{
+	static const uint8_t handshake_key[] = { 0xfc, 0x5d, 0x4b, 0xa0, 0x3a, 0x35, 0x3a, 0xbb, 0x6a, 0x7f, 0xac, 0x79, 0x1b, 0x17, 0xbb, 0x34 };
+
+	ChiakiECDH a, b;
+	munit_assert_int(chiaki_ecdh_init(&a), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_ecdh_init(&b), ==, CHIAKI_ERR_SUCCESS);
+
+	uint8_t pub_a[128], pub_b[128], sig_a[32], sig_b[32];
+	size_t pub_a_size = sizeof(pub_a), pub_b_size = sizeof(pub_b), sig_a_size = sizeof(sig_a), sig_b_size = sizeof(sig_b);
+	munit_assert_int(chiaki_ecdh_get_local_pub_key(&a, pub_a, &pub_a_size, handshake_key, sig_a, &sig_a_size), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_ecdh_get_local_pub_key(&b, pub_b, &pub_b_size, handshake_key, sig_b, &sig_b_size), ==, CHIAKI_ERR_SUCCESS);
+
+	// uncompressed secp256k1 point
+	munit_assert_size(pub_a_size, ==, 65);
+	munit_assert_uint8(pub_a[0], ==, 0x04);
+	munit_assert_size(pub_b_size, ==, 65);
+	munit_assert_size(sig_a_size, ==, 32);
+	munit_assert_memory_not_equal(pub_a_size, pub_a, pub_b);
+
+	uint8_t secret_a[CHIAKI_ECDH_SECRET_SIZE], secret_b[CHIAKI_ECDH_SECRET_SIZE];
+	munit_assert_int(chiaki_ecdh_derive_secret(&a, secret_a, pub_b, pub_b_size, handshake_key, sig_b, sig_b_size), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_ecdh_derive_secret(&b, secret_b, pub_a, pub_a_size, handshake_key, sig_a, sig_a_size), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_memory_equal(sizeof(secret_a), secret_a, secret_b);
+
+	// an invalid remote key must be rejected
+	pub_b[10] ^= 0xff;
+	munit_assert_int(chiaki_ecdh_derive_secret(&a, secret_a, pub_b, pub_b_size, handshake_key, sig_b, sig_b_size), !=, CHIAKI_ERR_SUCCESS);
+
+	chiaki_ecdh_fini(&a);
+	chiaki_ecdh_fini(&b);
+	return MUNIT_OK;
+}
+
 MunitTest tests_gkcrypt[] = {
+	{
+		"/ecdh_generated",
+		test_ecdh_generated,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
 	{
 		"/ecdh",
 		test_ecdh,
