@@ -523,6 +523,12 @@ void QmlBackend::teardownSession()
     if (!session)
         return;
 
+#ifdef Q_OS_WINDOWS
+    // Clear the GUI thread's execution state on every session teardown path.
+    if (!SetThreadExecutionState(ES_CONTINUOUS))
+        qCWarning(chiakiGui) << "Failed to release Windows sleep inhibition";
+#endif
+
     chiaki_log_mutex.lock();
     chiaki_log_ctx = nullptr;
     chiaki_log_mutex.unlock();
@@ -953,6 +959,12 @@ void QmlBackend::startSession(bool emit_session_changed)
         emit sessionChanged(session);
 
     sleep_inhibit->inhibit();
+#ifdef Q_OS_WINDOWS
+    // USB/Bluetooth gamepad input does not necessarily reset Windows idle timers.
+    // Keep both the system and display awake until teardownSession() on this thread.
+    if (!SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))
+        qCWarning(chiakiGui) << "Failed to inhibit Windows idle sleep and display timeout";
+#endif
 }
 
 void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
