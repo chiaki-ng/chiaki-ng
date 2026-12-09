@@ -50,12 +50,18 @@
 
 // tkproto.TakionMessage (lib/protobuf/takion.proto)
 #define PB_TYPE_BANG 1
+#define PB_TYPE_HEARTBEAT 3
 #define PB_TYPE_DISCONNECT 8
 #define PB_TYPE_STREAMINFO 13
 
 #define CONNECT_TIMEOUT_MS 10000
 // How long the client may take to notice that the console is gone and return.
 #define END_TIMEOUT_MS 5000
+// Like a PS5: resend unacknowledged DATA every 200 ms, give up after 25 tries.
+#define RESEND_INTERVAL_MS 200
+#define RESEND_TRIES 25
+// TAKION_DATA_HOLE_TIMEOUT_MS in lib/src/takion.c
+#define DATA_HOLE_TIMEOUT_MS 2000
 
 /* ---------------------------------------------------------------------------
  * Unaligned big-endian access
@@ -152,6 +158,26 @@ typedef struct
 	atomic_bool send_disconnect; // send a DISCONNECT message once
 	atomic_bool ready;           // handshake done and STREAMINFO (or BANG) sent
 	atomic_uint data_received;
+
+	atomic_uint lose_data;       // skip this many seq nums, as if the console had given up on them
+	atomic_bool send_heartbeat;  // send a HEARTBEAT message once
+	atomic_bool resend_last;     // resend the last DATA once more, as if our ack was lost
+	atomic_uint acks_received;   // DATA_ACKs from the client
+	atomic_uint last_ack;        // the seq num of the last one
+	atomic_bool hold_next_data;  // the next DATA is delayed on the way: release_held sends it
+	atomic_bool release_held;    // send the delayed DATA now
+	atomic_bool pause_resend;    // resends are lost on the way (until release_held)
+
+	// The delayed DATA (console thread only)
+	uint8_t held_data[1500];
+	size_t held_data_size;
+
+	// The last DATA sent, resent until the client acknowledges it (console thread only)
+	uint8_t last_data[1500];
+	size_t last_data_size;
+	uint32_t last_data_seq_num;
+	uint64_t last_data_sent_ms;
+	unsigned int last_data_tries;
 } Console;
 
 static void write_header(uint8_t *buf, uint32_t tag, uint32_t key_pos, uint8_t chunk_type, uint8_t chunk_flags, size_t payload_size)
@@ -189,12 +215,58 @@ static void console_send_data(Console *c, const PB *pb)
 	uint32_t key_pos = console_next_key_pos(c, pb->size);
 	write_header(buf, c->tag_remote, key_pos, T_CHUNK_DATA, 1, payload_size);
 	uint8_t *payload = buf + 1 + T_HEADER_SIZE;
-	put_u32(payload + 0, c->seq_num_local++);
+	c->seq_num_local += atomic_exchange(&c->lose_data, 0);
+	uint32_t seq_num = c->seq_num_local++;
+	put_u32(payload + 0, seq_num);
 	put_u16(payload + 4, 1); // channel
 	put_u16(payload + 6, 0);
 	payload[8] = CHIAKI_TAKION_MESSAGE_DATA_TYPE_PROTOBUF;
 	memcpy(payload + 9, pb->buf, pb->size);
-	console_send(c, buf, 1 + T_HEADER_SIZE + payload_size, key_pos);
+	size_t size = 1 + T_HEADER_SIZE + payload_size;
+
+	if(atomic_exchange(&c->hold_next_data, false))
+	{
+		// Sent, but it arrives only when the test releases it. Its resends are
+		// lost, so it is not tracked as last_data.
+		if(c->gkcrypt_local)
+			munit_assert_int(chiaki_takion_packet_mac(c->gkcrypt_local, buf, size, key_pos, NULL, NULL), ==, CHIAKI_ERR_SUCCESS);
+		munit_assert_size(size, <=, sizeof(c->held_data));
+		memcpy(c->held_data, buf, size);
+		c->held_data_size = size;
+		return;
+	}
+
+	console_send(c, buf, size, key_pos);
+
+	munit_assert_size(size, <=, sizeof(c->last_data));
+	memcpy(c->last_data, buf, size); // with its MAC
+	c->last_data_size = size;
+	c->last_data_seq_num = seq_num;
+	c->last_data_sent_ms = chiaki_time_now_monotonic_ms();
+	c->last_data_tries = 0;
+}
+
+static void console_resend_data(Console *c)
+{
+	if(!c->last_data_size)
+		return;
+	ssize_t r = send(c->sock, c->last_data, c->last_data_size, 0);
+	(void)r;
+	c->last_data_sent_ms = chiaki_time_now_monotonic_ms();
+	c->last_data_tries++;
+}
+
+static bool console_last_data_acked(Console *c)
+{
+	return atomic_load(&c->acks_received) > 0
+		&& !chiaki_seq_num_32_lt((ChiakiSeqNum32)atomic_load(&c->last_ack), c->last_data_seq_num);
+}
+
+static void console_send_heartbeat(Console *c)
+{
+	PB msg = { 0 };
+	pb_varint(&msg, 1, PB_TYPE_HEARTBEAT);
+	console_send_data(c, &msg);
 }
 
 static void console_send_data_ack(Console *c, uint32_t seq_num)
@@ -286,6 +358,11 @@ static int console_recv(Console *c, uint8_t *buf, size_t *size, int timeout_ms)
 		atomic_fetch_add(&c->data_received, 1);
 		console_send_data_ack(c, get_u32(buf + 1 + T_HEADER_SIZE));
 	}
+	else if(buf[0xd] == T_CHUNK_DATA_ACK && r >= 1 + T_HEADER_SIZE + 4)
+	{
+		atomic_store(&c->last_ack, get_u32(buf + 1 + T_HEADER_SIZE));
+		atomic_fetch_add(&c->acks_received, 1);
+	}
 	return buf[0xd];
 }
 
@@ -360,6 +437,20 @@ static void *console_thread_func(void *user)
 		}
 		if(atomic_exchange(&c->send_disconnect, false))
 			console_send_disconnect(c);
+		if(atomic_exchange(&c->send_heartbeat, false))
+			console_send_heartbeat(c);
+		if(atomic_exchange(&c->release_held, false) && c->held_data_size)
+		{
+			ssize_t r = send(c->sock, c->held_data, c->held_data_size, 0);
+			(void)r;
+			c->held_data_size = 0;
+			atomic_store(&c->pause_resend, false);
+		}
+		if(atomic_exchange(&c->resend_last, false))
+			console_resend_data(c);
+		else if(!atomic_load(&c->pause_resend) && !console_last_data_acked(c) && c->last_data_tries < RESEND_TRIES
+				&& chiaki_time_now_monotonic_ms() - c->last_data_sent_ms >= RESEND_INTERVAL_MS)
+			console_resend_data(c);
 		size = sizeof(buf);
 		console_recv(c, buf, &size, 20);
 	}
@@ -622,6 +713,103 @@ static MunitResult test_console_vanishes_before_streaminfo(const MunitParameter 
 	return MUNIT_OK;
 }
 
+static void wait_console_acked(Console *c, unsigned int acks_before)
+{
+	uint64_t deadline = chiaki_time_now_monotonic_ms() + 1000;
+	while(atomic_load(&c->acks_received) <= acks_before && chiaki_time_now_monotonic_ms() < deadline)
+		usleep(10 * 1000);
+	munit_assert_uint(atomic_load(&c->acks_received), >, acks_before);
+}
+
+/**
+ * The console gave up on a DATA packet (it resent it until its retry limit
+ * while the path was down) and goes on with the next ones. The client must not
+ * wait for the lost packet forever: everything after it, here a DISCONNECT,
+ * would never be delivered or acknowledged.
+ */
+static MunitResult test_lost_data(const MunitParameter params[], void *data)
+{
+	(void)params;
+	Fixture *f = data;
+	client_wait_connected(&f->client);
+	uint64_t start_ms = chiaki_time_now_monotonic_ms();
+	atomic_store(&f->console.lose_data, 1);
+	atomic_store(&f->console.send_disconnect, true);
+
+	bool ended = client_wait_done(&f->client, END_TIMEOUT_MS);
+	munit_logf(MUNIT_LOG_INFO, "DISCONNECT delivered: %s after %llu ms", ended ? "yes" : "no",
+			(unsigned long long)(f->client.done_ms - start_ms));
+	munit_assert_true(ended);
+	munit_assert_int(f->client.result, ==, CHIAKI_ERR_DISCONNECTED);
+	return MUNIT_OK;
+}
+
+/** The same after a longer outage: the next packet is beyond the reorder window. */
+static MunitResult test_lost_data_burst(const MunitParameter params[], void *data)
+{
+	(void)params;
+	Fixture *f = data;
+	client_wait_connected(&f->client);
+	uint64_t start_ms = chiaki_time_now_monotonic_ms();
+	atomic_store(&f->console.lose_data, 40);
+	atomic_store(&f->console.send_disconnect, true);
+
+	bool ended = client_wait_done(&f->client, END_TIMEOUT_MS);
+	munit_logf(MUNIT_LOG_INFO, "DISCONNECT delivered: %s after %llu ms", ended ? "yes" : "no",
+			(unsigned long long)(f->client.done_ms - start_ms));
+	munit_assert_true(ended);
+	munit_assert_int(f->client.result, ==, CHIAKI_ERR_DISCONNECTED);
+	return MUNIT_OK;
+}
+
+/**
+ * A missing packet that arrives late, after the queue has been stuck for the
+ * hole timeout, must be delivered, not skipped as if it had been lost: here
+ * the console's DISCONNECT is delayed on the way, the next packet arrives
+ * before it, and then nothing arrives for longer than the timeout.
+ */
+static MunitResult test_late_data_delivered(const MunitParameter params[], void *data)
+{
+	(void)params;
+	Fixture *f = data;
+	client_wait_connected(&f->client);
+	atomic_store(&f->console.pause_resend, true);
+	atomic_store(&f->console.hold_next_data, true);
+	atomic_store(&f->console.send_disconnect, true);
+	atomic_store(&f->console.send_heartbeat, true);
+
+	usleep((DATA_HOLE_TIMEOUT_MS + 500) * 1000);
+	munit_assert_false(atomic_load(&f->console.hold_next_data));
+	uint64_t start_ms = chiaki_time_now_monotonic_ms();
+	atomic_store(&f->console.release_held, true);
+
+	bool ended = client_wait_done(&f->client, END_TIMEOUT_MS);
+	munit_logf(MUNIT_LOG_INFO, "DISCONNECT delivered: %s after %llu ms", ended ? "yes" : "no",
+			(unsigned long long)(f->client.done_ms - start_ms));
+	munit_assert_true(ended);
+	munit_assert_int(f->client.result, ==, CHIAKI_ERR_DISCONNECTED);
+	return MUNIT_OK;
+}
+
+/** A DATA packet received again (our ack was lost) is acknowledged again, so the console stops resending it. */
+static MunitResult test_duplicate_data_acked(const MunitParameter params[], void *data)
+{
+	(void)params;
+	Fixture *f = data;
+	client_wait_connected(&f->client);
+
+	unsigned int acks = atomic_load(&f->console.acks_received);
+	atomic_store(&f->console.send_heartbeat, true);
+	wait_console_acked(&f->console, acks);
+	uint32_t acked = atomic_load(&f->console.last_ack);
+
+	acks = atomic_load(&f->console.acks_received);
+	atomic_store(&f->console.resend_last, true);
+	wait_console_acked(&f->console, acks);
+	munit_assert_uint32(atomic_load(&f->console.last_ack), ==, acked);
+	return MUNIT_OK;
+}
+
 /** A console that refuses the Takion handshake fails the stream connection at once, as an error. */
 static MunitResult test_console_refuses_handshake(const MunitParameter params[], void *data)
 {
@@ -643,6 +831,10 @@ MunitTest tests_stream_connection[] = {
 	{ "/console_vanishes_while_streaming", test_console_vanishes_while_streaming, setup_streaming, fixture_tear_down, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/console_vanishes_before_streaminfo", test_console_vanishes_before_streaminfo, setup_until_bang, fixture_tear_down, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/console_refuses_handshake", test_console_refuses_handshake, setup_refuse, fixture_tear_down, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/lost_data", test_lost_data, setup_streaming, fixture_tear_down, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/lost_data_burst", test_lost_data_burst, setup_streaming, fixture_tear_down, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/late_data_delivered", test_late_data_delivered, setup_streaming, fixture_tear_down, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/duplicate_data_acked", test_duplicate_data_acked, setup_streaming, fixture_tear_down, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };
 
