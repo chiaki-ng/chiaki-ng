@@ -229,6 +229,9 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		std::optional<DualSenseWave::Report> waveform_outgoing;
 		uint64_t waveform_taken_ms = 0;
 		QTimer *waveform_timer = nullptr;
+		// Console rumble (PS4 titles) plays with waveform mode off, since the patch keeps the motors still in it
+		bool waveform_paused = false;
+		std::atomic<bool> waveform_pumping = false;
 #if CHIAKI_GUI_ENABLE_SETSU
 		Setsu *setsu;
 		QMap<QPair<QString, SetsuTrackingId>, uint8_t> setsu_ids;
@@ -374,6 +377,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void StartWaveform(int controller_id);
 		void StopWaveform();
 		void PumpWaveform();
+		// Tries waveform mode on each connected DualSense until one takes it, when none has it yet
+		void TryWaveform();
 
 	private slots:
 		void InitAudio(unsigned int channels, unsigned int rate);

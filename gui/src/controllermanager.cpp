@@ -908,10 +908,13 @@ void Controller::SetDualsenseMic(bool on)
 bool Controller::SetWaveformMode(bool enabled)
 {
 #if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && defined(CHIAKI_DUALSENSE_BT_HAPTICS)
-	if((!is_dualsense && !is_dualsense_edge) || !controller || !IsWireless())
+	// The patch itself refuses anything but a DualSense over Bluetooth, so no battery or wireless check: a
+	// Bluetooth pad often has no battery reading yet when it connects. An unpatched SDL can't be told apart
+	// here, as it would send these bytes on as an effects report, which is why this is only built against the
+	// patched SDL (CHIAKI_DUALSENSE_BT_HAPTICS)
+	if((!is_dualsense && !is_dualsense_edge) || !controller)
 		return false;
-	// An unpatched SDL sends the probe on as an effect report, so enabling only follows a probe it understood:
-	// the patch answers the probe without touching the controller
+	// The patch answers the probe without writing to the controller, and refuses it over USB
 	if(enabled)
 	{
 		const auto probe = DualSenseWave::Command(0);

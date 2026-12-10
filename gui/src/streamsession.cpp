@@ -1402,7 +1402,7 @@ void StreamSession::UpdateGamepads()
 				controller->SetDualsenseMic(muted);
 				if(this->haptics_output > 0)
 					continue;
-				if(controller->IsWireless() && waveform_controller < 0)
+				if(waveform_controller < 0)
 					StartWaveform(controller_id);
 				// Connect haptics audio device with a delay to give the sound system time to set up
 				QTimer::singleShot(1000, this, &StreamSession::WaitHaptics);
@@ -1987,6 +1987,24 @@ void StreamSession::DisconnectHaptics()
 		SDL_CloseAudioDevice(haptics_output);
 		this->haptics_output = 0;
 	}
+	// A DualSense still connected over Bluetooth takes the haptics the USB one had
+	QMetaObject::invokeMethod(this, &StreamSession::TryWaveform, Qt::QueuedConnection);
+}
+
+void StreamSession::TryWaveform()
+{
+	if(waveform_controller >= 0 || haptics_output > 0)
+		return;
+	for(auto id : controllers.keys())
+	{
+		auto controller = controllers.value(id);
+		if(controller && (controller->IsDualSense() || controller->IsDualSenseEdge()))
+		{
+			StartWaveform(id);
+			if(waveform_controller >= 0)
+				return;
+		}
+	}
 }
 
 void StreamSession::StartWaveform(int controller_id)
@@ -2007,8 +2025,7 @@ void StreamSession::StartWaveform(int controller_id)
 		waveform_timer->setTimerType(Qt::PreciseTimer);
 		connect(waveform_timer, &QTimer::timeout, this, &StreamSession::PumpWaveform);
 	}
-	// Each report holds about 16 ms; asking more often than that lets the controller's own pacing decide
-	waveform_timer->start(4);
+	// Started when a whole report is held; see PushHapticsFrame
 	CHIAKI_LOGI(log.GetChiakiLog(), "DualSense haptics over Bluetooth on controller %d", controller_id);
 }
 
@@ -2019,8 +2036,10 @@ void StreamSession::StopWaveform()
 	waveform_on.store(false);
 	if(waveform_timer)
 		waveform_timer->stop();
-	if(auto controller = controllers.value(waveform_controller))
+	waveform_pumping.store(false);
+	if(auto controller = controllers.value(waveform_controller); controller && !waveform_paused)
 		controller->SetWaveformMode(false);
+	waveform_paused = false;
 	waveform_controller = -1;
 	waveform_outgoing.reset();
 	QMutexLocker locker(&waveform_mutex);
@@ -2047,7 +2066,12 @@ void StreamSession::PumpWaveform()
 			waveform.Expire(now);
 			DualSenseWave::Report report;
 			if(!waveform.Peek(report))
+			{
+				// Nothing to send: sleep until PushHapticsFrame has a whole report again
+				waveform_timer->stop();
+				waveform_pumping.store(false);
 				return;
+			}
 			waveform.Take();
 			waveform_outgoing = report;
 			waveform_taken_ms = now;
@@ -2466,10 +2490,25 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 
 	if(waveform_on.load() && haptics_output == 0)
 	{
+		// The console's haptics intensity Off silences them here as it does over USB
+		if(ps5_rumble_intensity < 0)
+			return;
 		const float gain = std::clamp(haptic_override, 0.0f, DualSenseWave::largest_gain);
-		QMutexLocker locker(&waveform_mutex);
-		if(!waveform.Push(buf, buf_size, gain, chiaki_time_now_monotonic_ms()))
-			CHIAKI_LOGW(log.GetChiakiLog(), "Bluetooth haptics dropped a frame of %zu bytes", buf_size);
+		bool ready = false;
+		{
+			QMutexLocker locker(&waveform_mutex);
+			if(!waveform.Push(buf, buf_size, gain, chiaki_time_now_monotonic_ms()))
+				CHIAKI_LOGW(log.GetChiakiLog(), "Bluetooth haptics dropped a frame of %zu bytes", buf_size);
+			ready = waveform.Frames() >= DualSenseWave::report_frames;
+		}
+		// The pump sleeps while nothing is held, and wakes when a whole report is
+		if(ready && !waveform_pumping.exchange(true))
+			QMetaObject::invokeMethod(this, [this] {
+				if(waveform_timer && waveform_on.load())
+					waveform_timer->start(4);
+				else
+					waveform_pumping.store(false);
+			}, Qt::QueuedConnection);
 		return;
 	}
 
@@ -2820,6 +2859,22 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 		uint8_t left_adj = left * rumble_multiplier;
 		uint8_t right_adj = right * rumble_multiplier;
 		QMetaObject::invokeMethod(this, [this, left, right, left_adj, right_adj]() {
+			// Waveform mode keeps the motors still, so it steps aside while console rumble plays
+			if(auto waveform_pad = controllers.value(waveform_controller))
+			{
+				const bool moving = left || right;
+				if(moving && !waveform_paused)
+				{
+					waveform_on.store(false);
+					waveform_pad->SetWaveformMode(false);
+					waveform_paused = true;
+				}
+				else if(!moving && waveform_paused && waveform_pad->SetWaveformMode(true))
+				{
+					waveform_paused = false;
+					waveform_on.store(true);
+				}
+			}
 			for(auto controller : controllers)
 			{
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
