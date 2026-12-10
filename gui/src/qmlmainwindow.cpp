@@ -6053,7 +6053,19 @@ void QmlMainWindow::createSwapchain()
     if (!placebo_swapchain) {
         vk_funcs.vkDestroySurfaceKHR(placebo_vk_inst->instance, surface, nullptr);
         surface = VK_NULL_HANDLE;
+        return;
     }
+    // Asked here, on the thread that owns the surface, for displaySupportsHdr() to read anywhere
+    uint32_t format_count = 0;
+    bool hdr10 = false;
+    if (vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR(placebo_vulkan->phys_device, surface, &format_count, nullptr) == VK_SUCCESS) {
+        std::vector<VkSurfaceFormatKHR> formats(format_count);
+        if (vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR(placebo_vulkan->phys_device, surface, &format_count, formats.data()) == VK_SUCCESS)
+            hdr10 = std::any_of(formats.begin(), formats.begin() + format_count, [](const VkSurfaceFormatKHR &format) {
+                return format.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+            });
+    }
+    surface_offers_hdr10.storeRelease(hdr10 ? 1 : 0);
 }
 
 void QmlMainWindow::destroySwapchain()
@@ -6071,8 +6083,10 @@ void QmlMainWindow::destroySwapchain()
         QMutexLocker locker(&placebo_swapchain_mutex);
         pl_swapchain_destroy(&placebo_swapchain);
     }
-    if (render_backend == RenderBackend::Vulkan)
+    if (render_backend == RenderBackend::Vulkan) {
         vk_funcs.vkDestroySurfaceKHR(placebo_vk_inst->instance, surface, nullptr);
+        surface = VK_NULL_HANDLE;
+    }
     if (render_backend == RenderBackend::OpenGL && quick_fbo) {
         if (!makeOpenGLContextCurrent()) {
             qCWarning(chiakiGui) << "Failed to make OpenGL context current while destroying swapchain";
@@ -7816,19 +7830,10 @@ bool QmlMainWindow::displaySupportsHdr()
     if (render_backend != RenderBackend::Vulkan)
         return false;
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
-    return DisplaySupportsHdr(screen());
+    return DisplaySupportsHdr(this);
 #else
-    // A compositor showing HDR offers the HDR10 colour space for the window's surface
-    if (!placebo_vulkan || surface == VK_NULL_HANDLE || !vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR)
-        return false;
-    uint32_t count = 0;
-    if (vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR(placebo_vulkan->phys_device, surface, &count, nullptr) != VK_SUCCESS)
-        return false;
-    std::vector<VkSurfaceFormatKHR> formats(count);
-    if (vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR(placebo_vulkan->phys_device, surface, &count, formats.data()) != VK_SUCCESS)
-        return false;
-    return std::any_of(formats.begin(), formats.begin() + count, [](const VkSurfaceFormatKHR &format) {
-        return format.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
-    });
+    // The compositor offers the HDR10 colour space for the window's surface; the render thread asks when it
+    // creates the swapchain
+    return surface_offers_hdr10.loadAcquire() == 1;
 #endif
 }

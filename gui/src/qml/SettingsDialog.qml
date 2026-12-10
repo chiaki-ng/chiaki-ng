@@ -1530,7 +1530,7 @@ DialogView {
                         id: hdrLocalPS5
                         text: qsTr("Use HDR when the screen supports it")
                         checked: Chiaki.settings.hdrLocalPS5
-                        enabled: Chiaki.settings.codecLocalPS5 === 1 && Chiaki.settings.rendererBackend !== 1
+                        enabled: Chiaki.settings.codecLocalPS5 === 1 && Chiaki.settings.rendererBackend !== 1 && Chiaki.window.runtimeRendererBackend !== 1
                         onToggled: Chiaki.settings.hdrLocalPS5 = checked
                         visible: selectedConsole == SettingsDialog.Console.PS5
                         KeyNavigation.up: codecLocalPS5
@@ -1541,7 +1541,7 @@ DialogView {
                         id: hdrRemotePS5
                         text: qsTr("Use HDR when the screen supports it")
                         checked: Chiaki.settings.hdrRemotePS5
-                        enabled: Chiaki.settings.codecRemotePS5 === 1 && Chiaki.settings.rendererBackend !== 1
+                        enabled: Chiaki.settings.codecRemotePS5 === 1 && Chiaki.settings.rendererBackend !== 1 && Chiaki.window.runtimeRendererBackend !== 1
                         onToggled: Chiaki.settings.hdrRemotePS5 = checked
                         visible: selectedConsole == SettingsDialog.Console.PS5
                         lastInFocusChain: true

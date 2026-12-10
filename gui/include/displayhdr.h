@@ -1,10 +1,10 @@
 #pragma once
 
-#include <QScreen>
+#include <QWindow>
 
-// Whether a screen is showing HDR now: macOS reports headroom above SDR white, Windows an HDR10 colour space
-// for the output. Elsewhere the renderer asks its Vulkan surface instead.
-bool DisplaySupportsHdr(QScreen *screen);
+// Whether the screen a window is on is showing HDR now: macOS reports headroom above SDR white, Windows an
+// HDR10 colour space for the output. Elsewhere the renderer asks its Vulkan surface instead.
+bool DisplaySupportsHdr(QWindow *window);
 
 #ifdef __APPLE__
 // Compiled as Objective-C++, like the other .m files

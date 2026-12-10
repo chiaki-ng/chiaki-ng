@@ -348,6 +348,8 @@ private:
     pl_queue placebo_queue = {};
     std::array<pl_tex, 8> placebo_tex{};
     VkSurfaceKHR surface = VK_NULL_HANDLE;
+    // Whether the surface offered the HDR10 colour space when the swapchain was last made; written on the render thread
+    QAtomicInteger<int> surface_offers_hdr10 = 0;
     int vk_decode_queue_index = -1;
     QSize swapchain_size;
     QThread *render_thread = {};
