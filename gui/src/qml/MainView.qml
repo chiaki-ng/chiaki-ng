@@ -21,7 +21,10 @@ FocusScope {
     }
     property int current: 0
     readonly property int columns: grid.width >= 1100 && shown.length > 1 ? 2 : 1
-    readonly property var currentCard: cards.count > 0 && current < cards.count ? cards.itemAt(current) : null
+    // Looked up when used: the cards are made again whenever the backend updates the hosts
+    function currentCard() {
+        return current < cards.count ? cards.itemAt(current) : null;
+    }
 
     onShownChanged: current = Math.max(0, Math.min(current, shown.length - 1))
 
@@ -29,8 +32,11 @@ FocusScope {
         if (shown.length === 0)
             return;
         current = Math.max(0, Math.min(shown.length - 1, current + by));
-        if (currentCard)
-            scroller.contentItem.contentY = Math.max(0, Math.min(currentCard.y - 20, scroller.contentItem.contentHeight - scroller.height));
+        const card = currentCard();
+        if (card) {
+            const top = card.mapToItem(column, 0, 0).y;
+            scroller.contentItem.contentY = Math.max(0, Math.min(top - 20, scroller.contentItem.contentHeight - scroller.height));
+        }
     }
 
     StackView.onActivated: {
@@ -53,16 +59,16 @@ FocusScope {
     Keys.onLeftPressed: move(-1)
     Keys.onRightPressed: move(1)
     Keys.onMenuPressed: root.showSettingsDialog()
-    Keys.onReturnPressed: if (currentCard) currentCard.play()
-    Keys.onYesPressed: if (currentCard) currentCard.wake()
-    Keys.onNoPressed: if (currentCard) currentCard.remove()
+    Keys.onReturnPressed: { const card = currentCard(); if (card) card.play(); }
+    Keys.onYesPressed: { const card = currentCard(); if (card) card.wake(); }
+    Keys.onNoPressed: { const card = currentCard(); if (card) card.remove(); }
     Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit"), qsTr("Are you sure you want to quit?"), () => Qt.quit())
     Keys.onPressed: (event) => {
         if (event.modifiers)
             return;
         switch (event.key) {
         case Qt.Key_PageUp:
-            if (currentCard) currentCard.setPin();
+            if (currentCard()) currentCard().setPin();
             event.accepted = true;
             break;
         case Qt.Key_PageDown:
@@ -113,6 +119,7 @@ FocusScope {
                 C.GlassButton {
                     glyph: "＋"
                     text: qsTr("Add console")
+                    focusPolicy: Qt.NoFocus
                     onClicked: root.showAddConsole()
                 }
                 Item { Layout.fillWidth: true }
@@ -161,6 +168,7 @@ FocusScope {
                     C.GlassButton {
                         prominent: true
                         text: qsTr("Sign in")
+                        focusPolicy: Qt.NoFocus
                         onClicked: root.showSignIn(false)
                     }
                 }
@@ -222,6 +230,7 @@ FocusScope {
                     prominent: true
                     glyph: "＋"
                     text: qsTr("Add console")
+                    focusPolicy: Qt.NoFocus
                     onClicked: root.showAddConsole()
                 }
             }
@@ -296,6 +305,14 @@ FocusScope {
                 iconSource: Chiaki.discoveryEnabled ? "qrc:/icons/discover-24px.svg" : "qrc:/icons/discover-off-24px.svg"
                 text: Chiaki.discoveryEnabled ? qsTr("Looking for consoles") : qsTr("Not looking for consoles")
                 onClicked: Chiaki.discoveryEnabled = !Chiaki.discoveryEnabled
+            }
+            C.RailButton {
+                Layout.fillWidth: true
+                expanded: rail.expanded
+                visible: !!Chiaki.settings.psnAuthToken
+                glyph: "↻"
+                text: qsTr("Refresh PSN consoles")
+                onClicked: Chiaki.refreshPsnToken()
             }
             C.RailButton {
                 Layout.fillWidth: true

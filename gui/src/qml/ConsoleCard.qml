@@ -50,7 +50,12 @@ C.GlassPanel {
     }
 
     HoverHandler { id: hover }
-    TapHandler { onTapped: card.play() }
+    // Beneath the content, so the card's own buttons take their clicks first
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: card.play()
+    }
 
     RowLayout {
         id: content
@@ -176,6 +181,7 @@ C.GlassPanel {
                 Layout.topMargin: 4
                 spacing: 10
                 C.GlassButton {
+                    focusPolicy: Qt.NoFocus
                     prominent: true
                     implicitHeight: card.wide ? 48 : 44
                     fontSize: card.wide ? 19 : 17
@@ -186,6 +192,7 @@ C.GlassPanel {
                     onClicked: card.play()
                 }
                 C.GlassButton {
+                    focusPolicy: Qt.NoFocus
                     visible: card.canWake
                     implicitWidth: 40; implicitHeight: 40
                     glyph: "☀"
@@ -194,6 +201,7 @@ C.GlassPanel {
                     onClicked: card.wake()
                 }
                 C.GlassButton {
+                    focusPolicy: Qt.NoFocus
                     visible: card.host.registered
                     implicitWidth: 40; implicitHeight: 40
                     glyph: "⌗"
@@ -202,6 +210,7 @@ C.GlassPanel {
                     onClicked: card.setPin()
                 }
                 C.GlassButton {
+                    focusPolicy: Qt.NoFocus
                     visible: card.canRemove
                     implicitWidth: 40; implicitHeight: 40
                     destructive: true
