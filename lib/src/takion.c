@@ -43,6 +43,9 @@
 #define TAKION_INBOUND_STREAMS 0x64
 
 #define TAKION_REORDER_QUEUE_SIZE_EXP 4 // => 16 entries
+// The console resends a DATA packet every 200 ms and gives up after 25 tries,
+// so a gap still open after this long is a lost packet, not reordering.
+#define TAKION_DATA_HOLE_TIMEOUT_MS 2000
 #define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 6 // => 64 entries
 #define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps
 
@@ -468,6 +471,11 @@ CHIAKI_EXPORT void chiaki_takion_close(ChiakiTakion *takion)
 {
 	chiaki_stop_pipe_stop(&takion->stop_pipe);
 	chiaki_thread_join(&takion->thread, NULL);
+	if(takion->close_socket && !CHIAKI_SOCKET_IS_INVALID(takion->sock))
+	{
+		CHIAKI_SOCKET_CLOSE(takion->sock);
+		takion->sock = CHIAKI_INVALID_SOCKET;
+	}
 	chiaki_stop_pipe_fini(&takion->stop_pipe);
 	chiaki_mutex_fini(&takion->send_buffer_active_mutex);
 	chiaki_mutex_fini(&takion->seq_num_local_mutex);
@@ -1109,6 +1117,7 @@ static void *takion_thread_func(void *user)
 
 	if(chiaki_reorder_queue_init_32(&takion->data_queue, TAKION_REORDER_QUEUE_SIZE_EXP, seq_num_remote_initial) != CHIAKI_ERR_SUCCESS)
 		goto beach;
+	takion->data_queue_stuck_since_ms = 0;
 
 	chiaki_reorder_queue_set_drop_cb(&takion->data_queue, takion_data_drop, takion);
 
@@ -1223,14 +1232,9 @@ beach:
 		event.type = CHIAKI_TAKION_EVENT_TYPE_DISCONNECT;
 		takion->cb(&event, takion->cb_user);
 	}
-	if(takion->close_socket)
-	{
-		if(!CHIAKI_SOCKET_IS_INVALID(takion->sock))
-		{
-			CHIAKI_SOCKET_CLOSE(takion->sock);
-			takion->sock = CHIAKI_INVALID_SOCKET;
-		}
-	}
+	// The socket stays open until chiaki_takion_close(): other threads (heartbeat,
+	// feedback, congestion control) may still send on it, and closing it here would
+	// let a new file or socket of the process take over its descriptor number.
 	return NULL;
 }
 
@@ -1382,7 +1386,11 @@ static void takion_handle_packet_message(ChiakiTakion *takion, uint8_t *buf, siz
 	}
 }
 
-static void takion_flush_data_queue(ChiakiTakion *takion)
+/**
+ * Deliver every DATA packet that is next in order and acknowledge them.
+ * @return whether anything was delivered
+ */
+static bool takion_flush_data_queue(ChiakiTakion *takion)
 {
 	uint64_t seq_num = 0;
 	bool ack = false;
@@ -1431,6 +1439,63 @@ static void takion_flush_data_queue(ChiakiTakion *takion)
 
 	if(ack)
 		chiaki_takion_send_message_data_ack(takion, (uint32_t)seq_num);
+	return ack;
+}
+
+static bool takion_data_queue_fits(ChiakiReorderQueue *queue, uint64_t seq_num)
+{
+	return queue->seq_num_lt(seq_num, queue->seq_num_add(queue->begin, chiaki_reorder_queue_size(queue)));
+}
+
+/**
+ * Skip DATA packets the console will never send again.
+ *
+ * The data queue delivers in order and only acknowledges what it delivered.
+ * If the console gives up on a packet (after a network stall, for example),
+ * nothing after it is ever delivered or acknowledged: the console resends
+ * every later packet until it gives up on that one too, and its messages,
+ * including a DISCONNECT, never arrive. Once the queue has been stuck for
+ * TAKION_DATA_HOLE_TIMEOUT_MS, skip the missing packets up to the first one
+ * held or up to seq_num, whichever comes first, and up to seq_num if nothing
+ * is held then and seq_num does not fit.
+ */
+static void takion_data_queue_skip_lost(ChiakiTakion *takion, uint64_t seq_num)
+{
+	ChiakiReorderQueue *queue = &takion->data_queue;
+	if(!takion->data_queue_stuck_since_ms
+			|| chiaki_time_now_monotonic_ms() - takion->data_queue_stuck_since_ms < TAKION_DATA_HOLE_TIMEOUT_MS)
+		return;
+	takion->data_queue_stuck_since_ms = 0;
+
+	uint64_t begin = queue->begin;
+	if(chiaki_reorder_queue_count(queue) > 0)
+	{
+		// Whatever was next in order has been delivered, so the head is missing.
+		// Stop at seq_num: it may be one of the missing packets, arriving late.
+		uint64_t skip = 0;
+		uint64_t peek_seq_num;
+		void *peek_user;
+		while(skip < chiaki_reorder_queue_count(queue)
+				&& queue->seq_num_add(begin, skip) != seq_num
+				&& !chiaki_reorder_queue_peek(queue, skip, &peek_seq_num, &peek_user))
+			skip++;
+		if(skip > 0)
+		{
+			queue->begin = queue->seq_num_add(begin, skip);
+			queue->count -= skip;
+			CHIAKI_LOGW(takion->log, "Takion data with seq num %#llx to %#llx never arrived, skipping it",
+					(unsigned long long)begin, (unsigned long long)queue->seq_num_add(begin, skip - 1));
+			takion_flush_data_queue(takion);
+			begin = queue->begin;
+		}
+	}
+
+	if(chiaki_reorder_queue_count(queue) == 0 && !takion_data_queue_fits(queue, seq_num))
+	{
+		queue->begin = seq_num;
+		CHIAKI_LOGW(takion->log, "Takion data with seq num %#llx to %#llx never arrived, skipping it",
+				(unsigned long long)begin, (unsigned long long)(ChiakiSeqNum32)(seq_num - 1));
+	}
 }
 
 static void takion_handle_packet_message_data(ChiakiTakion *takion, uint8_t *packet_buf, size_t packet_buf_size, uint8_t type_b, uint8_t *payload, size_t payload_size)
@@ -1444,6 +1509,18 @@ static void takion_handle_packet_message_data(ChiakiTakion *takion, uint8_t *pac
 		return;
 	}
 
+	ChiakiSeqNum32 seq_num = ntohl(*((chiaki_unaligned_uint32_t *)(payload + 0)));
+	ChiakiReorderQueue *queue = &takion->data_queue;
+	if(queue->seq_num_lt(seq_num, queue->begin))
+	{
+		// Delivered before, so the console did not get our ack: acknowledge
+		// again, or it resends the packet until it gives up.
+		CHIAKI_LOGV(takion->log, "Takion received data with seq num %#x again", (unsigned int)seq_num);
+		free(packet_buf);
+		chiaki_takion_send_message_data_ack(takion, (ChiakiSeqNum32)(queue->begin - 1));
+		return;
+	}
+
 	TakionDataPacketEntry *entry = malloc(sizeof(TakionDataPacketEntry));
 	if(!entry)
 		return;
@@ -1454,10 +1531,16 @@ static void takion_handle_packet_message_data(ChiakiTakion *takion, uint8_t *pac
 	entry->payload = payload;
 	entry->payload_size = payload_size;
 	entry->channel = ntohs(*((chiaki_unaligned_uint16_t *)(payload + 4)));
-	ChiakiSeqNum32 seq_num = ntohl(*((chiaki_unaligned_uint32_t *)(payload + 0)));
 
-	chiaki_reorder_queue_push(&takion->data_queue, seq_num, entry);
-	takion_flush_data_queue(takion);
+	takion_data_queue_skip_lost(takion, seq_num);
+	bool fits = takion_data_queue_fits(queue, seq_num);
+	chiaki_reorder_queue_push(queue, seq_num, entry);
+	if(takion_flush_data_queue(takion))
+		takion->data_queue_stuck_since_ms = 0;
+	if(chiaki_reorder_queue_count(queue) == 0 && fits)
+		takion->data_queue_stuck_since_ms = 0;
+	else if(!takion->data_queue_stuck_since_ms)
+		takion->data_queue_stuck_since_ms = chiaki_time_now_monotonic_ms();
 }
 
 static void takion_handle_packet_message_data_ack(ChiakiTakion *takion, uint8_t flags, uint8_t *buf, size_t buf_size)
