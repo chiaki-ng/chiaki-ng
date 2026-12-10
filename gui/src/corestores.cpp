@@ -74,7 +74,8 @@ namespace
 			return std::nullopt;
 
 		const Firmware firmware = FirmwareOfTarget(stored.target);
-		auto name = ConsoleName::create(stored.nickname.toStdString(), ConsoleName::Source::pairing);
+		auto name = ConsoleName::create(stored.nickname.toStdString(),
+			stored.renamed ? ConsoleName::Source::renamed : ConsoleName::Source::pairing);
 		SavedConsole console{*id, firmware, name ? std::move(*name) : ConsoleName::of(firmware.generation())};
 		if(!stored.address.isEmpty())
 		{
@@ -95,6 +96,7 @@ namespace
 		stored.mac = BytesOf(console.hardware_id.bytes());
 		stored.target = CoreTargetOfFirmware(console.firmware);
 		stored.nickname = QString::fromStdString(console.name.text());
+		stored.renamed = console.name.source() == ConsoleName::Source::renamed;
 		stored.regist_key = BytesOf(pairing.keys.registration_key());
 		stored.rp_key = BytesOf(pairing.keys.remote_play_key());
 		stored.rp_key_type = pairing.keys.key_type();

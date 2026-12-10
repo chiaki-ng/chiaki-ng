@@ -672,6 +672,19 @@ unsigned int Settings::GetConsoleTakionVersion(const HostMAC &mac) const
 	return settings.value("console_takion/" + mac.ToString(), 0).toUInt();
 }
 
+bool Settings::GetConsoleRenamed(const HostMAC &mac) const
+{
+	return settings.value("console_renamed/" + mac.ToString(), false).toBool();
+}
+
+void Settings::SetConsoleRenamed(const HostMAC &mac, bool renamed)
+{
+	if(renamed)
+		settings.setValue("console_renamed/" + mac.ToString(), true);
+	else
+		settings.remove("console_renamed/" + mac.ToString());
+}
+
 void Settings::SetConsoleTakionVersion(const HostMAC &mac, unsigned int version)
 {
 	if(version)
@@ -2244,6 +2257,9 @@ void Settings::RemoveRegisteredHost(const HostMAC &mac)
 	if(!registered_hosts.contains(mac))
 		return;
 	registered_hosts.remove(mac);
+	// A console registered again later starts from the defaults
+	SetConsoleTakionVersion(mac, 0);
+	SetConsoleRenamed(mac, false);
 	SaveRegisteredHosts();
 	emit RegisteredHostsUpdated();
 }

@@ -347,6 +347,9 @@ class Settings : public QObject
 		// The Takion version a console streams with, by its hardware id; 0 lets the core choose
 		unsigned int GetConsoleTakionVersion(const HostMAC &mac) const;
 		void SetConsoleTakionVersion(const HostMAC &mac, unsigned int version);
+		// Whether the user named the console, so its own name doesn't replace the chosen one
+		bool GetConsoleRenamed(const HostMAC &mac) const;
+		void SetConsoleRenamed(const HostMAC &mac, bool renamed);
 
 		int GetDisplayTargetContrast() const;
 		void SetDisplayTargetContrast(int contrast);

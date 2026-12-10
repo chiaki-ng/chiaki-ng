@@ -197,6 +197,13 @@ class CoreStoresTest : public QObject
 			QCOMPARE(records.consoles[0].nickname, QString("Bedroom"));
 			QVERIFY(!records.consoles[0].new_pairing);
 			QCOMPARE(records.consoles[0].regist_key, regist_key);
+			QVERIFY(records.consoles[0].renamed);
+
+			// Loaded again, the chosen name still outranks the one the console gives itself
+			CoreConsoleStore reloaded(records);
+			auto again = reloaded.load_saved_consoles();
+			QCOMPARE(again->consoles[0].name.source(), ConsoleName::Source::renamed);
+			QVERIFY(!ConsoleName::create("PS5-123", ConsoleName::Source::discovered)->replaces(again->consoles[0].name));
 		}
 
 		void ThePlaceholderAccountIsNeverSaved()

@@ -32,6 +32,8 @@ struct StoredConsole
 	quint64 account = 0;
 	QString device_uid;
 	QString address;
+	// The user named the console, which outranks the name it gives itself
+	bool renamed = false;
 	// The core is saving a pairing, rather than new facts about a console already paired
 	bool new_pairing = false;
 };

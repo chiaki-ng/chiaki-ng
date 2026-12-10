@@ -16,7 +16,9 @@ PageScaffold {
     required property int hostIndex
     readonly property string mac: host.mac || ""
     readonly property var takion: Chiaki.takionVersions(host.ps5)
-    title: host.name || (host.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
+    // Follows renames made here, since host is the entry as it was when the page opened
+    property string name: host.name || ""
+    title: name || (host.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
     subtitle: qsTr("Console settings")
     contentWidth: 860
 
@@ -72,15 +74,18 @@ PageScaffold {
                     text: page.host.name || ""
                     KeyNavigation.right: renameButton
                     KeyNavigation.down: connectAtLaunch
-                    Keys.onReturnPressed: renameButton.clicked()
+                    onAccepted: if (renameButton.enabled) renameButton.clicked()
                 }
                 C.GlassButton {
                     id: renameButton
                     text: qsTr("Rename")
-                    enabled: nameField.text.trim().length > 0 && nameField.text.trim() !== page.host.name
+                    enabled: nameField.text.trim().length > 0 && nameField.text.trim() !== page.name
+                    KeyNavigation.left: nameField
+                    KeyNavigation.down: connectAtLaunch
+                    Keys.onUpPressed: nameField.forceActiveFocus(Qt.TabFocusReason)
                     onClicked: {
                         if (Chiaki.renameConsole(page.mac, nameField.text))
-                            page.title = nameField.text.trim();
+                            page.name = nameField.text.trim();
                     }
                 }
             }
@@ -104,7 +109,15 @@ PageScaffold {
                 C.GlassButton {
                     id: pinButton
                     text: qsTr("Set login PIN")
-                    onClicked: root.showConsolePinDialog(page.hostIndex)
+                    // Found again by hardware id: the host list may have changed since the page opened
+                    onClicked: {
+                        for (let i = 0; i < Chiaki.hosts.length; i++) {
+                            if (Chiaki.hosts[i].registered && (Chiaki.hosts[i].mac || "").toLowerCase() === page.mac.toLowerCase()) {
+                                root.showConsolePinDialog(i);
+                                return;
+                            }
+                        }
+                    }
                     KeyNavigation.up: connectAtLaunch
                     KeyNavigation.down: takionBox
                 }

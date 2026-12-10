@@ -75,6 +75,7 @@ class SettingsRecords final : public CoreRecords
 				console.account = host.GetAccountId();
 				console.device_uid = host.GetDeviceUid();
 				console.address = host.GetLastAddress();
+				console.renamed = settings->GetConsoleRenamed(mac);
 				for(const ManualHost &manual : manual_hosts)
 				{
 					if(manual.GetRegistered() && manual.GetMAC() == mac)
@@ -99,6 +100,7 @@ class SettingsRecords final : public CoreRecords
 					console.account, console.device_uid, console.address);
 				if(settings->GetRegisteredHostRegistered(mac))
 					host.KeepAppFields(settings->GetRegisteredHost(mac));
+				settings->SetConsoleRenamed(mac, console.renamed);
 				settings->AddRegisteredHost(host);
 			});
 		}

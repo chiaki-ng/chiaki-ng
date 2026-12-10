@@ -926,7 +926,9 @@ QVariantList QmlBackend::hosts() const
             }
         }
         m["manual"] = manual;
-        m["name"] = host.host_name;
+        // A name the user chose outranks the one the console gives itself
+        m["name"] = registered && settings->GetConsoleRenamed(host_mac)
+            ? settings->GetRegisteredHost(host_mac).GetServerNickname() : host.host_name;
         QString duid = "";
         if(!registered)
         {
