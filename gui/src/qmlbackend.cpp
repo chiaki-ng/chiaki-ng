@@ -385,7 +385,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<PsnQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
     // The core saved the account to Settings before saying so: tell the screens and list its consoles
-    connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this] {
+    connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this](const QString &online_id, const QString &account_id) {
+        // Only this sign-in brings its account; the core's saves carry tokens alone
+        this->settings->SetPsnAccountId(account_id);
+        this->settings->SetPsnOnlineId(online_id);
         emit settings_qml->psnAuthTokenChanged();
         emit settings_qml->psnRefreshTokenChanged();
         emit settings_qml->psnAuthTokenExpiryChanged();

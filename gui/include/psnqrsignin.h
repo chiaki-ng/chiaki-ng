@@ -44,12 +44,14 @@ public:
 
 signals:
     void changed();
-    // The core holds the account and has saved it
-    void signedIn(const QString &online_id);
+    // The core holds the account and has saved its tokens; the app records which account it is
+    void signedIn(const QString &online_id, const QString &account_id);
 
 private:
-    void Run(CoreLibrary *core, QString device_id, libchiaking::platform::StopToken stop);
+    void Run(CoreLibrary *core, QString device_id, quint64 run, libchiaking::platform::StopToken stop);
     void Update(const QString &step, const QString &url, const QString &code, const QDateTime &expires, const QString &failure);
+    // Posts to the GUI thread, where it only applies while run is still the current one
+    template<typename Function> void Post(quint64 run, Function function);
 
     QString current_step = QStringLiteral("idle");
     QString approval_url;
@@ -57,5 +59,7 @@ private:
     QDateTime expires_at;
     QString failure_text;
     libchiaking::platform::StopSource stop_source;
+    // Numbers each sign-in, so news from one that was cancelled or replaced is dropped
+    quint64 current_run = 0;
     QFuture<void> running;
 };

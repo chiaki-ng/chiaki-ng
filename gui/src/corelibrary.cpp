@@ -173,14 +173,6 @@ class SettingsRecords final : public CoreRecords
 			}
 			OnSettingsThread([settings = settings, sign_in] {
 				const QString expiry = QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(settings->GetTimeFormat());
-				// A sign-in the core made itself, such as by QR code, brings its own account
-				if(sign_in.account && sign_in.account != unnamed_account)
-				{
-					const auto bytes = AccountId{sign_in.account}.bytes();
-					settings->SetPsnAccountId(QByteArray(reinterpret_cast<const char *>(bytes.data()), static_cast<qsizetype>(bytes.size())).toBase64());
-					if(!sign_in.online_id.isEmpty() && sign_in.online_id != QLatin1String(unnamed_user_name))
-						settings->SetPsnOnlineId(sign_in.online_id);
-				}
 				settings->SetPsnDeviceId(sign_in.device_id);
 				settings->SetPsnAuthToken(sign_in.token);
 				settings->SetPsnRefreshToken(sign_in.refresh_token);
