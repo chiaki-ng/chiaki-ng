@@ -245,6 +245,11 @@ Item {
         stack.push(consoleEditorComponent, {host: host, hostIndex: hostIndex});
     }
 
+    // The account's trophies
+    function showTrophies() {
+        stack.push(trophiesComponent);
+    }
+
     // The signed-in PlayStation account
     function showAccount() {
         stack.push(accountComponent);
@@ -679,6 +684,11 @@ Item {
     Component {
         id: accountComponent
         AccountView { }
+    }
+
+    Component {
+        id: trophiesComponent
+        TrophiesView { }
     }
 
     Component {

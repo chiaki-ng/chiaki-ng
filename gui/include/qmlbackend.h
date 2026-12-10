@@ -225,6 +225,10 @@ public:
     Q_INVOKABLE void loadRecentlyPlayed(bool force = false);
     // Starts a recently played title on the PS5 at hostIndex, then streams from it
     Q_INVOKABLE void continueTitle(int hostIndex, const QString &mac, const QString &titleId);
+    // The account's trophy summary and titles, answered by trophiesLoaded
+    Q_INVOKABLE void loadTrophies();
+    // One title's trophies, by its index in the last trophiesLoaded, answered by titleTrophiesLoaded
+    Q_INVOKABLE void loadTitleTrophies(int index);
     // Lists the consoles on the signed-in PSN account, answered by accountConsolesListed
     Q_INVOKABLE void listAccountConsoles(bool ps5);
     // Registers a console on the PSN account without a PIN; callback(message, ok, done) like registerHost
@@ -268,6 +272,8 @@ signals:
     // Each console has duid, name, ps5, remotePlayEnabled and registered; error is empty unless listing failed
     void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
     void recentlyPlayedChanged();
+    void trophiesLoaded(const QVariantMap &summary, const QVariantList &titles, const QString &error);
+    void titleTrophiesLoaded(int index, const QVariantList &trophies, const QString &error);
     // How starting a title is going: starting, then playing or failed with a reason
     void titleStartProgress(const QString &mac, const QString &step, const QString &error);
     void psnLoginAccountIdDone(const QString &accountId);
@@ -305,6 +311,7 @@ private:
     void listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, libchiaking::platform::StopToken stop);
     void stopAccountConsolesListing();
     void stopTitleWork();
+    void stopTrophyWork();
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -352,6 +359,15 @@ private:
     qint64 recently_played_at = 0;
     libchiaking::platform::StopSource title_stop;
     QFuture<void> title_future;
+    libchiaking::platform::StopSource recent_stop;
+    QFuture<void> recent_future;
+    // Numbers the work on this core and account, so answers from before a profile change are dropped
+    quint64 title_run = 0;
+    // Trophies, asked of PSN on their own worker
+    std::vector<libchiaking::trophies::TrophyTitle> trophy_titles;
+    libchiaking::platform::StopSource trophy_stop;
+    QFuture<void> trophy_future;
+    quint64 trophy_run = 0;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;

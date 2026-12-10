@@ -268,8 +268,11 @@ C.GlassPanel {
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                enabled: card.titleStep !== "starting"
-                onClicked: Chiaki.continueTitle(card.hostIndex, card.host.mac, card.lastPlayed.titleId)
+                // Always takes the click, so one made while starting doesn't reach the card and play it plain
+                onClicked: {
+                    if (card.titleStep !== "starting")
+                        Chiaki.continueTitle(card.hostIndex, card.host.mac, card.lastPlayed.titleId);
+                }
             }
             RowLayout {
                 anchors.fill: parent

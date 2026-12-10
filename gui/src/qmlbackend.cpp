@@ -609,6 +609,7 @@ QmlBackend::~QmlBackend()
     qr_sign_in.Stop();
     stopAccountConsolesListing();
     stopTitleWork();
+    stopTrophyWork();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
@@ -749,6 +750,7 @@ void QmlBackend::profileChanged()
     qr_sign_in.Stop();
     stopAccountConsolesListing();
     stopTitleWork();
+    stopTrophyWork();
     cancelRegistrations();
     teardownSession();
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
@@ -756,6 +758,7 @@ void QmlBackend::profileChanged()
     core = std::make_unique<CoreLibrary>(settings);
     // Another profile may be another account, with other games
     recent_titles.clear();
+    trophy_titles.clear();
     recently_played.clear();
     recently_played_at = 0;
     emit recentlyPlayedChanged();
@@ -2830,20 +2833,23 @@ void QmlBackend::stopTitleWork()
 {
     title_stop.request_stop();
     title_future.waitForFinished();
+    recent_stop.request_stop();
+    recent_future.waitForFinished();
+    // Answers already on their way belong to the core or account that is going
+    title_run++;
 }
 
 void QmlBackend::loadRecentlyPlayed(bool force)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (title_future.isRunning() || (!force && recently_played_at && now - recently_played_at < 60000))
+    if (recent_future.isRunning() || (!force && recently_played_at && now - recently_played_at < 60000))
         return;
     core->ReloadSignIn();
     const auto user = core->PsnUser();
     if (!user)
         return;
-    recently_played_at = now;
-    title_stop = {};
-    title_future = QtConcurrent::run([this, library = core.get(), user, stop = title_stop.token()] {
+    recent_stop = {};
+    recent_future = QtConcurrent::run([this, library = core.get(), user, run = title_run, stop = recent_stop.token()] {
         auto played = library->Chiaki().consoles().recently_played(*user, stop);
         if (!played || stop.stop_requested())
             return;
@@ -2867,7 +2873,11 @@ void QmlBackend::loadRecentlyPlayed(bool force)
             shown.insert(mac, list);
             titles.insert(mac, std::move(entry.titles));
         }
-        QMetaObject::invokeMethod(this, [this, titles = std::move(titles), shown = std::move(shown)] {
+        QMetaObject::invokeMethod(this, [this, run, titles = std::move(titles), shown = std::move(shown)] {
+            if (run != title_run)
+                return;
+            // Only a successful answer waits a minute before asking again
+            recently_played_at = QDateTime::currentMSecsSinceEpoch();
             recent_titles = titles;
             recently_played = shown;
             emit recentlyPlayedChanged();
@@ -2893,7 +2903,7 @@ void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString 
     }
     emit titleStartProgress(mac, QStringLiteral("starting"), QString());
     title_stop = {};
-    title_future = QtConcurrent::run([this, console, user, title = *title, mac, hostIndex, stop = title_stop.token()] {
+    title_future = QtConcurrent::run([this, console, user, title = *title, mac, hostIndex, run = title_run, stop = title_stop.token()] {
         const auto started = console->start(title, *user, nullptr, stop);
         if (stop.stop_requested())
             return;
@@ -2903,12 +2913,17 @@ void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString 
                 ? tr("The console didn't start the game in time.") : tr("PlayStation couldn't start the game.");
         else if (started.value() == consoles::StartState::failed)
             error = tr("The console couldn't start the game.");
-        QMetaObject::invokeMethod(this, [this, mac, hostIndex, error] {
+        QMetaObject::invokeMethod(this, [this, mac, hostIndex, run, error] {
+            if (run != title_run)
+                return;
             if (!error.isEmpty()) {
                 emit titleStartProgress(mac, QStringLiteral("failed"), error);
                 return;
             }
             emit titleStartProgress(mac, QStringLiteral("playing"), QString());
+            // A stream that started meanwhile keeps going; the game is running on the console anyway
+            if (session)
+                return;
             // The game is running on the console: stream it, the way the card's Play button does
             const QVariantList hosts = this->hosts();
             if (hostIndex >= 0 && hostIndex < hosts.size()) {
@@ -2920,6 +2935,114 @@ void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString 
                         connectToHost(hostIndex);
                 }
             }
+        }, Qt::QueuedConnection);
+    });
+}
+
+namespace
+{
+    QVariantMap CountsOf(const libchiaking::trophies::TrophyCounts &counts)
+    {
+        return {{"platinum", counts.platinum}, {"gold", counts.gold}, {"silver", counts.silver}, {"bronze", counts.bronze}};
+    }
+
+    QString GradeName(libchiaking::trophies::Grade grade)
+    {
+        switch (grade) {
+        case libchiaking::trophies::Grade::platinum: return QStringLiteral("platinum");
+        case libchiaking::trophies::Grade::gold: return QStringLiteral("gold");
+        case libchiaking::trophies::Grade::silver: return QStringLiteral("silver");
+        case libchiaking::trophies::Grade::bronze: break;
+        }
+        return QStringLiteral("bronze");
+    }
+}
+
+void QmlBackend::stopTrophyWork()
+{
+    trophy_stop.request_stop();
+    trophy_future.waitForFinished();
+    trophy_run++;
+}
+
+void QmlBackend::loadTrophies()
+{
+    stopTrophyWork();
+    core->ReloadSignIn();
+    const auto user = core->PsnUser();
+    if (!user) {
+        emit trophiesLoaded({}, {}, tr("Sign in to PlayStation to see your trophies."));
+        return;
+    }
+    trophy_stop = {};
+    trophy_future = QtConcurrent::run([this, library = core.get(), user, run = trophy_run, stop = trophy_stop.token()] {
+        auto summary = library->Chiaki().trophies().summary_of(*user, stop);
+        auto titles = library->Chiaki().trophies().titles_of(*user, stop);
+        if (stop.stop_requested())
+            return;
+        if (!summary || !titles) {
+            QMetaObject::invokeMethod(this, [this, run] {
+                if (run == trophy_run)
+                    emit trophiesLoaded({}, {}, tr("Couldn't load trophies from PlayStation. Try again later."));
+            }, Qt::QueuedConnection);
+            return;
+        }
+        QVariantMap shown_summary{
+            {"level", summary->level}, {"progress", summary->progress}, {"earned", CountsOf(summary->earned)}};
+        QVariantList shown_titles;
+        for (const auto &title : titles.value()) {
+            shown_titles.append(QVariantMap{
+                {"name", QString::fromStdString(title.name)},
+                {"icon", QString::fromStdString(title.icon_url)},
+                {"progress", title.progress},
+                {"earned", CountsOf(title.earned)},
+                {"defined", CountsOf(title.defined)}});
+        }
+        QMetaObject::invokeMethod(this, [this, run, list = std::move(titles.value()), shown_summary, shown_titles] {
+            if (run != trophy_run)
+                return;
+            trophy_titles = list;
+            emit trophiesLoaded(shown_summary, shown_titles, QString());
+        }, Qt::QueuedConnection);
+    });
+}
+
+void QmlBackend::loadTitleTrophies(int index)
+{
+    const auto user = core->PsnUser();
+    if (!user || index < 0 || static_cast<size_t>(index) >= trophy_titles.size()) {
+        emit titleTrophiesLoaded(index, {}, tr("Couldn't load this game's trophies."));
+        return;
+    }
+    stopTrophyWork();
+    trophy_stop = {};
+    trophy_future = QtConcurrent::run([this, library = core.get(), user, index, run = trophy_run, title = trophy_titles[static_cast<size_t>(index)], stop = trophy_stop.token()] {
+        auto loaded = library->Chiaki().trophies().trophies_of(*user, title, stop);
+        if (stop.stop_requested())
+            return;
+        QVariantList shown;
+        QString error;
+        if (!loaded)
+            error = tr("Couldn't load this game's trophies. Try again later.");
+        else {
+            for (const auto &trophy : loaded->trophies) {
+                QVariantMap item{
+                    {"name", QString::fromStdString(trophy.name)},
+                    {"detail", QString::fromStdString(trophy.detail)},
+                    {"icon", QString::fromStdString(trophy.icon_url)},
+                    {"grade", GradeName(trophy.grade)},
+                    {"hidden", trophy.hidden},
+                    {"earned", trophy.earned}};
+                if (trophy.earned_at)
+                    item.insert("earnedAt", static_cast<qint64>(trophy.earned_at->time_since_epoch().count()));
+                if (trophy.earned_rate)
+                    item.insert("earnedRate", *trophy.earned_rate);
+                shown.append(item);
+            }
+        }
+        QMetaObject::invokeMethod(this, [this, index, run, shown, error] {
+            if (run == trophy_run)
+                emit titleTrophiesLoaded(index, shown, error);
         }, Qt::QueuedConnection);
     });
 }

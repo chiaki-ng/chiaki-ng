@@ -306,6 +306,14 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                visible: library.signedIn
+                glyph: "🏆︎"
+                text: qsTr("Trophies")
+                onClicked: root.showTrophies()
+            }
+            C.RailButton {
+                Layout.fillWidth: true
+                expanded: rail.expanded
                 iconSource: "qrc:/icons/add-24px.svg"
                 text: qsTr("Add console")
                 onClicked: root.showAddConsole()
