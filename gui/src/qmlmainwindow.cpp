@@ -2,6 +2,7 @@
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
 #include "qmlqrprovider.h"
+#include "displayhdr.h"
 #include "streamsession.h"
 
 #include <qpa/qplatformnativeinterface.h>
@@ -5013,6 +5014,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 #endif
         GET_PROC(vkDestroySurfaceKHR)
         GET_PROC(vkGetPhysicalDeviceQueueFamilyProperties)
+        GET_PROC(vkGetPhysicalDeviceSurfaceFormatsKHR)
         GET_PROC(vkGetPhysicalDeviceProperties2)
 #undef GET_PROC
 
@@ -7807,4 +7809,26 @@ bool QmlMainWindow::event(QEvent *event)
 QObject *QmlMainWindow::focusObject() const
 {
     return quick_window->focusObject();
+}
+
+bool QmlMainWindow::displaySupportsHdr()
+{
+    if (render_backend != RenderBackend::Vulkan)
+        return false;
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    return DisplaySupportsHdr(screen());
+#else
+    // A compositor showing HDR offers the HDR10 colour space for the window's surface
+    if (!placebo_vulkan || surface == VK_NULL_HANDLE || !vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR)
+        return false;
+    uint32_t count = 0;
+    if (vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR(placebo_vulkan->phys_device, surface, &count, nullptr) != VK_SUCCESS)
+        return false;
+    std::vector<VkSurfaceFormatKHR> formats(count);
+    if (vk_funcs.vkGetPhysicalDeviceSurfaceFormatsKHR(placebo_vulkan->phys_device, surface, &count, formats.data()) != VK_SUCCESS)
+        return false;
+    return std::any_of(formats.begin(), formats.begin() + count, [](const VkSurfaceFormatKHR &format) {
+        return format.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+    });
+#endif
 }

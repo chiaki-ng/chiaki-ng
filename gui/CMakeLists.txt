@@ -66,6 +66,8 @@ set(SOURCE_FILES
 	src/qmlsvgprovider.cpp
 	include/qmlqrprovider.h
 	src/qmlqrprovider.cpp
+	include/displayhdr.h
+	src/displayhdr.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
 	)
@@ -92,6 +94,7 @@ if(APPLE)
 	list(APPEND SOURCE_FILES
 		include/macMicPermission.h
 		src/macMicPermission.m
+		src/displayhdr_mac.m
 		include/macWakeSleep.h
 		src/macWakeSleep.cpp
 	)
@@ -153,7 +156,9 @@ if(CHIAKI_ENABLE_STEAM_SHORTCUT)
 	target_compile_definitions(chiaki PRIVATE CHIAKI_GUI_ENABLE_STEAM_SHORTCUT)
 endif()
 if(APPLE)
-	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit")
+	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit" "-framework AppKit")
+elseif(WIN32)
+	target_link_libraries(chiaki dxgi)
 endif()
 
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fanalyzer")

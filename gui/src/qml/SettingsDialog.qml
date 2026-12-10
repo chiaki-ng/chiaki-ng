@@ -1473,8 +1473,7 @@ DialogView {
                     C.ComboBox {
                         id: codecLocalPS5
                         Layout.preferredWidth: 400
-                        property bool openGlBackend: Chiaki.settings.rendererBackend === 1
-						model: openGlBackend ? [qsTr("H264"), qsTr("H265 (Default)")] : [qsTr("H264"), qsTr("H265 (Default)"), qsTr("H265 HDR")]
+                        model: [qsTr("H.264"), qsTr("HEVC (Default)")]
                         currentIndex: Chiaki.settings.codecLocalPS5
                         onActivated: (index) => Chiaki.settings.codecLocalPS5 = index
                         visible: selectedConsole == SettingsDialog.Console.PS5
@@ -1487,7 +1486,7 @@ DialogView {
                         }
                         KeyNavigation.up: bitrateLocalPS5
                         KeyNavigation.right: codecRemotePS5
-                        KeyNavigation.down: codecLocalPS5
+                        KeyNavigation.down: hdrLocalPS5
                         KeyNavigation.priority: {
                             if(!popup.visible)
                                 KeyNavigation.BeforeItem
@@ -1499,12 +1498,10 @@ DialogView {
                         C.ComboBox {
                             id: codecRemotePS5
                             Layout.preferredWidth: 400
-                        property bool openGlBackend: Chiaki.settings.rendererBackend === 1
-                        model: openGlBackend ? [qsTr("H264"), qsTr("H265 (Default)")] : [qsTr("H264"), qsTr("H265 (Default)"), qsTr("H265 HDR")]
+                            model: [qsTr("H.264"), qsTr("HEVC (Default)")]
                             currentIndex: Chiaki.settings.codecRemotePS5
                             onActivated: (index) => Chiaki.settings.codecRemotePS5 = index
                             visible: selectedConsole == SettingsDialog.Console.PS5
-                            lastInFocusChain: true
                             Keys.onReturnPressed: {
                                 if (popup.visible) {
                                     activated(highlightedIndex);
@@ -1514,6 +1511,7 @@ DialogView {
                             }
                             KeyNavigation.up: bitrateRemotePS5
                             KeyNavigation.left: codecLocalPS5
+                            KeyNavigation.down: hdrRemotePS5
                             KeyNavigation.priority: {
                                 if(!popup.visible)
                                     KeyNavigation.BeforeItem
@@ -1521,6 +1519,35 @@ DialogView {
                                     KeyNavigation.AfterItem
                             }
                         }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        text: qsTr("HDR:")
+                        visible: selectedConsole == SettingsDialog.Console.PS5
+                    }
+
+                    C.CheckBox {
+                        id: hdrLocalPS5
+                        text: qsTr("Use HDR when the screen supports it")
+                        checked: Chiaki.settings.hdrLocalPS5
+                        enabled: Chiaki.settings.codecLocalPS5 === 1 && Chiaki.settings.rendererBackend !== 1
+                        onToggled: Chiaki.settings.hdrLocalPS5 = checked
+                        visible: selectedConsole == SettingsDialog.Console.PS5
+                        KeyNavigation.up: codecLocalPS5
+                        KeyNavigation.right: hdrRemotePS5
+                    }
+
+                    C.CheckBox {
+                        id: hdrRemotePS5
+                        text: qsTr("Use HDR when the screen supports it")
+                        checked: Chiaki.settings.hdrRemotePS5
+                        enabled: Chiaki.settings.codecRemotePS5 === 1 && Chiaki.settings.rendererBackend !== 1
+                        onToggled: Chiaki.settings.hdrRemotePS5 = checked
+                        visible: selectedConsole == SettingsDialog.Console.PS5
+                        lastInFocusChain: true
+                        KeyNavigation.up: codecRemotePS5
+                        KeyNavigation.left: hdrLocalPS5
+                    }
                     }
                 }
             }

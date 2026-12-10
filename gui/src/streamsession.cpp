@@ -290,10 +290,16 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	log_file = CreateLogFilename();
 	// local connection
 	if(duid.isEmpty() && isLocalAddress(host))
+	{
 		video_profile = chiaki_target_is_ps5(target) ? settings->GetVideoProfileLocalPS5(): settings->GetVideoProfileLocalPS4();
+		hdr_when_supported = settings->GetHdrLocalPS5();
+	}
 	// remote connection
 	else
+	{
 		video_profile = chiaki_target_is_ps5(target) ? settings->GetVideoProfileRemotePS5(): settings->GetVideoProfileRemotePS4();
+		hdr_when_supported = settings->GetHdrRemotePS5();
+	}
 	this->target = target;
 	this->nickname = std::move(nickname);
 	this->host = std::move(host);

@@ -129,6 +129,9 @@ public:
     double pendingFrameAge() const;
     QString describePlaceboDiscardReason(qint64 now_us) const;
 
+    // Whether the screen this window is on shows HDR now, so a stream can ask the console for it.
+    // The OpenGL renderer only shows SDR.
+    bool displaySupportsHdr();
     bool amdCard() const;
     bool nvidiaCard() const;
     bool wasMaximized() const { return was_maximized; };
@@ -480,6 +483,7 @@ private:
         PFN_vkWaitSemaphores vkWaitSemaphores;
         PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties;
         PFN_vkGetPhysicalDeviceProperties2 vkGetPhysicalDeviceProperties2;
+        PFN_vkGetPhysicalDeviceSurfaceFormatsKHR vkGetPhysicalDeviceSurfaceFormatsKHR;
     } vk_funcs;
 
     friend class QmlBackend;

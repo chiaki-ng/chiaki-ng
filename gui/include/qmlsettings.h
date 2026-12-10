@@ -48,6 +48,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(int bitrateRemotePS5 READ bitrateRemotePS5 WRITE setBitrateRemotePS5 NOTIFY bitrateRemotePS5Changed)
     Q_PROPERTY(int codecLocalPS5 READ codecLocalPS5 WRITE setCodecLocalPS5 NOTIFY codecLocalPS5Changed)
     Q_PROPERTY(int codecRemotePS5 READ codecRemotePS5 WRITE setCodecRemotePS5 NOTIFY codecRemotePS5Changed)
+    Q_PROPERTY(bool hdrLocalPS5 READ hdrLocalPS5 WRITE setHdrLocalPS5 NOTIFY hdrLocalPS5Changed)
+    Q_PROPERTY(bool hdrRemotePS5 READ hdrRemotePS5 WRITE setHdrRemotePS5 NOTIFY hdrRemotePS5Changed)
     Q_PROPERTY(int audioBufferSize READ audioBufferSize WRITE setAudioBufferSize NOTIFY audioBufferSizeChanged)
     Q_PROPERTY(int audioVolume READ audioVolume WRITE setAudioVolume NOTIFY audioVolumeChanged)
     Q_PROPERTY(QString audioInDevice READ audioInDevice WRITE setAudioInDevice NOTIFY audioInDeviceChanged)
@@ -278,6 +280,10 @@ public:
     void setCodecLocalPS5(int codec);
     int codecRemotePS5() const;
     void setCodecRemotePS5(int codec);
+    bool hdrLocalPS5() const;
+    void setHdrLocalPS5(bool enabled);
+    bool hdrRemotePS5() const;
+    void setHdrRemotePS5(bool enabled);
 
     int audioBufferSize() const;
     void setAudioBufferSize(int size);
@@ -652,6 +658,8 @@ signals:
     void bitrateRemotePS5Changed();
     void codecLocalPS5Changed();
     void codecRemotePS5Changed();
+    void hdrLocalPS5Changed();
+    void hdrRemotePS5Changed();
     void vulkanDeferredSwapChanged();
     void displayTargetPeakChanged();
     void displayTargetContrastChanged();

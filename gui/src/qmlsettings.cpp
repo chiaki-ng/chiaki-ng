@@ -479,6 +479,28 @@ void QmlSettings::setCodecRemotePS5(int codec)
     emit codecRemotePS5Changed();
 }
 
+bool QmlSettings::hdrLocalPS5() const
+{
+    return settings->GetHdrLocalPS5();
+}
+
+void QmlSettings::setHdrLocalPS5(bool enabled)
+{
+    settings->SetHdrLocalPS5(enabled);
+    emit hdrLocalPS5Changed();
+}
+
+bool QmlSettings::hdrRemotePS5() const
+{
+    return settings->GetHdrRemotePS5();
+}
+
+void QmlSettings::setHdrRemotePS5(bool enabled)
+{
+    settings->SetHdrRemotePS5(enabled);
+    emit hdrRemotePS5Changed();
+}
+
 int QmlSettings::displayTargetContrast() const
 {
     return settings->GetDisplayTargetContrast();
@@ -1923,6 +1945,8 @@ void QmlSettings::refreshAllKeys()
     emit bitrateRemotePS5Changed();
     emit codecLocalPS5Changed();
     emit codecRemotePS5Changed();
+    emit hdrLocalPS5Changed();
+    emit hdrRemotePS5Changed();
     emit audioBufferSizeChanged();
     emit audioVolumeChanged();
     emit audioOutDeviceChanged();

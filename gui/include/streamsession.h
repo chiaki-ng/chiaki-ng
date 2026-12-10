@@ -92,6 +92,8 @@ class SdeckHapticsWorker;
 		QByteArray morning;
 		QString initial_login_pin;
 		ChiakiConnectVideoProfile video_profile;
+		// A PS5 streaming HEVC asks for HDR when this is on and the screen can show it
+		bool hdr_when_supported = false;
 		double packet_loss_max;
 		unsigned int audio_buffer_size;
 		int audio_volume;

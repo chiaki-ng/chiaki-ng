@@ -1062,6 +1062,11 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     session_info = connect_info;
     session_info.core = core.get();
+    // HDR is asked for when it's on, the PS5 streams HEVC and the window's screen can show it
+    if (chiaki_target_is_ps5(session_info.target) && session_info.video_profile.codec == CHIAKI_CODEC_H265
+            && session_info.hdr_when_supported && window && window->displaySupportsHdr())
+        session_info.video_profile.codec = CHIAKI_CODEC_H265_HDR;
+    qCInfo(chiakiGui) << "Streaming" << (session_info.video_profile.codec == CHIAKI_CODEC_H265_HDR ? "HDR" : "SDR");
     // The core matches a console registered at home to the PSN list by name until it knows the
     // console's PSN id, so keep the one the user picked for the next start
     if (!session_info.duid.isEmpty() && !session_info.regist_key.isEmpty()) {

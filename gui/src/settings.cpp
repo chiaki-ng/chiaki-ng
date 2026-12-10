@@ -606,11 +606,11 @@ static const QMap<ChiakiCodec, QString> codecs = {
 static const ChiakiCodec codec_default_ps5 = CHIAKI_CODEC_H265;
 static const ChiakiCodec codec_default_ps4 = CHIAKI_CODEC_H264;
 
-static ChiakiCodec clampCodecForBackend(RenderBackend backend, ChiakiCodec codec)
+// HDR is chosen when a stream starts, from the HDR setting and the screen, so the codec is H.264 or HEVC.
+// An "h265_hdr" saved by an older version reads as HEVC.
+static ChiakiCodec withoutHdr(ChiakiCodec codec)
 {
-	if (backend == RenderBackend::OpenGL && codec == CHIAKI_CODEC_H265_HDR)
-		return CHIAKI_CODEC_H265;
-	return codec;
+	return codec == CHIAKI_CODEC_H265_HDR ? CHIAKI_CODEC_H265 : codec;
 }
 
 ChiakiCodec Settings::GetCodecPS4() const
@@ -623,15 +623,13 @@ ChiakiCodec Settings::GetCodecPS4() const
 ChiakiCodec Settings::GetCodecLocalPS5() const
 {
 	auto v = settings.value("settings/codec_local_ps5", codecs[codec_default_ps5]).toString();
-	auto codec = codecs.key(v, codec_default_ps5);
-	return clampCodecForBackend(GetRenderBackend(), codec);
+	return withoutHdr(codecs.key(v, codec_default_ps5));
 }
 
 ChiakiCodec Settings::GetCodecRemotePS5() const
 {
 	auto v = settings.value("settings/codec_remote_ps5", codecs[codec_default_ps5]).toString();
-	auto codec = codecs.key(v, codec_default_ps5);
-	return clampCodecForBackend(GetRenderBackend(), codec);
+	return withoutHdr(codecs.key(v, codec_default_ps5));
 }
 
 void Settings::SetCodecPS4(ChiakiCodec codec)
@@ -641,12 +639,32 @@ void Settings::SetCodecPS4(ChiakiCodec codec)
 
 void Settings::SetCodecLocalPS5(ChiakiCodec codec)
 {
-	settings.setValue("settings/codec_local_ps5", codecs[codec]);
+	settings.setValue("settings/codec_local_ps5", codecs[withoutHdr(codec)]);
 }
 
 void Settings::SetCodecRemotePS5(ChiakiCodec codec)
 {
-	settings.setValue("settings/codec_remote_ps5", codecs[codec]);
+	settings.setValue("settings/codec_remote_ps5", codecs[withoutHdr(codec)]);
+}
+
+bool Settings::GetHdrLocalPS5() const
+{
+	return settings.value("settings/hdr_local_ps5", true).toBool();
+}
+
+bool Settings::GetHdrRemotePS5() const
+{
+	return settings.value("settings/hdr_remote_ps5", true).toBool();
+}
+
+void Settings::SetHdrLocalPS5(bool enabled)
+{
+	settings.setValue("settings/hdr_local_ps5", enabled);
+}
+
+void Settings::SetHdrRemotePS5(bool enabled)
+{
+	settings.setValue("settings/hdr_remote_ps5", enabled);
 }
 
 unsigned int Settings::GetAudioBufferSizeDefault() const

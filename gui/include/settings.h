@@ -339,6 +339,11 @@ class Settings : public QObject
 		void SetCodecPS4(ChiakiCodec codec);
 		void SetCodecLocalPS5(ChiakiCodec codec);
 		void SetCodecRemotePS5(ChiakiCodec codec);
+		// Whether a PS5 streaming HEVC asks for HDR when the screen can show it
+		bool GetHdrLocalPS5() const;
+		bool GetHdrRemotePS5() const;
+		void SetHdrLocalPS5(bool enabled);
+		void SetHdrRemotePS5(bool enabled);
 
 		int GetDisplayTargetContrast() const;
 		void SetDisplayTargetContrast(int contrast);
