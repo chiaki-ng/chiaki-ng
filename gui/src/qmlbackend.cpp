@@ -604,6 +604,7 @@ QmlBackend::~QmlBackend()
     // Children outlive members, but what runs on the core has to end before it closes
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
+    stopAccountConsolesListing();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
@@ -742,6 +743,7 @@ void QmlBackend::profileChanged()
     discovery_manager.SetCore(nullptr);
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
+    stopAccountConsolesListing();
     cancelRegistrations();
     teardownSession();
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
@@ -2759,6 +2761,102 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
 void QmlBackend::startQrSignIn()
 {
     qr_sign_in.Start(core.get(), settings->GetPsnDeviceId());
+}
+
+void QmlBackend::listAccountConsoles(bool ps5)
+{
+    stopAccountConsolesListing();
+    account_consoles_stop = {};
+    account_consoles_future = QtConcurrent::run(&QmlBackend::listAccountConsolesThread, this, core.get(), ps5, account_consoles_stop.token());
+}
+
+void QmlBackend::stopAccountConsolesListing()
+{
+    account_consoles_stop.request_stop();
+    account_consoles_future.waitForFinished();
+}
+
+void QmlBackend::listAccountConsolesThread(CoreLibrary *library, bool ps5, platform::StopToken stop)
+{
+    const auto answer = [this, ps5](QVariantList consoles, QString error) {
+        QMetaObject::invokeMethod(this, [this, ps5, consoles = std::move(consoles), error = std::move(error)] {
+            // Registered is read here, where Settings lives
+            QVariantList marked;
+            for (auto entry : consoles) {
+                auto console = entry.toMap();
+                console.insert("registered", settings->GetNicknameRegisteredHostRegistered(console.value("name").toString()));
+                marked.append(console);
+            }
+            emit accountConsolesListed(ps5, marked, error);
+        }, Qt::QueuedConnection);
+    };
+    const auto user = library->PsnUser();
+    if (!user) {
+        answer({}, tr("Sign in to PlayStation to register consoles through it."));
+        return;
+    }
+    auto listed = library->Chiaki().consoles().consoles_on_account(*user, ps5 ? consoles::Generation::ps5 : consoles::Generation::ps4, stop);
+    if (stop.stop_requested())
+        return;
+    if (!listed) {
+        answer({}, tr("Couldn't load consoles from PlayStation. Try again or use a local PIN."));
+        return;
+    }
+    QVariantList consoles;
+    for (const auto &console : listed.value()) {
+        QVariantMap entry;
+        entry.insert("duid", QString::fromStdString(console.device_uid().text()));
+        entry.insert("name", QString::fromStdString(console.name()));
+        entry.insert("ps5", console.generation() == consoles::Generation::ps5);
+        entry.insert("remotePlayEnabled", console.remote_play_enabled());
+        consoles.append(entry);
+    }
+    answer(consoles, QString());
+}
+
+bool QmlBackend::registerAccountConsole(const QString &duid, const QString &name, bool ps5, const QJSValue &callback)
+{
+    const auto user = core->PsnUser();
+    if (!user) {
+        emit error(tr("Not Signed In"), tr("Sign in to PlayStation to register consoles through it."));
+        return false;
+    }
+    const auto device = consoles::DeviceUid::parse(duid.toStdString());
+    const auto generation = ps5 ? consoles::Generation::ps5 : consoles::Generation::ps4;
+    const auto listed = !device ? std::nullopt : device->is_main_ps4()
+        ? std::optional<consoles::AccountConsole>(consoles::AccountConsole::main_ps4())
+        : consoles::AccountConsole::create(*device, name.toStdString(), generation, true);
+    if (!listed) {
+        emit error(tr("Registration Failed"), tr("PlayStation sent a console that can't be registered."));
+        return false;
+    }
+    auto *regist = new QmlRegist([library = core.get(), user, console = *listed]
+        (consoles::PairingWatcher &steps, const platform::StopToken &stop, QString &failure) -> std::shared_ptr<consoles::Console> {
+        auto paired = library->Chiaki().consoles().pair_over_the_internet(*user, console, &steps, stop);
+        if (!paired) {
+            failure = pairingFailureString(paired.error());
+            return nullptr;
+        }
+        return paired.value();
+    }, this);
+    connect(regist, &QmlRegist::log, this, [callback](const QString &msg) {
+        QJSValue cb = callback;
+        if (cb.isCallable())
+            cb.call({QString("[I] %1").arg(msg), true, false});
+    });
+    connect(regist, &QmlRegist::failed, this, [callback](const QString &reason) {
+        QJSValue cb = callback;
+        if (cb.isCallable())
+            cb.call({reason, false, true});
+    });
+    // The core saved the console to Settings before saying so
+    connect(regist, &QmlRegist::success, this, [this, callback](const HostMAC &) {
+        QJSValue cb = callback;
+        if (cb.isCallable())
+            cb.call({QString(), true, true});
+        updatePsnHosts();
+    });
+    return true;
 }
 
 void QmlBackend::refreshAuth()

@@ -238,6 +238,11 @@ Item {
         stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
     }
 
+    // Registers consoles on the PSN account, without a PIN
+    function showAccountConsoles() {
+        stack.push(accountConsolesComponent);
+    }
+
     // Signing in starts with a QR code; the web browser is offered from there
     function showSignIn(expired) {
         stack.push(signInComponent, {expired: !!expired});
@@ -635,6 +640,11 @@ Item {
     Component {
         id: signInComponent
         SignInView { }
+    }
+
+    Component {
+        id: accountConsolesComponent
+        AccountConsolesView { }
     }
 
     Component {

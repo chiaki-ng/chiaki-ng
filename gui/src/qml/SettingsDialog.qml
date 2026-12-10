@@ -1897,6 +1897,17 @@ DialogView {
                             Material.roundedScale: Material.SmallScale
                         }
 
+                        C.Button {
+                            Layout.alignment: Qt.AlignHCenter
+                            topPadding: 26
+                            leftPadding: 30
+                            rightPadding: 30
+                            bottomPadding: 26
+                            text: qsTr("Register through PlayStation")
+                            onClicked: root.showAccountConsoles()
+                            Material.roundedScale: Material.SmallScale
+                        }
+
                         Label {
                             id: consolesLabel
                             Layout.alignment: Qt.AlignHCenter

@@ -25,6 +25,8 @@
     <file>Theme.qml</file>
     <file>AmbientBackground.qml</file>
     <file>SignInView.qml</file>
+    <file>PageScaffold.qml</file>
+    <file>AccountConsolesView.qml</file>
     <file>controls/Button.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>
@@ -33,5 +35,7 @@
     <file>controls/TextField.qml</file>
     <file>controls/GlassPanel.qml</file>
     <file>controls/EntryTile.qml</file>
+    <file>controls/GlassButton.qml</file>
+    <file>controls/SegmentedControl.qml</file>
   </qresource>
 </RCC>

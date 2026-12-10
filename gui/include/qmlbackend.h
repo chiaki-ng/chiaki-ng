@@ -212,6 +212,10 @@ public:
     Q_INVOKABLE void autoRegister();
     // Starts signing in to PSN with a QR code, shown through qrSignIn
     Q_INVOKABLE void startQrSignIn();
+    // Lists the consoles on the signed-in PSN account, answered by accountConsolesListed
+    Q_INVOKABLE void listAccountConsoles(bool ps5);
+    // Registers a console on the PSN account without a PIN; callback(message, ok, done) like registerHost
+    Q_INVOKABLE bool registerAccountConsole(const QString &duid, const QString &name, bool ps5, const QJSValue &callback);
 #if CHIAKI_GUI_ENABLE_STEAM_SHORTCUT
     Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir);
 #endif
@@ -248,6 +252,8 @@ signals:
     void sessionPinDialogRequested();
     void sessionStopDialogRequested();
     void registDialogRequested(const QString &host, bool ps5, const QString &duid);
+    // Each console has duid, name, ps5, remotePlayEnabled and registered; error is empty unless listing failed
+    void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
     void psnLoginAccountIdDone(const QString &accountId);
     void psnLoginAccountIdError(const QString &error);
 
@@ -280,6 +286,8 @@ private:
     void updatePsnHosts();
     void updatePsnHostsThread(CoreLibrary *library, libchiaking::platform::StopToken stop);
     void stopPsnHostsUpdate();
+    void listAccountConsolesThread(CoreLibrary *library, bool ps5, libchiaking::platform::StopToken stop);
+    void stopAccountConsolesListing();
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -317,6 +325,8 @@ private:
     bool updating_psn_hosts = false;
     QFutureWatcher<void> psn_hosts_watcher;
     PsnQrSignIn qr_sign_in;
+    libchiaking::platform::StopSource account_consoles_stop;
+    QFuture<void> account_consoles_future;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;
