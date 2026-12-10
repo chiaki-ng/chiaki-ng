@@ -41,8 +41,10 @@ FocusScope {
 
     StackView.onActivated: {
         forceActiveFocus(Qt.TabFocusReason);
-        if (signedIn)
+        if (signedIn) {
             Chiaki.loadRecentlyPlayed();
+            Chiaki.loadInvitations();
+        }
         if (!Chiaki.autoConnect && !root.initialAsk && !Chiaki.window.directStream) {
             root.initialAsk = true;
             if (Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
@@ -302,6 +304,15 @@ FocusScope {
                 selected: true
                 glyph: "▦"
                 text: qsTr("Consoles")
+            }
+            C.RailButton {
+                Layout.fillWidth: true
+                expanded: rail.expanded
+                visible: library.signedIn
+                glyph: "✉"
+                text: qsTr("Notifications")
+                badge: Chiaki.unreadInvitations > 9 ? "9+" : Chiaki.unreadInvitations > 0 ? String(Chiaki.unreadInvitations) : ""
+                onClicked: root.showNotifications()
             }
             C.RailButton {
                 Layout.fillWidth: true

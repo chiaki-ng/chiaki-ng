@@ -95,6 +95,9 @@ class QmlBackend : public QObject
     Q_PROPERTY(PsnQrSignIn* qrSignIn READ qrSignIn CONSTANT)
     // What was played recently on each PS5, by hardware id: name, cover, titleId and lastPlayed (ms)
     Q_PROPERTY(QVariantMap recentlyPlayed READ recentlyPlayed NOTIFY recentlyPlayedChanged)
+    // Game and party invitations from friends, newest first, and how many are unread
+    Q_PROPERTY(QVariantList invitations READ invitations NOTIFY invitationsChanged)
+    Q_PROPERTY(int unreadInvitations READ unreadInvitations NOTIFY invitationsChanged)
 
 public:
 
@@ -121,6 +124,8 @@ public:
     StreamSession *qmlSession() const;
     PsnQrSignIn *qrSignIn() { return &qr_sign_in; }
     QVariantMap recentlyPlayed() const { return recently_played; }
+    QVariantList invitations() const { return shown_invitations; }
+    int unreadInvitations() const { return unread_invitations; }
     QList<QmlController*> qmlControllers() const;
 
     bool discoveryEnabled() const;
@@ -225,6 +230,11 @@ public:
     Q_INVOKABLE void loadRecentlyPlayed(bool force = false);
     // Starts a recently played title on the PS5 at hostIndex, then streams from it
     Q_INVOKABLE void continueTitle(int hostIndex, const QString &mac, const QString &titleId);
+    // Asks PSN again for invitations; also done every two minutes while signed in
+    Q_INVOKABLE void loadInvitations();
+    // Has the PS5 with this hardware id join an invitation, then streams from it for a game
+    Q_INVOKABLE void joinInvitation(int index, const QString &mac);
+    Q_INVOKABLE void dismissInvitation(int index);
     // The account's trophy summary and titles, answered by trophiesLoaded
     Q_INVOKABLE void loadTrophies();
     // One title's trophies, by its index in the last trophiesLoaded, answered by titleTrophiesLoaded
@@ -272,6 +282,9 @@ signals:
     // Each console has duid, name, ps5, remotePlayEnabled and registered; error is empty unless listing failed
     void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
     void recentlyPlayedChanged();
+    void invitationsChanged();
+    // How joining is going: joining, then joined or failed with a reason
+    void invitationJoinProgress(int index, const QString &step, const QString &error);
     void trophiesLoaded(const QVariantMap &summary, const QVariantList &titles, const QString &error);
     void titleTrophiesLoaded(int index, const QVariantList &trophies, const QString &error);
     // How starting a title is going: starting, then playing or failed with a reason
@@ -312,6 +325,7 @@ private:
     void stopAccountConsolesListing();
     void stopTitleWork();
     void stopTrophyWork();
+    void stopInvitationWork();
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -368,6 +382,14 @@ private:
     libchiaking::platform::StopSource trophy_stop;
     QFuture<void> trophy_future;
     quint64 trophy_run = 0;
+    // Invitations, asked of PSN on their own worker and every two minutes
+    std::vector<libchiaking::consoles::GameInvitation> game_invitations;
+    QVariantList shown_invitations;
+    int unread_invitations = 0;
+    QTimer *invitation_timer = {};
+    libchiaking::platform::StopSource invitation_stop;
+    QFuture<void> invitation_future;
+    quint64 invitation_run = 0;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;

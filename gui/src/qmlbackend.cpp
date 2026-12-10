@@ -384,6 +384,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
     qmlRegisterUncreatableType<PsnQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
+    // Invitations arrive without a push channel here, so they are asked for every two minutes
+    invitation_timer = new QTimer(this);
+    connect(invitation_timer, &QTimer::timeout, this, &QmlBackend::loadInvitations);
+    invitation_timer->start(120000);
     // The core saved the account to Settings before saying so: tell the screens and list its consoles
     connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this](const QString &online_id, const QString &account_id) {
         // Only this sign-in brings its account; the core's saves carry tokens alone
@@ -610,6 +614,7 @@ QmlBackend::~QmlBackend()
     stopAccountConsolesListing();
     stopTitleWork();
     stopTrophyWork();
+    stopInvitationWork();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
@@ -751,6 +756,7 @@ void QmlBackend::profileChanged()
     stopAccountConsolesListing();
     stopTitleWork();
     stopTrophyWork();
+    stopInvitationWork();
     cancelRegistrations();
     teardownSession();
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
@@ -759,6 +765,10 @@ void QmlBackend::profileChanged()
     // Another profile may be another account, with other games
     recent_titles.clear();
     trophy_titles.clear();
+    game_invitations.clear();
+    shown_invitations.clear();
+    unread_invitations = 0;
+    emit invitationsChanged();
     recently_played.clear();
     recently_played_at = 0;
     emit recentlyPlayedChanged();
@@ -2956,6 +2966,119 @@ namespace
         }
         return QStringLiteral("bronze");
     }
+}
+
+void QmlBackend::stopInvitationWork()
+{
+    invitation_stop.request_stop();
+    invitation_future.waitForFinished();
+    invitation_run++;
+}
+
+void QmlBackend::loadInvitations()
+{
+    if (invitation_future.isRunning())
+        return;
+    const auto user = core->PsnUser();
+    if (!user)
+        return;
+    invitation_stop = {};
+    invitation_future = QtConcurrent::run([this, library = core.get(), user, run = invitation_run, stop = invitation_stop.token()] {
+        auto listed = library->Chiaki().consoles().game_invitations(*user, stop);
+        if (!listed || stop.stop_requested())
+            return;
+        auto invitations = std::move(listed.value());
+        std::sort(invitations.begin(), invitations.end(), [](const auto &a, const auto &b) { return a.sent > b.sent; });
+        QVariantList shown;
+        int unread = 0;
+        for (const auto &invitation : invitations) {
+            using Joining = consoles::GameInvitation::Joining;
+            shown.append(QVariantMap{
+                {"party", invitation.kind == consoles::GameInvitation::Kind::party},
+                {"inviter", QString::fromStdString(invitation.inviter)},
+                {"session", QString::fromStdString(invitation.session_name)},
+                {"sent", static_cast<qint64>(invitation.sent.time_since_epoch().count())},
+                {"unread", invitation.unread},
+                {"players", invitation.players},
+                {"maxPlayers", invitation.max_players},
+                {"joinable", invitation.joining == Joining::joinable},
+                {"state", invitation.joining == Joining::already_joined ? QStringLiteral("joined")
+                        : invitation.joining == Joining::full ? QStringLiteral("full")
+                        : invitation.joining == Joining::joinable ? QStringLiteral("joinable") : QStringLiteral("closed")}});
+            if (invitation.unread)
+                unread++;
+        }
+        QMetaObject::invokeMethod(this, [this, run, invitations = std::move(invitations), shown, unread] {
+            if (run != invitation_run)
+                return;
+            game_invitations = invitations;
+            shown_invitations = shown;
+            unread_invitations = unread;
+            emit invitationsChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void QmlBackend::joinInvitation(int index, const QString &mac)
+{
+    const auto console = core->FindConsole(MacFromHex(mac));
+    const auto user = core->PsnUser();
+    if (index < 0 || static_cast<size_t>(index) >= game_invitations.size() || !console || !user || invitation_future.isRunning()) {
+        emit invitationJoinProgress(index, QStringLiteral("failed"), tr("This invitation can't be joined from here right now."));
+        return;
+    }
+    const auto invitation = game_invitations[static_cast<size_t>(index)];
+    emit invitationJoinProgress(index, QStringLiteral("joining"), QString());
+    invitation_stop = {};
+    invitation_future = QtConcurrent::run([this, library = core.get(), console, user, invitation, index, mac, run = invitation_run, stop = invitation_stop.token()] {
+        const bool party = invitation.kind == consoles::GameInvitation::Kind::party;
+        const auto joined = party
+            ? library->Chiaki().consoles().join_party_on(*console, *user, invitation.session_id, nullptr, stop)
+            : library->Chiaki().consoles().join_on(*console, *user, invitation.session_id, nullptr, stop);
+        if (stop.stop_requested())
+            return;
+        const QString error = joined ? QString() : tr("The console couldn't join. It may be off, or the session may have ended.");
+        QMetaObject::invokeMethod(this, [this, run, index, mac, party, error] {
+            if (run != invitation_run)
+                return;
+            if (!error.isEmpty()) {
+                emit invitationJoinProgress(index, QStringLiteral("failed"), error);
+                return;
+            }
+            emit invitationJoinProgress(index, QStringLiteral("joined"), QString());
+            // A game joined on the console is played by streaming it; a party only moves its voice chat there
+            if (party || session)
+                return;
+            const QVariantList hosts = this->hosts();
+            for (int i = 0; i < hosts.size(); i++) {
+                const QVariantMap host = hosts.at(i).toMap();
+                if (host.value("mac").toString() != mac || !host.value("registered").toBool())
+                    continue;
+                if (host.value("discovered").toBool())
+                    connectToHost(i, host.value("name").toString());
+                else
+                    connectToHost(i);
+                return;
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void QmlBackend::dismissInvitation(int index)
+{
+    const auto user = core->PsnUser();
+    if (!user || index < 0 || static_cast<size_t>(index) >= game_invitations.size() || invitation_future.isRunning())
+        return;
+    const auto ids = game_invitations[static_cast<size_t>(index)].notification_ids;
+    game_invitations.erase(game_invitations.begin() + index);
+    if (shown_invitations.value(index).toMap().value("unread").toBool())
+        unread_invitations--;
+    shown_invitations.removeAt(index);
+    emit invitationsChanged();
+    invitation_stop = {};
+    invitation_future = QtConcurrent::run([library = core.get(), user, ids, stop = invitation_stop.token()] {
+        static_cast<void>(library->Chiaki().consoles().dismiss_invitations(*user, ids, stop));
+    });
 }
 
 void QmlBackend::stopTrophyWork()

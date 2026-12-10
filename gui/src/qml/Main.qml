@@ -245,6 +245,11 @@ Item {
         stack.push(consoleEditorComponent, {host: host, hostIndex: hostIndex});
     }
 
+    // Invitations from friends
+    function showNotifications() {
+        stack.push(notificationsComponent);
+    }
+
     // The account's trophies
     function showTrophies() {
         stack.push(trophiesComponent);
@@ -689,6 +694,11 @@ Item {
     Component {
         id: trophiesComponent
         TrophiesView { }
+    }
+
+    Component {
+        id: notificationsComponent
+        NotificationsView { }
     }
 
     Component {

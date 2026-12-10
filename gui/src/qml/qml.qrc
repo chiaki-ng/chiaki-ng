@@ -32,6 +32,7 @@
     <file>ConsoleEditorView.qml</file>
     <file>AccountView.qml</file>
     <file>TrophiesView.qml</file>
+    <file>NotificationsView.qml</file>
     <file>controls/Button.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>
