@@ -212,6 +212,12 @@ public:
     Q_INVOKABLE void autoRegister();
     // Starts signing in to PSN with a QR code, shown through qrSignIn
     Q_INVOKABLE void startQrSignIn();
+    // The Takion versions a console of this generation can stream with, newest last, and which the core uses
+    Q_INVOKABLE QVariantMap takionVersions(bool ps5) const;
+    Q_INVOKABLE int consoleTakionVersion(const QString &mac) const;
+    Q_INVOKABLE void setConsoleTakionVersion(const QString &mac, int version);
+    // Renames a registered console; false with an error shown when the name can't be used
+    Q_INVOKABLE bool renameConsole(const QString &mac, const QString &name);
     // Lists the consoles on the signed-in PSN account, answered by accountConsolesListed
     Q_INVOKABLE void listAccountConsoles(bool ps5);
     // Registers a console on the PSN account without a PIN; callback(message, ok, done) like registerHost

@@ -240,6 +240,11 @@ Item {
         stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
     }
 
+    // Edits a registered console from the library
+    function showConsoleEditor(host, hostIndex) {
+        stack.push(consoleEditorComponent, {host: host, hostIndex: hostIndex});
+    }
+
     // Chooses how to add a console
     function showAddConsole() {
         stack.push(addConsoleComponent);
@@ -659,6 +664,11 @@ Item {
     Component {
         id: addConsoleComponent
         AddConsoleView { }
+    }
+
+    Component {
+        id: consoleEditorComponent
+        ConsoleEditorView { }
     }
 
     Component {

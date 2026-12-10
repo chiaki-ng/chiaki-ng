@@ -300,6 +300,15 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		video_profile = chiaki_target_is_ps5(target) ? settings->GetVideoProfileRemotePS5(): settings->GetVideoProfileRemotePS4();
 		hdr_when_supported = settings->GetHdrRemotePS5();
 	}
+	// Chosen in the console's editor, for the registered console these keys belong to
+	for(const auto &registered : settings->GetRegisteredHosts())
+	{
+		if(!regist_key.isEmpty() && registered.GetRPRegistKey() == regist_key)
+		{
+			takion_version = settings->GetConsoleTakionVersion(registered.GetServerMAC());
+			break;
+		}
+	}
 	this->target = target;
 	this->nickname = std::move(nickname);
 	this->host = std::move(host);
@@ -375,6 +384,7 @@ static play::Preferences PreferencesOf(const StreamSessionConnectInfo &connect_i
 	const auto developer = play::DeveloperTuning::create({
 		.disable_audio = (connect_info.audio_video_disabled & CHIAKI_AUDIO_DISABLED) != 0,
 		.disable_video = (connect_info.audio_video_disabled & CHIAKI_VIDEO_DISABLED) != 0,
+		.protocol_version = connect_info.takion_version ? std::optional<uint32_t>(connect_info.takion_version) : std::nullopt,
 		.packet_loss_max = connect_info.packet_loss_max,
 		.keyframe_on_lost_frame = connect_info.enable_idr_on_fec_failure,
 		.nat_probe_sockets = static_cast<std::size_t>(std::max(connect_info.port_guess_socket_count, 0)),

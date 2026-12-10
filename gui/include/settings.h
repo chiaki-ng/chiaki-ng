@@ -344,6 +344,9 @@ class Settings : public QObject
 		bool GetHdrRemotePS5() const;
 		void SetHdrLocalPS5(bool enabled);
 		void SetHdrRemotePS5(bool enabled);
+		// The Takion version a console streams with, by its hardware id; 0 lets the core choose
+		unsigned int GetConsoleTakionVersion(const HostMAC &mac) const;
+		void SetConsoleTakionVersion(const HostMAC &mac, unsigned int version);
 
 		int GetDisplayTargetContrast() const;
 		void SetDisplayTargetContrast(int contrast);

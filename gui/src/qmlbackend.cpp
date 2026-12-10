@@ -2771,6 +2771,52 @@ void QmlBackend::startQrSignIn()
     qr_sign_in.Start(core.get(), settings->GetPsnDeviceId());
 }
 
+// A console's hardware id from the hex QML has, or all zeros when it isn't one
+static HostMAC MacFromHex(const QString &hex)
+{
+    const QByteArray bytes = QByteArray::fromHex(hex.toUtf8());
+    return bytes.size() == 6 ? HostMAC(reinterpret_cast<const uint8_t *>(bytes.constData())) : HostMAC();
+}
+
+QVariantMap QmlBackend::takionVersions(bool ps5) const
+{
+    const auto generation = ps5 ? consoles::Generation::ps5 : consoles::Generation::ps4;
+    QVariantList versions;
+    for (const auto version : libchiaking::play::DeveloperTuning::implemented_protocol_versions(generation))
+        versions.append(static_cast<int>(version));
+    return {
+        {"versions", versions},
+        {"built", static_cast<int>(libchiaking::play::DeveloperTuning::built_protocol_version(generation))},
+    };
+}
+
+int QmlBackend::consoleTakionVersion(const QString &mac) const
+{
+    return static_cast<int>(settings->GetConsoleTakionVersion(MacFromHex(mac)));
+}
+
+void QmlBackend::setConsoleTakionVersion(const QString &mac, int version)
+{
+    settings->SetConsoleTakionVersion(MacFromHex(mac), static_cast<unsigned int>(std::max(version, 0)));
+}
+
+bool QmlBackend::renameConsole(const QString &mac, const QString &name)
+{
+    const QString trimmed = name.trimmed();
+    const auto console = core->FindConsole(MacFromHex(mac));
+    if (!console || trimmed.isEmpty()) {
+        emit error(tr("Rename Failed"), tr("This console can't be renamed."));
+        return false;
+    }
+    if (!console->rename(trimmed.toStdString())) {
+        emit error(tr("Rename Failed"), tr("\"%1\" can't be used as a console name.").arg(trimmed));
+        return false;
+    }
+    // The core saved the new name to Settings
+    emit hostsChanged();
+    return true;
+}
+
 void QmlBackend::listAccountConsoles(bool ps5)
 {
     stopAccountConsolesListing();

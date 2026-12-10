@@ -667,6 +667,19 @@ void Settings::SetHdrRemotePS5(bool enabled)
 	settings.setValue("settings/hdr_remote_ps5", enabled);
 }
 
+unsigned int Settings::GetConsoleTakionVersion(const HostMAC &mac) const
+{
+	return settings.value("console_takion/" + mac.ToString(), 0).toUInt();
+}
+
+void Settings::SetConsoleTakionVersion(const HostMAC &mac, unsigned int version)
+{
+	if(version)
+		settings.setValue("console_takion/" + mac.ToString(), version);
+	else
+		settings.remove("console_takion/" + mac.ToString());
+}
+
 unsigned int Settings::GetAudioBufferSizeDefault() const
 {
 	return 9600;

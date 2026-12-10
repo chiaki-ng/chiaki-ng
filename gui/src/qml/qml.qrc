@@ -29,6 +29,7 @@
     <file>AccountConsolesView.qml</file>
     <file>AddConsoleView.qml</file>
     <file>ConsoleCard.qml</file>
+    <file>ConsoleEditorView.qml</file>
     <file>controls/Button.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>

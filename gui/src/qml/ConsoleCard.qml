@@ -44,6 +44,11 @@ C.GlassPanel {
             root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("You can show it again from Settings > Consoles > Hidden Consoles."), () => Chiaki.hideHost(host.mac, host.name));
     }
 
+    function edit() {
+        if (host.registered && host.mac)
+            root.showConsoleEditor(host, hostIndex);
+    }
+
     function setPin() {
         if (host.registered)
             root.showConsolePinDialog(hostIndex);
@@ -202,12 +207,12 @@ C.GlassPanel {
                 }
                 C.GlassButton {
                     focusPolicy: Qt.NoFocus
-                    visible: card.host.registered
+                    visible: card.host.registered && !!card.host.mac
                     implicitWidth: 40; implicitHeight: 40
-                    glyph: "⌗"
+                    glyph: "✎"
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Console login PIN")
-                    onClicked: card.setPin()
+                    ToolTip.text: qsTr("Edit console")
+                    onClicked: card.edit()
                 }
                 C.GlassButton {
                     focusPolicy: Qt.NoFocus
