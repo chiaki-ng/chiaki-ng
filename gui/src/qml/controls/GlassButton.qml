@@ -11,7 +11,8 @@ AbstractButton {
     property string glyph
     property int fontSize: Theme.fontCallout
     implicitHeight: 44
-    implicitWidth: Math.max(implicitHeight, row.implicitWidth + 36)
+    padding: 0
+    implicitWidth: Math.max(implicitHeight, row.implicitWidth + 36 + leftPadding + rightPadding)
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
 

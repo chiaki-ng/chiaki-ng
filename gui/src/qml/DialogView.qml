@@ -3,6 +3,10 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Material
 
+import org.streetpea.chiaking
+
+import "controls" as C
+
 Item {
     id: dialog
     property alias header: headerLabel.text
@@ -49,73 +53,80 @@ Item {
         }
     }
 
-    ToolBar {
+    AmbientBackground {
+        anchors.fill: parent
+        quiet: true
+    }
+
+    // The header: back on the left, the title beside it and the dialog's action on the right
+    Item {
         id: toolBar
         anchors {
             top: parent.top
             left: parent.left
             right: parent.right
         }
-        height: 80
+        height: 96
 
         RowLayout {
             anchors {
                 fill: parent
-                leftMargin: 10
-                rightMargin: 10
+                leftMargin: 28
+                rightMargin: 28
             }
+            spacing: 18
 
-            Button {
-                Layout.fillHeight: true
-                Layout.preferredWidth: 100
-                flat: true
-                text: "❮"
+            C.GlassButton {
+                glyph: "‹"
+                fontSize: 20
+                implicitWidth: 44
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: Material.SmallScale
+                Accessible.name: qsTr("Back")
                 onClicked: {
                     dialog.rejected();
                     dialog.close();
                 }
             }
 
-            Item { Layout.fillWidth: true }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label {
+                    id: titleLabel
+                    Layout.fillWidth: true
+                    font.pixelSize: 30
+                    font.weight: Font.DemiBold
+                    color: Theme.text
+                    elide: Text.ElideRight
+                }
+                Label {
+                    id: headerLabel
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    font.pixelSize: Theme.fontCallout
+                    color: Theme.secondaryText
+                    elide: Text.ElideRight
+                }
+            }
 
-            Button {
+            C.GlassButton {
                 id: okButton
-                Layout.fillHeight: true
-                flat: true
-                padding: 30
-                font.pixelSize: 25
+                prominent: true
+                fontSize: Theme.fontBody
+                implicitHeight: 48
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: Material.SmallScale
                 onClicked: dialog.accepted()
-                icon.source: "qrc:/icons/options.svg";
-                icon.width: 50
-                icon.height: 50
+                rightPadding: Chiaki.controllers.length > 0 ? 46 : 0
+                // The controller's Options button does the same
+                Image {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: "qrc:/icons/options.svg"
+                    sourceSize: Qt.size(24, 24)
+                    visible: Chiaki.controllers.length > 0
+                }
             }
-        }
-
-        Label {
-            id: titleLabel
-            anchors.centerIn: parent
-            horizontalAlignment: Qt.AlignHCenter
-            verticalAlignment: Qt.AlignVCenter
-            font.bold: true
-            font.pixelSize: 26
-        }
-
-        Label {
-            id: headerLabel
-            anchors {
-                top: parent.top
-                left: titleLabel.right
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            horizontalAlignment: Qt.AlignHCenter
-            verticalAlignment: Qt.AlignVCenter
-            font.bold: true
-            font.pixelSize: 14
         }
     }
 
