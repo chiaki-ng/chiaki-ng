@@ -18,6 +18,7 @@ Dialog {
     y: Math.round((root.height - height) / 2)
     modal: true
     Material.roundedScale: Material.MediumScale
+    Material.background: "#18222f"
     onOpened: label.forceActiveFocus(Qt.TabFocusReason)
     onAccepted: {
         newDialogOpen = true;
@@ -72,6 +73,7 @@ Dialog {
             Button {
                 text: qsTr("Yes")
                 Material.background: Material.accent
+                Material.foreground: Theme.accentText
                 flat: true
                 leftPadding: 50
                 onClicked: dialog.accept()
@@ -92,6 +94,7 @@ Dialog {
 
             Button {
                 Material.background: Material.accent
+                Material.foreground: Theme.accentText
                 text: qsTr("No")
                 flat: true
                 leftPadding: 50
@@ -113,6 +116,7 @@ Dialog {
 
             Button {
                 Material.background: Material.accent
+                Material.foreground: Theme.accentText
                 text: qsTr("Remind Me Later")
                 flat: true
                 leftPadding: 50

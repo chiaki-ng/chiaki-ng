@@ -2,12 +2,16 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 
+import org.streetpea.chiaking
+
 Button {
     property bool firstInFocusChain: false
     property bool lastInFocusChain: false
     property bool sendOutput: false
 
     Material.background: visualFocus ? Material.accent : undefined
+
+    Material.foreground: visualFocus ? Theme.accentText : undefined
 
     Component.onDestruction: {
         if (visualFocus) {

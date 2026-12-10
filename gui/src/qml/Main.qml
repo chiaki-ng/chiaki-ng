@@ -12,7 +12,9 @@ Item {
     readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
     property bool useSeparateStreamSettingsWindows: false
     Material.theme: Material.Dark
-    Material.accent: "#00a7ff"
+    Material.accent: Theme.accent
+    Material.background: Theme.base
+    Material.primary: "#162334"
 
     function controllerButton(name) {
         let type = "deck";
@@ -236,6 +238,11 @@ Item {
 
     function showPSNTokenDialog(psnurl, expired) {
         stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
+    }
+
+    // Chooses how to add a console
+    function showAddConsole() {
+        stack.push(addConsoleComponent);
     }
 
     // Registers consoles on the PSN account, without a PIN
@@ -473,6 +480,7 @@ Item {
         y: Math.round((root.height - height) / 2)
         modal: true
         Material.roundedScale: Material.MediumScale
+        Material.background: "#18222f"
         onOpened: infoDialogLabel.forceActiveFocus(Qt.TabFocusReason)
         onClosed: {
             if (restoreFocusItem)
@@ -500,6 +508,7 @@ Item {
                 Button {
                     text: qsTr("OK")
                     Material.background: Material.accent
+                    Material.foreground: Theme.accentText
                     flat: true
                     leftPadding: 50
                     onClicked: infoDialog.close()
@@ -645,6 +654,11 @@ Item {
     Component {
         id: accountConsolesComponent
         AccountConsolesView { }
+    }
+
+    Component {
+        id: addConsoleComponent
+        AddConsoleView { }
     }
 
     Component {

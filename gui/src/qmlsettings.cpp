@@ -787,6 +787,11 @@ void QmlSettings::setPsnAuthToken(const QString &auth_token)
     emit psnAuthTokenChanged();
 }
 
+QString QmlSettings::psnOnlineId() const
+{
+    return settings->GetPsnOnlineId();
+}
+
 QString QmlSettings::psnRefreshToken() const
 {
     return settings->GetPsnRefreshToken();

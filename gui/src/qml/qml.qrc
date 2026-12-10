@@ -27,6 +27,8 @@
     <file>SignInView.qml</file>
     <file>PageScaffold.qml</file>
     <file>AccountConsolesView.qml</file>
+    <file>AddConsoleView.qml</file>
+    <file>ConsoleCard.qml</file>
     <file>controls/Button.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>
@@ -37,5 +39,6 @@
     <file>controls/EntryTile.qml</file>
     <file>controls/GlassButton.qml</file>
     <file>controls/SegmentedControl.qml</file>
+    <file>controls/RailButton.qml</file>
   </qresource>
 </RCC>

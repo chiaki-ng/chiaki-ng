@@ -293,6 +293,7 @@ Item {
         opacity: networkIndicatorTimer.running ? 0.7 : 0.0
         visible: opacity
         Material.background: Material.accent
+        Material.foreground: Theme.accentText
 
         Behavior on opacity { NumberAnimation { duration: 400 } }
 

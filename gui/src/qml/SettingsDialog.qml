@@ -2046,6 +2046,7 @@ DialogView {
                                     property bool firstInFocusChain: false
                                     property bool lastInFocusChain: index > consolesView.count + hiddenConsolesView.count - 2
                                     Material.background: visualFocus ? Material.accent : undefined
+                                    Material.foreground: visualFocus ? Theme.accentText : undefined
 
                                     Component.onDestruction: {
                                         if (visualFocus) {
@@ -2159,6 +2160,7 @@ DialogView {
                                     property bool firstInFocusChain: false
                                     property bool lastInFocusChain: index > hiddenConsolesView.count - 2
                                     Material.background: visualFocus ? Material.accent : undefined
+                                    Material.foreground: visualFocus ? Theme.accentText : undefined
 
                                     Component.onDestruction: {
                                         if (visualFocus) {
@@ -2261,6 +2263,7 @@ DialogView {
                             onClicked: Chiaki.settings.clearKeyMapping()
                             Material.roundedScale: Material.SmallScale
                             Material.background: visualFocus ? Material.accent : undefined
+                            Material.foreground: visualFocus ? Theme.accentText : undefined
                             onActiveFocusChanged: if (activeFocus) keysFlick.ensureItemVisible(this)
 
                             Component.onDestruction: {
@@ -2323,6 +2326,7 @@ DialogView {
                             property bool lastInFocusChain: false
                             Material.roundedScale: Material.SmallScale
                             Material.background: visualFocus ? Material.accent : undefined
+                            Material.foreground: visualFocus ? Theme.accentText : undefined
                             onActiveFocusChanged: if (activeFocus) keysFlick.ensureItemVisible(this)
 
                             Component.onDestruction: {
@@ -2395,6 +2399,7 @@ DialogView {
                             property bool lastInFocusChain: false
                             Material.roundedScale: Material.SmallScale
                             Material.background: visualFocus ? Material.accent : undefined
+                            Material.foreground: visualFocus ? Theme.accentText : undefined
                             onActiveFocusChanged: if (activeFocus) keysFlick.ensureItemVisible(this)
 
                             Component.onDestruction: {
@@ -2467,6 +2472,7 @@ DialogView {
                                     text: modelData.keyName
                                     Material.roundedScale: Material.SmallScale
                                     Material.background: visualFocus ? Material.accent : undefined
+                                    Material.foreground: visualFocus ? Theme.accentText : undefined
                                     onActiveFocusChanged: if (activeFocus) keysFlick.ensureItemVisible(this)
                                     Component.onDestruction: {
                                         if (visualFocus) {
