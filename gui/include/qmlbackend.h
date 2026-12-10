@@ -286,7 +286,7 @@ private:
     void updatePsnHosts();
     void updatePsnHostsThread(CoreLibrary *library, libchiaking::platform::StopToken stop);
     void stopPsnHostsUpdate();
-    void listAccountConsolesThread(CoreLibrary *library, bool ps5, libchiaking::platform::StopToken stop);
+    void listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, libchiaking::platform::StopToken stop);
     void stopAccountConsolesListing();
     void updateAudioVolume();
     void resumeFromSleep();
@@ -327,6 +327,8 @@ private:
     PsnQrSignIn qr_sign_in;
     libchiaking::platform::StopSource account_consoles_stop;
     QFuture<void> account_consoles_future;
+    // Numbers each listing, so an answer from one that was stopped is dropped
+    quint64 account_consoles_run = 0;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;

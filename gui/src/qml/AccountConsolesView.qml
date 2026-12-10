@@ -28,19 +28,26 @@ PageScaffold {
         Chiaki.listAccountConsoles(ps5);
     }
 
+    // Told when the page goes away, so a registration that finishes later only shows its result
+    property var liveness: ({ alive: true })
+    Component.onDestruction: liveness.alive = false
+
     function register(console) {
         registering = console.duid;
         progress = qsTr("Registering…");
+        const live = liveness;
         const started = Chiaki.registerAccountConsole(console.duid, console.name, console.ps5, function(message, ok, done) {
             if (!done) {
-                if (message)
+                if (message && live.alive)
                     page.progress = message.replace(/^\[[IE]\] /, "");
                 return;
             }
-            page.registering = "";
+            if (live.alive)
+                page.registering = "";
             if (ok) {
                 root.showInfoDialog(qsTr("Console registered"), qsTr("%1 is registered and ready to play.").arg(console.name));
-                page.load();
+                if (live.alive)
+                    page.load();
             } else {
                 root.showInfoDialog(qsTr("Registration failed"), message || qsTr("The console could not be registered."));
             }
@@ -77,7 +84,7 @@ PageScaffold {
                 page.ps5 = index === 0;
                 page.load();
             }
-            KeyNavigation.down: list
+            KeyNavigation.down: list.visible ? list : retryButton
         }
 
         Label {
@@ -112,8 +119,10 @@ PageScaffold {
                 color: page.failure.length > 0 ? Theme.danger : Theme.secondaryText
             }
             C.GlassButton {
+                id: retryButton
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Try again")
+                KeyNavigation.up: generation
                 onClicked: page.load()
             }
         }

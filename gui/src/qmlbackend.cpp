@@ -2769,25 +2769,34 @@ void QmlBackend::startQrSignIn()
 void QmlBackend::listAccountConsoles(bool ps5)
 {
     stopAccountConsolesListing();
+    // The sign-in may only just have landed in Settings
+    core->ReloadSignIn();
     account_consoles_stop = {};
-    account_consoles_future = QtConcurrent::run(&QmlBackend::listAccountConsolesThread, this, core.get(), ps5, account_consoles_stop.token());
+    account_consoles_future = QtConcurrent::run(&QmlBackend::listAccountConsolesThread, this, core.get(), ps5, account_consoles_run, account_consoles_stop.token());
 }
 
 void QmlBackend::stopAccountConsolesListing()
 {
     account_consoles_stop.request_stop();
     account_consoles_future.waitForFinished();
+    account_consoles_run++;
 }
 
-void QmlBackend::listAccountConsolesThread(CoreLibrary *library, bool ps5, platform::StopToken stop)
+void QmlBackend::listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, platform::StopToken stop)
 {
-    const auto answer = [this, ps5](QVariantList consoles, QString error) {
-        QMetaObject::invokeMethod(this, [this, ps5, consoles = std::move(consoles), error = std::move(error)] {
-            // Registered is read here, where Settings lives
+    const auto answer = [this, ps5, run](QVariantList consoles, QString error) {
+        QMetaObject::invokeMethod(this, [this, ps5, run, consoles = std::move(consoles), error = std::move(error)] {
+            if (run != account_consoles_run)
+                return;
+            // Registered is read here, where Settings lives. PSN names the primary PS4 with a placeholder,
+            // and pairing saves it under its own name, so any registered PS4 counts, as in the host list.
             QVariantList marked;
             for (auto entry : consoles) {
                 auto console = entry.toMap();
-                console.insert("registered", settings->GetNicknameRegisteredHostRegistered(console.value("name").toString()));
+                const bool registered = console.value("mainPs4").toBool()
+                    ? settings->GetPS4RegisteredHostsRegistered() > 0
+                    : settings->GetNicknameRegisteredHostRegistered(console.value("name").toString());
+                console.insert("registered", registered);
                 marked.append(console);
             }
             emit accountConsolesListed(ps5, marked, error);
@@ -2812,6 +2821,7 @@ void QmlBackend::listAccountConsolesThread(CoreLibrary *library, bool ps5, platf
         entry.insert("name", QString::fromStdString(console.name()));
         entry.insert("ps5", console.generation() == consoles::Generation::ps5);
         entry.insert("remotePlayEnabled", console.remote_play_enabled());
+        entry.insert("mainPs4", console.is_main_ps4());
         consoles.append(entry);
     }
     answer(consoles, QString());
@@ -2819,6 +2829,11 @@ void QmlBackend::listAccountConsolesThread(CoreLibrary *library, bool ps5, platf
 
 bool QmlBackend::registerAccountConsole(const QString &duid, const QString &name, bool ps5, const QJSValue &callback)
 {
+    if (!findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly).isEmpty()) {
+        emit error(tr("Registration Running"), tr("Wait for the registration that is running to finish."));
+        return false;
+    }
+    core->ReloadSignIn();
     const auto user = core->PsnUser();
     if (!user) {
         emit error(tr("Not Signed In"), tr("Sign in to PlayStation to register consoles through it."));
