@@ -3,6 +3,9 @@
 set -xe
 	  
 cd $(dirname "${BASH_SOURCE[0]}")/..
+# DualSense haptics over Bluetooth need this SDL3 patch; chiaki-ng's CMake turns them on when it finds the
+# marker the install leaves behind
+WAVEFORM_PATCH="$(pwd)/scripts/flatpak/sdl3-dualsense-waveform.patch"
 cd "./$1"
 ROOT="`pwd`"
 MSYSTEM_LOWER="$(printf '%s' "${MSYSTEM:-}" | tr '[:upper:]' '[:lower:]')"
@@ -19,6 +22,10 @@ if [ ! -d "$DIR" ]; then
 fi
 
 cd "$DIR" || exit 1
+if [ ! -f .chiaki-dualsense-waveform ]; then
+	git apply -p1 "$WAVEFORM_PATCH"
+	touch .chiaki-dualsense-waveform
+fi
 INSTALL_PREFIX="${INSTALL_PREFIX:=/usr}"
 WINDOWS_ARM_CMAKE_ARGS=()
 WINDOWS_ARM_SHARED_LINKER_FLAGS=()
@@ -49,6 +56,8 @@ cmake \
 
 cmake --build build --config RelWithDebInfo --clean-first
 cmake --install build --prefix "$INSTALL_PREFIX"
+mkdir -p "$INSTALL_PREFIX/share/chiaki-ng"
+touch "$INSTALL_PREFIX/share/chiaki-ng/sdl3-dualsense-waveform"
 cd ..
 URL=https://github.com/libsdl-org/sdl2-compat/releases/download/release-${SDL_COMPAT_VER}/sdl2-compat-${SDL_COMPAT_VER}.tar.gz
 FILE=sdl2-compat-${SDL_COMPAT_VER}.tar.gz

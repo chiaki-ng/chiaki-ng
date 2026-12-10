@@ -30,6 +30,7 @@
 #include "exception.h"
 #include "sessionlog.h"
 #include "controllermanager.h"
+#include "dualsensewave.h"
 #include "settings.h"
 
 #include <QObject>
@@ -220,6 +221,14 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		uint8_t led_color[3];
 		uint8_t player_index;
 		QHash<int, Controller *> controllers;
+		// The controller taking Bluetooth haptics, or -1; the frames arrive on another thread
+		int waveform_controller = -1;
+		std::atomic<bool> waveform_on = false;
+		QMutex waveform_mutex;
+		DualSenseWave waveform;
+		std::optional<DualSenseWave::Report> waveform_outgoing;
+		uint64_t waveform_taken_ms = 0;
+		QTimer *waveform_timer = nullptr;
 #if CHIAKI_GUI_ENABLE_SETSU
 		Setsu *setsu;
 		QMap<QPair<QString, SetsuTrackingId>, uint8_t> setsu_ids;
@@ -361,6 +370,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void AdjustAdaptiveTriggerPacket(uint8_t *buf, uint8_t type);
 		void WaitHaptics();
 		void RetryHaptics(quint64 generation);
+		// DualSense haptics over Bluetooth, when SDL has the waveform patch and no USB haptics audio is open
+		void StartWaveform(int controller_id);
+		void StopWaveform();
+		void PumpWaveform();
 
 	private slots:
 		void InitAudio(unsigned int channels, unsigned int rate);

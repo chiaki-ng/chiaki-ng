@@ -68,6 +68,8 @@ set(SOURCE_FILES
 	src/qmlqrprovider.cpp
 	include/displayhdr.h
 	src/displayhdr.cpp
+	include/dualsensewave.h
+	src/dualsensewave.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
 	)
@@ -142,6 +144,10 @@ if(CHIAKI_ENABLE_SPEEX)
 endif()
 if(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 	target_compile_definitions(chiaki PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+	# An unpatched SDL would send the waveform commands to the controller as an effects report
+	if(CHIAKI_DUALSENSE_BT_HAPTICS)
+		target_compile_definitions(chiaki PRIVATE CHIAKI_DUALSENSE_BT_HAPTICS)
+	endif()
 endif()
 if(CHIAKI_ENABLE_SETSU)
 	target_link_libraries(chiaki setsu)

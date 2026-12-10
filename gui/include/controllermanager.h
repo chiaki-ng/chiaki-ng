@@ -132,6 +132,10 @@ class Controller : public QObject
 		void SetTriggerEffects(uint8_t type_left, const uint8_t *data_left, uint8_t type_right, const uint8_t *data_right);
 		void SetDualsenseMic(bool on);
 		void SetHapticRumble(uint16_t left, uint16_t right);
+		// Bluetooth DualSense haptics through SDL built with the waveform patch (scripts/flatpak): turns
+		// waveform reports on or off, false when this SDL or controller can't; then sends one report
+		bool SetWaveformMode(bool enabled);
+		bool SendWaveform(const uint8_t *report, size_t size);
 		void StartUpdatingMapping();
 		void IsUpdatingMappingButton(bool is_updating_mapping_button);
 		void EnableAnalogStickMapping(bool enabled);

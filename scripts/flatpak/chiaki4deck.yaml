@@ -167,6 +167,8 @@ modules:
 
   - name: SDL3
     buildsystem: cmake-ninja
+    post-install:
+      - install -Dm644 /dev/null /app/share/chiaki-ng/sdl3-dualsense-waveform
     config-opts:
       - -DSDL_TESTS=OFF
       - -DSDL_EXAMPLES=OFF
@@ -175,6 +177,8 @@ modules:
       - type: git
         url: https://github.com/libsdl-org/SDL.git
         tag: release-3.4.18
+      - type: patch
+        path: sdl3-dualsense-waveform.patch
 
   - name: sdl2-compat
     sources:

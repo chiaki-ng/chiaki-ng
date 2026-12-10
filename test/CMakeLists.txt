@@ -12,6 +12,7 @@ endfunction()
 chiaki_test(chiaki-corestores-test corestores_test.cpp ../gui/src/corestores.cpp)
 
 find_package(Qt6 REQUIRED COMPONENTS Gui Quick)
+chiaki_test(chiaki-dualsensewave-test dualsensewave_test.cpp ../gui/src/dualsensewave.cpp)
 chiaki_test(chiaki-qrprovider-test qrprovider_test.cpp ../gui/src/qmlqrprovider.cpp)
 target_link_libraries(chiaki-qrprovider-test Qt::Gui Qt::Quick qrcodegen)
 
@@ -23,6 +24,7 @@ target_link_libraries(chiaki-videodecoder-test FFMPEG::avcodec FFMPEG::avutil)
 chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
+	../gui/src/dualsensewave.cpp
 	../gui/src/corelibrary.cpp
 	../gui/src/corestores.cpp
 	../gui/src/host.cpp

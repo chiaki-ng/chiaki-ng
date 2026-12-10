@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <controllermanager.h>
+#include "dualsensewave.h"
 
 #include <QCoreApplication>
 #include <QByteArray>
@@ -901,6 +902,39 @@ void Controller::SetDualsenseMic(bool on)
 		state.ucAudioMuteBits = 0x00;
 	}
 	SDL_GameControllerSendEffect(controller, &state, sizeof(state));
+#endif
+}
+
+bool Controller::SetWaveformMode(bool enabled)
+{
+#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && defined(CHIAKI_DUALSENSE_BT_HAPTICS)
+	if((!is_dualsense && !is_dualsense_edge) || !controller || !IsWireless())
+		return false;
+	// An unpatched SDL sends the probe on as an effect report, so enabling only follows a probe it understood:
+	// the patch answers the probe without touching the controller
+	if(enabled)
+	{
+		const auto probe = DualSenseWave::Command(0);
+		if(SDL_GameControllerSendEffect(controller, probe.data(), static_cast<int>(probe.size())) != 0)
+			return false;
+	}
+	const auto command = DualSenseWave::Command(enabled ? 1 : 2);
+	return SDL_GameControllerSendEffect(controller, command.data(), static_cast<int>(command.size())) == 0;
+#else
+	(void)enabled;
+	return false;
+#endif
+}
+
+bool Controller::SendWaveform(const uint8_t *report, size_t size)
+{
+#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && defined(CHIAKI_DUALSENSE_BT_HAPTICS)
+	// Refused while the controller has no room for another report; the caller tries again
+	return controller && SDL_GameControllerSendEffect(controller, report, static_cast<int>(size)) == 0;
+#else
+	(void)report;
+	(void)size;
+	return false;
 #endif
 }
 

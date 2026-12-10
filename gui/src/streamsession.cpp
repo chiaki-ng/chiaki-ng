@@ -782,6 +782,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 
 StreamSession::~StreamSession()
 {
+	StopWaveform();
 	mic_active.storeRelaxed(false);
 	StopAudioOutDrainThread();
 	if(audio_out)
@@ -1346,6 +1347,8 @@ void StreamSession::UpdateGamepads()
 			{
 				DisconnectHaptics();
 			}
+			if (controller_id == waveform_controller)
+				StopWaveform();
 			if (!controller->IsHandheld() && !controller->IsSteamVirtualUnmasked())
 			{
 				haptics_handheld++;
@@ -1399,6 +1402,8 @@ void StreamSession::UpdateGamepads()
 				controller->SetDualsenseMic(muted);
 				if(this->haptics_output > 0)
 					continue;
+				if(controller->IsWireless() && waveform_controller < 0)
+					StartWaveform(controller_id);
 				// Connect haptics audio device with a delay to give the sound system time to set up
 				QTimer::singleShot(1000, this, &StreamSession::WaitHaptics);
 			}
@@ -1984,6 +1989,76 @@ void StreamSession::DisconnectHaptics()
 	}
 }
 
+void StreamSession::StartWaveform(int controller_id)
+{
+	auto controller = controllers.value(controller_id);
+	if(!controller || !controller->SetWaveformMode(true))
+		return;
+	{
+		QMutexLocker locker(&waveform_mutex);
+		waveform.Reset();
+	}
+	waveform_outgoing.reset();
+	waveform_controller = controller_id;
+	waveform_on.store(true);
+	if(!waveform_timer)
+	{
+		waveform_timer = new QTimer(this);
+		waveform_timer->setTimerType(Qt::PreciseTimer);
+		connect(waveform_timer, &QTimer::timeout, this, &StreamSession::PumpWaveform);
+	}
+	// Each report holds about 16 ms; asking more often than that lets the controller's own pacing decide
+	waveform_timer->start(4);
+	CHIAKI_LOGI(log.GetChiakiLog(), "DualSense haptics over Bluetooth on controller %d", controller_id);
+}
+
+void StreamSession::StopWaveform()
+{
+	if(waveform_controller < 0)
+		return;
+	waveform_on.store(false);
+	if(waveform_timer)
+		waveform_timer->stop();
+	if(auto controller = controllers.value(waveform_controller))
+		controller->SetWaveformMode(false);
+	waveform_controller = -1;
+	waveform_outgoing.reset();
+	QMutexLocker locker(&waveform_mutex);
+	waveform.Reset();
+}
+
+void StreamSession::PumpWaveform()
+{
+	auto controller = controllers.value(waveform_controller);
+	if(!controller)
+	{
+		StopWaveform();
+		return;
+	}
+	const uint64_t now = chiaki_time_now_monotonic_ms();
+	for(;;)
+	{
+		// A report that waited past its time would play late, so it goes
+		if(waveform_outgoing && now - waveform_taken_ms > DualSenseWave::stale_ms)
+			waveform_outgoing.reset();
+		if(!waveform_outgoing)
+		{
+			QMutexLocker locker(&waveform_mutex);
+			waveform.Expire(now);
+			DualSenseWave::Report report;
+			if(!waveform.Peek(report))
+				return;
+			waveform.Take();
+			waveform_outgoing = report;
+			waveform_taken_ms = now;
+		}
+		// Refused while the controller has no room; tried again on the next tick
+		if(!controller->SendWaveform(waveform_outgoing->data(), waveform_outgoing->size()))
+			return;
+		waveform_outgoing.reset();
+	}
+}
+
 void StreamSession::ConnectRumbleHaptics()
 {
 	if(rumble_haptics_connected)
@@ -2068,6 +2143,8 @@ void StreamSession::ConnectHaptics()
 		}
 		SDL_PauseAudioDevice(haptics_output, 0);
 		CHIAKI_LOGI(log.GetChiakiLog(), "Haptics Audio Device '%s' opened with %d channels @ %d Hz, buffer size %u (driver=%s)", device_name, have.channels, have.freq, have.size, SDL_GetCurrentAudioDriver());
+		// The controller was plugged in: its audio carries the haptics now
+		QMetaObject::invokeMethod(this, &StreamSession::StopWaveform);
 		QMetaObject::invokeMethod(this, [this]() {
 			const uint8_t clear_effect[10] = { 0 };
 			for(auto controller : controllers)
@@ -2384,6 +2461,15 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 	if((buf_size % (2 * sizeof(int16_t))) != 0)
 	{
 		CHIAKI_LOGE(log.GetChiakiLog(), "Haptics audio has invalid size: %zu", buf_size);
+		return;
+	}
+
+	if(waveform_on.load() && haptics_output == 0)
+	{
+		const float gain = std::clamp(haptic_override, 0.0f, DualSenseWave::largest_gain);
+		QMutexLocker locker(&waveform_mutex);
+		if(!waveform.Push(buf, buf_size, gain, chiaki_time_now_monotonic_ms()))
+			CHIAKI_LOGW(log.GetChiakiLog(), "Bluetooth haptics dropped a frame of %zu bytes", buf_size);
 		return;
 	}
 
