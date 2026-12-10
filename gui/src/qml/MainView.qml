@@ -41,6 +41,8 @@ FocusScope {
 
     StackView.onActivated: {
         forceActiveFocus(Qt.TabFocusReason);
+        if (signedIn)
+            Chiaki.loadRecentlyPlayed();
         if (!Chiaki.autoConnect && !root.initialAsk && !Chiaki.window.directStream) {
             root.initialAsk = true;
             if (Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
@@ -51,6 +53,15 @@ FocusScope {
                 else
                     Chiaki.settings.remotePlayAsk = false;
             }
+        }
+    }
+
+    // A sign-in brings the account's games
+    Connections {
+        target: Chiaki
+        function onPsnTokenChanged() {
+            if (library.signedIn)
+                Chiaki.loadRecentlyPlayed(true);
         }
     }
 

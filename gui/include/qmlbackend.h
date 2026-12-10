@@ -93,6 +93,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool controllerMappingAltered READ controllerMappingAltered NOTIFY controllerMappingAlteredChanged)
     Q_PROPERTY(bool enableAnalogStickMapping READ enableAnalogStickMapping WRITE setEnableAnalogStickMapping NOTIFY enableAnalogStickMappingChanged)
     Q_PROPERTY(PsnQrSignIn* qrSignIn READ qrSignIn CONSTANT)
+    // What was played recently on each PS5, by hardware id: name, cover, titleId and lastPlayed (ms)
+    Q_PROPERTY(QVariantMap recentlyPlayed READ recentlyPlayed NOTIFY recentlyPlayedChanged)
 
 public:
 
@@ -118,6 +120,7 @@ public:
     QmlSettings *qmlSettings() const;
     StreamSession *qmlSession() const;
     PsnQrSignIn *qrSignIn() { return &qr_sign_in; }
+    QVariantMap recentlyPlayed() const { return recently_played; }
     QList<QmlController*> qmlControllers() const;
 
     bool discoveryEnabled() const;
@@ -218,6 +221,10 @@ public:
     Q_INVOKABLE void setConsoleTakionVersion(const QString &mac, int version);
     // Renames a registered console; false with an error shown when the name can't be used
     Q_INVOKABLE bool renameConsole(const QString &mac, const QString &name);
+    // Asks PSN again for recently played titles, at most once a minute unless forced
+    Q_INVOKABLE void loadRecentlyPlayed(bool force = false);
+    // Starts a recently played title on the PS5 at hostIndex, then streams from it
+    Q_INVOKABLE void continueTitle(int hostIndex, const QString &mac, const QString &titleId);
     // Lists the consoles on the signed-in PSN account, answered by accountConsolesListed
     Q_INVOKABLE void listAccountConsoles(bool ps5);
     // Registers a console on the PSN account without a PIN; callback(message, ok, done) like registerHost
@@ -260,6 +267,9 @@ signals:
     void registDialogRequested(const QString &host, bool ps5, const QString &duid);
     // Each console has duid, name, ps5, remotePlayEnabled and registered; error is empty unless listing failed
     void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
+    void recentlyPlayedChanged();
+    // How starting a title is going: starting, then playing or failed with a reason
+    void titleStartProgress(const QString &mac, const QString &step, const QString &error);
     void psnLoginAccountIdDone(const QString &accountId);
     void psnLoginAccountIdError(const QString &error);
 
@@ -294,6 +304,7 @@ private:
     void stopPsnHostsUpdate();
     void listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, libchiaking::platform::StopToken stop);
     void stopAccountConsolesListing();
+    void stopTitleWork();
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -335,6 +346,12 @@ private:
     QFuture<void> account_consoles_future;
     // Numbers each listing, so an answer from one that was stopped is dropped
     quint64 account_consoles_run = 0;
+    // Recently played titles and starting them, which ask PSN on a worker
+    QVariantMap recently_played;
+    QHash<QString, std::vector<libchiaking::consoles::InstalledTitle>> recent_titles;
+    qint64 recently_played_at = 0;
+    libchiaking::platform::StopSource title_stop;
+    QFuture<void> title_future;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;

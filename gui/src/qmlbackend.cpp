@@ -608,6 +608,7 @@ QmlBackend::~QmlBackend()
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
     stopAccountConsolesListing();
+    stopTitleWork();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
@@ -747,11 +748,17 @@ void QmlBackend::profileChanged()
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
     stopAccountConsolesListing();
+    stopTitleWork();
     cancelRegistrations();
     teardownSession();
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
     core.reset();
     core = std::make_unique<CoreLibrary>(settings);
+    // Another profile may be another account, with other games
+    recent_titles.clear();
+    recently_played.clear();
+    recently_played_at = 0;
+    emit recentlyPlayedChanged();
     discovery_manager.SetCore(core.get());
     window->setSettings(settings);
     setDiscoveryEnabled(true);
@@ -2817,6 +2824,104 @@ bool QmlBackend::renameConsole(const QString &mac, const QString &name)
     // The core saved the new name to Settings
     emit hostsChanged();
     return true;
+}
+
+void QmlBackend::stopTitleWork()
+{
+    title_stop.request_stop();
+    title_future.waitForFinished();
+}
+
+void QmlBackend::loadRecentlyPlayed(bool force)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (title_future.isRunning() || (!force && recently_played_at && now - recently_played_at < 60000))
+        return;
+    core->ReloadSignIn();
+    const auto user = core->PsnUser();
+    if (!user)
+        return;
+    recently_played_at = now;
+    title_stop = {};
+    title_future = QtConcurrent::run([this, library = core.get(), user, stop = title_stop.token()] {
+        auto played = library->Chiaki().consoles().recently_played(*user, stop);
+        if (!played || stop.stop_requested())
+            return;
+        QHash<QString, std::vector<consoles::InstalledTitle>> titles;
+        QVariantMap shown;
+        for (auto &entry : played.value()) {
+            if (!entry.console)
+                continue;
+            const QString mac = CoreLibrary::MacOf(*entry.console).ToString();
+            QVariantList list;
+            for (const auto &title : entry.titles) {
+                QVariantMap item;
+                item.insert("name", QString::fromStdString(title.name()));
+                item.insert("cover", QString::fromStdString(title.cover_url()));
+                item.insert("titleId", QString::fromStdString(title.title_id()));
+                if (title.last_used())
+                    item.insert("lastPlayed", static_cast<qint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                        title.last_used()->at.time_since_epoch()).count()));
+                list.append(item);
+            }
+            shown.insert(mac, list);
+            titles.insert(mac, std::move(entry.titles));
+        }
+        QMetaObject::invokeMethod(this, [this, titles = std::move(titles), shown = std::move(shown)] {
+            recent_titles = titles;
+            recently_played = shown;
+            emit recentlyPlayedChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString &titleId)
+{
+    if (title_future.isRunning()) {
+        emit titleStartProgress(mac, QStringLiteral("failed"), tr("Wait for the game that is starting."));
+        return;
+    }
+    const auto console = core->FindConsole(MacFromHex(mac));
+    const auto user = core->PsnUser();
+    const auto titles = recent_titles.value(mac);
+    const auto title = std::find_if(titles.begin(), titles.end(), [&titleId](const consoles::InstalledTitle &candidate) {
+        return QString::fromStdString(candidate.title_id()) == titleId;
+    });
+    if (!console || !user || title == titles.end()) {
+        emit titleStartProgress(mac, QStringLiteral("failed"), tr("This game can't be started from here."));
+        return;
+    }
+    emit titleStartProgress(mac, QStringLiteral("starting"), QString());
+    title_stop = {};
+    title_future = QtConcurrent::run([this, console, user, title = *title, mac, hostIndex, stop = title_stop.token()] {
+        const auto started = console->start(title, *user, nullptr, stop);
+        if (stop.stop_requested())
+            return;
+        QString error;
+        if (!started)
+            error = started.error().reason == consoles::StartFailure::Reason::timed_out
+                ? tr("The console didn't start the game in time.") : tr("PlayStation couldn't start the game.");
+        else if (started.value() == consoles::StartState::failed)
+            error = tr("The console couldn't start the game.");
+        QMetaObject::invokeMethod(this, [this, mac, hostIndex, error] {
+            if (!error.isEmpty()) {
+                emit titleStartProgress(mac, QStringLiteral("failed"), error);
+                return;
+            }
+            emit titleStartProgress(mac, QStringLiteral("playing"), QString());
+            // The game is running on the console: stream it, the way the card's Play button does
+            const QVariantList hosts = this->hosts();
+            if (hostIndex >= 0 && hostIndex < hosts.size()) {
+                const QVariantMap host = hosts.at(hostIndex).toMap();
+                if (host.value("mac").toString() == mac) {
+                    if (host.value("discovered").toBool())
+                        connectToHost(hostIndex, host.value("name").toString());
+                    else
+                        connectToHost(hostIndex);
+                }
+            }
+        }, Qt::QueuedConnection);
+    });
 }
 
 void QmlBackend::listAccountConsoles(bool ps5)

@@ -18,6 +18,34 @@ C.GlassPanel {
     readonly property bool overInternet: !!host.duid && !host.discovered
     readonly property bool canRemove: host.manual || (host.discovered && !host.registered)
     readonly property bool canWake: host.registered && !host.duid && !host.discovered
+    // The game last played on this PS5, offered to continue on cards wide enough for it
+    readonly property var recent: host.ps5 && host.registered && host.mac ? (Chiaki.recentlyPlayed[host.mac] || []) : []
+    readonly property var lastPlayed: recent.length > 0 ? recent[0] : null
+    property string titleStep
+    property string titleError
+
+    function relativeDay(ms) {
+        if (!ms)
+            return "";
+        const days = Math.floor((Date.now() - ms) / 86400000);
+        if (days <= 0)
+            return qsTr("Today");
+        if (days === 1)
+            return qsTr("Yesterday");
+        if (days < 30)
+            return qsTr("%1 days ago").arg(days);
+        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
+    }
+
+    Connections {
+        target: Chiaki
+        function onTitleStartProgress(mac, step, error) {
+            if (mac !== card.host.mac)
+                return;
+            card.titleStep = step;
+            card.titleError = error;
+        }
+    }
 
     radius: Theme.radiusModal
     raised: hover.hovered
@@ -223,6 +251,66 @@ C.GlassPanel {
                     ToolTip.visible: hovered
                     ToolTip.text: card.host.manual ? qsTr("Delete") : qsTr("Hide")
                     onClicked: card.remove()
+                }
+            }
+        }
+
+        // Continue: start the last game on the console, then stream it
+        C.GlassPanel {
+            id: continuePanel
+            visible: !!card.lastPlayed && card.width >= 660
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: card.wide ? 300 : 230
+            Layout.preferredHeight: card.wide ? 132 : 92
+            radius: card.wide ? 18 : 14
+            raised: continueHover.hovered
+            HoverHandler { id: continueHover }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                enabled: card.titleStep !== "starting"
+                onClicked: Chiaki.continueTitle(card.hostIndex, card.host.mac, card.lastPlayed.titleId)
+            }
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 12
+                Image {
+                    Layout.preferredWidth: card.wide ? 92 : 56
+                    Layout.preferredHeight: card.wide ? 92 : 56
+                    source: card.lastPlayed && !Chiaki.settings.streamerMode ? card.lastPlayed.cover : ""
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize: Qt.size(184, 184)
+                    layer.enabled: true
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label {
+                        text: card.titleStep === "starting" ? qsTr("Starting…") : qsTr("CONTINUE")
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 1.6
+                        color: Theme.accent
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: card.lastPlayed ? card.lastPlayed.name : ""
+                        font.pixelSize: Theme.fontCallout
+                        font.weight: Font.DemiBold
+                        color: Theme.text
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: card.titleStep === "failed" ? card.titleError : card.relativeDay(card.lastPlayed ? card.lastPlayed.lastPlayed : 0)
+                        font.pixelSize: Theme.fontCaption
+                        color: card.titleStep === "failed" ? Theme.danger : Theme.secondaryText
+                        elide: Text.ElideRight
+                    }
                 }
             }
         }
