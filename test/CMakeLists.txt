@@ -11,6 +11,10 @@ endfunction()
 
 chiaki_test(chiaki-corestores-test corestores_test.cpp ../gui/src/corestores.cpp)
 
+find_package(Qt6 REQUIRED COMPONENTS Gui Quick)
+chiaki_test(chiaki-qrprovider-test qrprovider_test.cpp ../gui/src/qmlqrprovider.cpp)
+target_link_libraries(chiaki-qrprovider-test Qt::Gui Qt::Quick qrcodegen)
+
 chiaki_test(chiaki-videodecoder-test videodecoder_test.cpp ../gui/src/videodecoder.cpp ../gui/src/chiakitypes.cpp)
 target_link_libraries(chiaki-videodecoder-test FFMPEG::avcodec FFMPEG::avutil)
 

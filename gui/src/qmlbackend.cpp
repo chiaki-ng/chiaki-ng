@@ -382,6 +382,17 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<QmlMainWindow>(uri, 1, 0, "ChiakiWindow", {});
     qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
+    qmlRegisterUncreatableType<PsnQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
+    qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
+    // The core saved the account to Settings before saying so: tell the screens and list its consoles
+    connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this] {
+        emit settings_qml->psnAuthTokenChanged();
+        emit settings_qml->psnRefreshTokenChanged();
+        emit settings_qml->psnAuthTokenExpiryChanged();
+        emit settings_qml->psnAccountIdChanged();
+        updatePsnHosts();
+        emit psnTokenChanged();
+    });
 
     QObject *frame_obj = new QObject();
     frame_thread = new QThread(frame_obj);
@@ -592,6 +603,7 @@ QmlBackend::~QmlBackend()
     teardownSession();
     // Children outlive members, but what runs on the core has to end before it closes
     stopPsnHostsUpdate();
+    qr_sign_in.Stop();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
@@ -729,6 +741,7 @@ void QmlBackend::profileChanged()
     // Only one core can be open, and what runs on this one has to end before it closes
     discovery_manager.SetCore(nullptr);
     stopPsnHostsUpdate();
+    qr_sign_in.Stop();
     cancelRegistrations();
     teardownSession();
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
@@ -2741,6 +2754,11 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
     connect(psnId, &PSNAccountID::Finished, psnId, &QObject::deleteLater);
     psnId->GetPsnAccountId(code);
     emit psnTokenChanged();
+}
+
+void QmlBackend::startQrSignIn()
+{
+    qr_sign_in.Start(core.get(), settings->GetPsnDeviceId());
 }
 
 void QmlBackend::refreshAuth()

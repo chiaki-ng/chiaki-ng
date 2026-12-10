@@ -49,6 +49,8 @@ set(SOURCE_FILES
 	src/psnaccountid.cpp
 	include/psntoken.h
 	src/psntoken.cpp
+	include/psnqrsignin.h
+	src/psnqrsignin.cpp
 	include/jsonrequester.h
 	src/jsonrequester.cpp
 	src/qml/qml.qrc
@@ -62,6 +64,8 @@ set(SOURCE_FILES
 	src/qmlsettings.cpp
 	include/qmlsvgprovider.h
 	src/qmlsvgprovider.cpp
+	include/qmlqrprovider.h
+	src/qmlqrprovider.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
 	)
@@ -104,6 +108,12 @@ add_executable(chiaki WIN32
 )
 target_include_directories(chiaki PRIVATE include)
 target_compile_features(chiaki PRIVATE cxx_std_23)
+
+# Draws the sign-in QR code
+add_library(qrcodegen STATIC "${CMAKE_CURRENT_SOURCE_DIR}/../third-party/qrcodegen/qrcodegen.cpp")
+target_include_directories(qrcodegen PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../third-party/qrcodegen")
+target_compile_features(qrcodegen PRIVATE cxx_std_17)
+target_link_libraries(chiaki qrcodegen)
 
 add_library(placebo-libav-impl src/libav_impl.c)
 target_link_libraries(placebo-libav-impl PkgConfig::LIBPLACEBO FFMPEG::avcodec FFMPEG::avutil FFMPEG::avformat)

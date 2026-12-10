@@ -2876,7 +2876,7 @@ DialogView {
 
                             text: qsTr("Login to PSN")
                             onClicked: {
-                                root.showPSNTokenDialog(false)
+                                root.showSignIn(false)
                             }
                             Material.roundedScale: Material.SmallScale
                             visible: !Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId

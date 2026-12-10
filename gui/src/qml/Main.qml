@@ -238,6 +238,11 @@ Item {
         stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
     }
 
+    // Signing in starts with a QR code; the web browser is offered from there
+    function showSignIn(expired) {
+        stack.push(signInComponent, {expired: !!expired});
+    }
+
     function showControllerMappingDialog() {
         stack.push(controllerMappingDialogComponent)
     }
@@ -536,7 +541,7 @@ Item {
             Chiaki.settings.psnAuthToken = ""
             Chiaki.settings.psnAuthTokenExpiry = ""
             Chiaki.settings.psnAccountId = ""
-            root.showPSNTokenDialog(true);
+            root.showSignIn(true);
         }
 
         function onError(title, text) {
@@ -625,6 +630,11 @@ Item {
     Component {
         id: psnTokenDialogComponent
         PSNTokenDialog { }
+    }
+
+    Component {
+        id: signInComponent
+        SignInView { }
     }
 
     Component {

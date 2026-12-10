@@ -8,6 +8,7 @@
 #include "qmlmainwindow.h"
 #include "qmlcontroller.h"
 #include "qmlsettings.h"
+#include "psnqrsignin.h"
 
 #include <QObject>
 #include <QMutex>
@@ -91,6 +92,7 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool controllerMappingInProgress READ controllerMappingInProgress NOTIFY controllerMappingInProgressChanged)
     Q_PROPERTY(bool controllerMappingAltered READ controllerMappingAltered NOTIFY controllerMappingAlteredChanged)
     Q_PROPERTY(bool enableAnalogStickMapping READ enableAnalogStickMapping WRITE setEnableAnalogStickMapping NOTIFY enableAnalogStickMappingChanged)
+    Q_PROPERTY(PsnQrSignIn* qrSignIn READ qrSignIn CONSTANT)
 
 public:
 
@@ -115,6 +117,7 @@ public:
     QmlMainWindow *qmlWindow() const;
     QmlSettings *qmlSettings() const;
     StreamSession *qmlSession() const;
+    PsnQrSignIn *qrSignIn() { return &qr_sign_in; }
     QList<QmlController*> qmlControllers() const;
 
     bool discoveryEnabled() const;
@@ -207,6 +210,8 @@ public:
     Q_INVOKABLE void controllerMappingButtonQuit();
     Q_INVOKABLE void controllerMappingApply();
     Q_INVOKABLE void autoRegister();
+    // Starts signing in to PSN with a QR code, shown through qrSignIn
+    Q_INVOKABLE void startQrSignIn();
 #if CHIAKI_GUI_ENABLE_STEAM_SHORTCUT
     Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir);
 #endif
@@ -311,6 +316,7 @@ private:
     bool controller_mapping_altered = false;
     bool updating_psn_hosts = false;
     QFutureWatcher<void> psn_hosts_watcher;
+    PsnQrSignIn qr_sign_in;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;

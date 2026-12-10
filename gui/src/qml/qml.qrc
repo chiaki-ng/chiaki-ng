@@ -22,11 +22,16 @@
     <file>ControllerMappingDialog.qml</file>
     <file>AutoConnectView.qml</file>
     <file>PsnView.qml</file>
+    <file>Theme.qml</file>
+    <file>AmbientBackground.qml</file>
+    <file>SignInView.qml</file>
     <file>controls/Button.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>
     <file>controls/RadioButton.qml</file>
     <file>controls/Slider.qml</file>
     <file>controls/TextField.qml</file>
+    <file>controls/GlassPanel.qml</file>
+    <file>controls/EntryTile.qml</file>
   </qresource>
 </RCC>
