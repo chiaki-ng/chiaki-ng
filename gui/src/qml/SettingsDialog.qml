@@ -1263,7 +1263,7 @@ DialogView {
                         visible: selectedConsole == SettingsDialog.Console.PS4
                         KeyNavigation.up: resolutionLocalPS4
                         KeyNavigation.right: fpsRemotePS4
-                        KeyNavigation.down: bitrateLocalPS4
+                        KeyNavigation.down: autoBitrateLocalPS4
                         KeyNavigation.priority: {
                             if(!popup.visible)
                                 KeyNavigation.BeforeItem
@@ -1281,7 +1281,7 @@ DialogView {
                         visible: selectedConsole == SettingsDialog.Console.PS4
                         KeyNavigation.up: resolutionRemotePS4
                         KeyNavigation.left: fpsLocalPS4
-                        KeyNavigation.down: bitrateRemotePS4
+                        KeyNavigation.down: autoBitrateRemotePS4
                         KeyNavigation.priority: {
                             if(!popup.visible)
                                 KeyNavigation.BeforeItem
@@ -1299,7 +1299,7 @@ DialogView {
                         visible: selectedConsole == SettingsDialog.Console.PS5
                         KeyNavigation.up: resolutionLocalPS5
                         KeyNavigation.right: fpsRemotePS5
-                        KeyNavigation.down: bitrateLocalPS5
+                        KeyNavigation.down: autoBitrateLocalPS5
                         KeyNavigation.priority: {
                             if(!popup.visible)
                                 KeyNavigation.BeforeItem
@@ -1317,13 +1317,66 @@ DialogView {
                         visible: selectedConsole == SettingsDialog.Console.PS5
                         KeyNavigation.up: resolutionRemotePS5
                         KeyNavigation.left: fpsLocalPS5
-                        KeyNavigation.down: bitrateRemotePS5
+                        KeyNavigation.down: autoBitrateRemotePS5
                         KeyNavigation.priority: {
                             if(!popup.visible)
                                 KeyNavigation.BeforeItem
                             else
                                 KeyNavigation.AfterItem
                         }
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        text: qsTr("Automatic bitrate:")
+                    }
+
+                    C.CheckBox {
+                        id: autoBitrateLocalPS4
+                        text: qsTr("Automatic")
+                        visible: selectedConsole == SettingsDialog.Console.PS4
+                        checked: Chiaki.settings.bitrateLocalPS4 === 0
+                        // Automatic picks 10 Mbps up to 720p and 15 Mbps at 1080p; a set rate starts from there
+                        onToggled: Chiaki.settings.bitrateLocalPS4 = checked ? 0 : bitrateLocalPS4.bitrate * 1000
+                        KeyNavigation.up: fpsLocalPS4
+                        KeyNavigation.right: autoBitrateRemotePS4
+                        KeyNavigation.down: bitrateLocalPS4
+                    }
+
+                    C.CheckBox {
+                        id: autoBitrateRemotePS4
+                        text: qsTr("Automatic")
+                        visible: selectedConsole == SettingsDialog.Console.PS4
+                        checked: Chiaki.settings.bitrateRemotePS4 === 0
+                        // Automatic picks 10 Mbps up to 720p and 15 Mbps at 1080p; a set rate starts from there
+                        onToggled: Chiaki.settings.bitrateRemotePS4 = checked ? 0 : bitrateRemotePS4.bitrate * 1000
+                        KeyNavigation.up: fpsRemotePS4
+                        KeyNavigation.left: autoBitrateLocalPS4
+                        KeyNavigation.down: bitrateRemotePS4
+                    }
+
+                    C.CheckBox {
+                        id: autoBitrateLocalPS5
+                        text: qsTr("Automatic")
+                        visible: selectedConsole == SettingsDialog.Console.PS5
+                        checked: Chiaki.settings.bitrateLocalPS5 === 0
+                        // Automatic picks 10 Mbps up to 720p and 15 Mbps at 1080p; a set rate starts from there
+                        onToggled: Chiaki.settings.bitrateLocalPS5 = checked ? 0 : bitrateLocalPS5.bitrate * 1000
+                        KeyNavigation.up: fpsLocalPS5
+                        KeyNavigation.right: autoBitrateRemotePS5
+                        KeyNavigation.down: bitrateLocalPS5.enabled ? bitrateLocalPS5 : codecLocalPS5
+                    }
+
+                    C.CheckBox {
+                        id: autoBitrateRemotePS5
+                        text: qsTr("Automatic")
+                        visible: selectedConsole == SettingsDialog.Console.PS5
+                        checked: Chiaki.settings.bitrateRemotePS5 === 0
+                        // Automatic picks 10 Mbps up to 720p and 15 Mbps at 1080p; a set rate starts from there
+                        onToggled: Chiaki.settings.bitrateRemotePS5 = checked ? 0 : bitrateRemotePS5.bitrate * 1000
+                        KeyNavigation.up: fpsRemotePS5
+                        KeyNavigation.left: autoBitrateLocalPS5
+                        KeyNavigation.down: bitrateRemotePS5.enabled ? bitrateRemotePS5 : codecRemotePS5
                     }
 
                     Label {
@@ -1350,7 +1403,8 @@ DialogView {
                         stepSize: 1
                         value: Chiaki.settings.bitrateLocalPS4 / 1000 ? (Chiaki.settings.bitrateLocalPS4 / 1000) : bitrate
                         onMoved: Chiaki.settings.bitrateLocalPS4 = value * 1000;
-                        KeyNavigation.up: fpsLocalPS4
+                        KeyNavigation.up: autoBitrateLocalPS4
+                        enabled: Chiaki.settings.bitrateLocalPS4 !== 0
                         KeyNavigation.down: bitrateLocalPS4
                         KeyNavigation.priority: KeyNavigation.BeforeItem
                         Label {
@@ -1359,7 +1413,8 @@ DialogView {
                                 verticalCenter: parent.verticalCenter
                                 leftMargin: 10
                             }
-                            text: (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                            text: parent.enabled ? (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                                                 : qsTr("%1 Mbps").arg(parent.bitrate.toFixed(0))
                         }
                     }
 
@@ -1382,7 +1437,8 @@ DialogView {
                         stepSize: 1
                         value: Chiaki.settings.bitrateRemotePS4 / 1000 ? (Chiaki.settings.bitrateRemotePS4 / 1000) : bitrate
                         onMoved: Chiaki.settings.bitrateRemotePS4 = value * 1000;
-                        KeyNavigation.up: fpsRemotePS4
+                        KeyNavigation.up: autoBitrateRemotePS4
+                        enabled: Chiaki.settings.bitrateRemotePS4 !== 0
                         KeyNavigation.down: bitrateRemotePS4
                         KeyNavigation.priority: KeyNavigation.BeforeItem
                         lastInFocusChain: true
@@ -1393,7 +1449,8 @@ DialogView {
                                 verticalCenter: parent.verticalCenter
                                 leftMargin: 10
                             }
-                            text: (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                            text: parent.enabled ? (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                                                 : qsTr("%1 Mbps").arg(parent.bitrate.toFixed(0))
                         }
                     }
 
@@ -1416,7 +1473,8 @@ DialogView {
                         stepSize: 1
                         value: Chiaki.settings.bitrateLocalPS5 / 1000 ? (Chiaki.settings.bitrateLocalPS5 / 1000) : bitrate
                         onMoved: Chiaki.settings.bitrateLocalPS5 = value * 1000;
-                        KeyNavigation.up: fpsLocalPS5
+                        KeyNavigation.up: autoBitrateLocalPS5
+                        enabled: Chiaki.settings.bitrateLocalPS5 !== 0
                         KeyNavigation.down: codecLocalPS5
                         KeyNavigation.priority: KeyNavigation.BeforeItem
 
@@ -1426,7 +1484,8 @@ DialogView {
                                 verticalCenter: parent.verticalCenter
                                 leftMargin: 10
                             }
-                            text: (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                            text: parent.enabled ? (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                                                 : qsTr("%1 Mbps").arg(parent.bitrate.toFixed(0))
                         }
                     }
 
@@ -1449,7 +1508,8 @@ DialogView {
                         stepSize: 1
                         value: Chiaki.settings.bitrateRemotePS5 / 1000 ? (Chiaki.settings.bitrateRemotePS5 / 1000) : bitrate
                         onMoved: Chiaki.settings.bitrateRemotePS5 = value * 1000;
-                        KeyNavigation.up: fpsRemotePS5
+                        KeyNavigation.up: autoBitrateRemotePS5
+                        enabled: Chiaki.settings.bitrateRemotePS5 !== 0
                         KeyNavigation.down: codecRemotePS5
                         KeyNavigation.priority: KeyNavigation.BeforeItem
                         lastInFocusChain: true
@@ -1460,7 +1520,8 @@ DialogView {
                                 verticalCenter: parent.verticalCenter
                                 leftMargin: 10
                             }
-                            text: (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                            text: parent.enabled ? (parent.value) + qsTr(" Mbps") + qsTr(" (%1 Mbps)").arg(parent.bitrate.toFixed(0))
+                                                 : qsTr("%1 Mbps").arg(parent.bitrate.toFixed(0))
                         }
                     }
 
@@ -1484,7 +1545,7 @@ DialogView {
                             } else
                                 popup.open();
                         }
-                        KeyNavigation.up: bitrateLocalPS5
+                        KeyNavigation.up: bitrateLocalPS5.enabled ? bitrateLocalPS5 : autoBitrateLocalPS5
                         KeyNavigation.right: codecRemotePS5
                         KeyNavigation.down: hdrLocalPS5
                         KeyNavigation.priority: {
@@ -1509,7 +1570,7 @@ DialogView {
                                 } else
                                     popup.open();
                             }
-                            KeyNavigation.up: bitrateRemotePS5
+                            KeyNavigation.up: bitrateRemotePS5.enabled ? bitrateRemotePS5 : autoBitrateRemotePS5
                             KeyNavigation.left: codecLocalPS5
                             KeyNavigation.down: hdrRemotePS5
                             KeyNavigation.priority: {
