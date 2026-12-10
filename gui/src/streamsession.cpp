@@ -2054,6 +2054,12 @@ void StreamSession::PumpWaveform()
 		StopWaveform();
 		return;
 	}
+	if(!waveform_on.load())
+	{
+		waveform_timer->stop();
+		waveform_pumping.store(false);
+		return;
+	}
 	const uint64_t now = chiaki_time_now_monotonic_ms();
 	for(;;)
 	{
@@ -2865,7 +2871,16 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 				const bool moving = left || right;
 				if(moving && !waveform_paused)
 				{
+					// Nothing held may follow the controller out of waveform mode, where it would read as effects
 					waveform_on.store(false);
+					if(waveform_timer)
+						waveform_timer->stop();
+					waveform_pumping.store(false);
+					waveform_outgoing.reset();
+					{
+						QMutexLocker locker(&waveform_mutex);
+						waveform.Reset();
+					}
 					waveform_pad->SetWaveformMode(false);
 					waveform_paused = true;
 				}

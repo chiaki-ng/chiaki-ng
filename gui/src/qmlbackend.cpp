@@ -767,6 +767,7 @@ void QmlBackend::profileChanged()
     trophy_titles.clear();
     game_invitations.clear();
     shown_invitations.clear();
+    seen_invitations.clear();
     unread_invitations = 0;
     emit invitationsChanged();
     recently_played.clear();
@@ -2972,13 +2973,54 @@ void QmlBackend::stopInvitationWork()
 {
     invitation_stop.request_stop();
     invitation_future.waitForFinished();
+    invitation_action_stop.request_stop();
+    invitation_action_future.waitForFinished();
     invitation_run++;
+}
+
+void QmlBackend::signOut()
+{
+    stopTitleWork();
+    stopTrophyWork();
+    stopInvitationWork();
+    settings->SetPsnRefreshToken(QString());
+    settings->SetPsnAuthToken(QString());
+    settings->SetPsnAuthTokenExpiry(QString());
+    settings->SetPsnAccountId(QString());
+    core->ReloadSignIn();
+    recent_titles.clear();
+    recently_played.clear();
+    recently_played_at = 0;
+    trophy_titles.clear();
+    game_invitations.clear();
+    shown_invitations.clear();
+    seen_invitations.clear();
+    unread_invitations = 0;
+    emit recentlyPlayedChanged();
+    emit invitationsChanged();
+    emit settings_qml->psnRefreshTokenChanged();
+    emit settings_qml->psnAuthTokenChanged();
+    emit settings_qml->psnAuthTokenExpiryChanged();
+    emit settings_qml->psnAccountIdChanged();
+    emit psnTokenChanged();
+}
+
+void QmlBackend::markInvitationsSeen()
+{
+    for (const auto &invitation : game_invitations)
+        seen_invitations.insert(QString::fromStdString(invitation.session_id));
+    if (unread_invitations == 0)
+        return;
+    unread_invitations = 0;
+    emit invitationsChanged();
 }
 
 void QmlBackend::loadInvitations()
 {
     if (invitation_future.isRunning())
         return;
+    // The sign-in may only just have landed in Settings
+    core->ReloadSignIn();
     const auto user = core->PsnUser();
     if (!user)
         return;
@@ -2990,10 +3032,10 @@ void QmlBackend::loadInvitations()
         auto invitations = std::move(listed.value());
         std::sort(invitations.begin(), invitations.end(), [](const auto &a, const auto &b) { return a.sent > b.sent; });
         QVariantList shown;
-        int unread = 0;
         for (const auto &invitation : invitations) {
             using Joining = consoles::GameInvitation::Joining;
             shown.append(QVariantMap{
+                {"key", QString::fromStdString(invitation.session_id)},
                 {"party", invitation.kind == consoles::GameInvitation::Kind::party},
                 {"inviter", QString::fromStdString(invitation.inviter)},
                 {"session", QString::fromStdString(invitation.session_name)},
@@ -3005,15 +3047,18 @@ void QmlBackend::loadInvitations()
                 {"state", invitation.joining == Joining::already_joined ? QStringLiteral("joined")
                         : invitation.joining == Joining::full ? QStringLiteral("full")
                         : invitation.joining == Joining::joinable ? QStringLiteral("joinable") : QStringLiteral("closed")}});
-            if (invitation.unread)
-                unread++;
         }
-        QMetaObject::invokeMethod(this, [this, run, invitations = std::move(invitations), shown, unread] {
+        QMetaObject::invokeMethod(this, [this, run, invitations = std::move(invitations), shown] {
             if (run != invitation_run)
                 return;
             game_invitations = invitations;
             shown_invitations = shown;
-            unread_invitations = unread;
+            // Unread and not yet seen on the Notifications page
+            unread_invitations = 0;
+            for (const auto &invitation : game_invitations) {
+                if (invitation.unread && !seen_invitations.contains(QString::fromStdString(invitation.session_id)))
+                    unread_invitations++;
+            }
             emit invitationsChanged();
         }, Qt::QueuedConnection);
     });
@@ -3021,31 +3066,50 @@ void QmlBackend::loadInvitations()
 
 void QmlBackend::joinInvitation(int index, const QString &mac)
 {
+    if (index < 0 || static_cast<size_t>(index) >= game_invitations.size())
+        return;
+    const auto invitation = game_invitations[static_cast<size_t>(index)];
+    const QString key = QString::fromStdString(invitation.session_id);
     const auto console = core->FindConsole(MacFromHex(mac));
     const auto user = core->PsnUser();
-    if (index < 0 || static_cast<size_t>(index) >= game_invitations.size() || !console || !user || invitation_future.isRunning()) {
-        emit invitationJoinProgress(index, QStringLiteral("failed"), tr("This invitation can't be joined from here right now."));
+    if (!console || !user) {
+        emit invitationJoinProgress(key, QStringLiteral("failed"), tr("Sign in to PlayStation and register the console to join."));
         return;
     }
-    const auto invitation = game_invitations[static_cast<size_t>(index)];
-    emit invitationJoinProgress(index, QStringLiteral("joining"), QString());
-    invitation_stop = {};
-    invitation_future = QtConcurrent::run([this, library = core.get(), console, user, invitation, index, mac, run = invitation_run, stop = invitation_stop.token()] {
+    if (invitation_action_future.isRunning()) {
+        emit invitationJoinProgress(key, QStringLiteral("failed"), tr("Wait for the invitation that is being joined."));
+        return;
+    }
+    emit invitationJoinProgress(key, QStringLiteral("joining"), QString());
+    invitation_action_stop = {};
+    invitation_action_future = QtConcurrent::run([this, library = core.get(), console, user, invitation, key, mac, run = invitation_run, stop = invitation_action_stop.token()] {
         const bool party = invitation.kind == consoles::GameInvitation::Kind::party;
         const auto joined = party
             ? library->Chiaki().consoles().join_party_on(*console, *user, invitation.session_id, nullptr, stop)
             : library->Chiaki().consoles().join_on(*console, *user, invitation.session_id, nullptr, stop);
         if (stop.stop_requested())
             return;
-        const QString error = joined ? QString() : tr("The console couldn't join. It may be off, or the session may have ended.");
-        QMetaObject::invokeMethod(this, [this, run, index, mac, party, error] {
+        QString error;
+        if (!joined) {
+            using Reason = consoles::InvitationJoinFailure::Reason;
+            switch (joined.error().reason) {
+            case Reason::already_joined: error = tr("You're already in this session."); break;
+            case Reason::full: error = tr("The session is full."); break;
+            case Reason::session_ended:
+            case Reason::invalid_session: error = tr("The session has ended."); break;
+            case Reason::console_unavailable: error = tr("The console isn't available. Make sure it's on or in rest mode and signed in."); break;
+            case Reason::timed_out: error = tr("The console didn't answer in time."); break;
+            default: error = tr("The console couldn't join."); break;
+            }
+        }
+        QMetaObject::invokeMethod(this, [this, run, key, mac, party, error] {
             if (run != invitation_run)
                 return;
             if (!error.isEmpty()) {
-                emit invitationJoinProgress(index, QStringLiteral("failed"), error);
+                emit invitationJoinProgress(key, QStringLiteral("failed"), error);
                 return;
             }
-            emit invitationJoinProgress(index, QStringLiteral("joined"), QString());
+            emit invitationJoinProgress(key, QStringLiteral("joined"), QString());
             // A game joined on the console is played by streaming it; a party only moves its voice chat there
             if (party || session)
                 return;
@@ -3067,7 +3131,7 @@ void QmlBackend::joinInvitation(int index, const QString &mac)
 void QmlBackend::dismissInvitation(int index)
 {
     const auto user = core->PsnUser();
-    if (!user || index < 0 || static_cast<size_t>(index) >= game_invitations.size() || invitation_future.isRunning())
+    if (!user || index < 0 || static_cast<size_t>(index) >= game_invitations.size() || invitation_action_future.isRunning())
         return;
     const auto ids = game_invitations[static_cast<size_t>(index)].notification_ids;
     game_invitations.erase(game_invitations.begin() + index);
@@ -3075,8 +3139,8 @@ void QmlBackend::dismissInvitation(int index)
         unread_invitations--;
     shown_invitations.removeAt(index);
     emit invitationsChanged();
-    invitation_stop = {};
-    invitation_future = QtConcurrent::run([library = core.get(), user, ids, stop = invitation_stop.token()] {
+    invitation_action_stop = {};
+    invitation_action_future = QtConcurrent::run([library = core.get(), user, ids, stop = invitation_action_stop.token()] {
         static_cast<void>(library->Chiaki().consoles().dismiss_invitations(*user, ids, stop));
     });
 }

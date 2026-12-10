@@ -16,10 +16,12 @@ FocusScope {
     property int contentWidth: 1120
     default property alias content: body.data
 
-    signal back()
-    onBack: root.closeDialog()
+    // Leaves the page; a page with its own levels, such as a list and its details, replaces this
+    function goBack() {
+        root.closeDialog();
+    }
 
-    Keys.onEscapePressed: back()
+    Keys.onEscapePressed: goBack()
 
     AmbientBackground {
         anchors.fill: parent
@@ -43,7 +45,7 @@ FocusScope {
                 fontSize: 20
                 implicitWidth: 44
                 Accessible.name: qsTr("Back")
-                onClicked: page.back()
+                onClicked: page.goBack()
             }
             ColumnLayout {
                 Layout.fillWidth: true

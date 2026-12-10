@@ -13,34 +13,42 @@ PageScaffold {
     title: qsTr("Notifications")
     subtitle: qsTr("Invitations from friends. Joining has your PS5 join through PlayStation, even from rest mode.")
 
-    // The registered PS5s an invitation can be joined on
+    // The registered PS5s an invitation can be joined on, at home or away: joining goes through PlayStation
     readonly property var consoles: {
         let list = [];
-        for (const host of Chiaki.hosts) {
-            if (host.ps5 && host.registered && host.mac && !list.some(c => c.mac === host.mac))
+        for (const host of Chiaki.settings.registeredHosts) {
+            if (host.ps5 && host.mac && !list.some(c => c.mac === host.mac))
                 list.push({ mac: host.mac, name: host.name || qsTr("PlayStation 5") });
         }
         return list;
     }
-    property int joining: -1
+    // The invitation being joined, and the one whose join failed, by session
+    property string joining
     property string joinError
-    property int failedIndex: -1
+    property string failedKey
 
     StackView.onActivated: {
         Chiaki.loadInvitations();
+        Chiaki.markInvitationsSeen();
         list.forceActiveFocus(Qt.TabFocusReason);
     }
 
     Connections {
         target: Chiaki
-        function onInvitationJoinProgress(index, step, error) {
-            page.joining = step === "joining" ? index : -1;
-            page.failedIndex = step === "failed" ? index : -1;
+        function onInvitationJoinProgress(key, step, error) {
+            page.joining = step === "joining" ? key : "";
+            page.failedKey = step === "failed" ? key : "";
             page.joinError = error;
+        }
+        function onInvitationsChanged() {
+            if (page.StackView.status === StackView.Active)
+                Chiaki.markInvitationsSeen();
         }
     }
 
     function sentText(ms) {
+        if (!ms)
+            return "";
         const minutes = Math.floor((Date.now() - ms) / 60000);
         if (minutes < 1)
             return qsTr("Just now");
@@ -67,6 +75,10 @@ PageScaffold {
         spacing: 12
         model: Chiaki.invitations
         keyNavigationEnabled: true
+        // Return joins on the chosen console and the controller's square (No) dismisses
+        Keys.onReturnPressed: if (currentItem) currentItem.join()
+        Keys.onNoPressed: if (currentItem) Chiaki.dismissInvitation(currentIndex)
+        Keys.onDeletePressed: if (currentItem) Chiaki.dismissInvitation(currentIndex)
         delegate: C.GlassPanel {
             id: row
             required property var modelData
@@ -76,6 +88,11 @@ PageScaffold {
             radius: Theme.radiusLarge - 4
             highlighted: ListView.isCurrentItem && list.activeFocus
             border.color: modelData.unread ? Theme.focusRing : Theme.edge
+            readonly property bool busy: page.joining === modelData.key
+            function join() {
+                if (modelData.joinable && page.consoles.length > 0 && page.joining.length === 0)
+                    Chiaki.joinInvitation(index, page.consoles[Math.max(0, target.currentIndex)].mac);
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -114,11 +131,11 @@ PageScaffold {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: page.failedIndex === row.index ? page.joinError
-                            : page.sentText(row.modelData.sent) + (row.modelData.maxPlayers > 0 ? " · " + qsTr("%1 of %2 players").arg(row.modelData.players).arg(row.modelData.maxPlayers) : "")
+                        text: page.failedKey === row.modelData.key ? page.joinError
+                            : [page.sentText(row.modelData.sent), row.modelData.maxPlayers > 0 ? qsTr("%1 of %2 players").arg(row.modelData.players).arg(row.modelData.maxPlayers) : ""].filter(t => t).join(" · ")
                             + (row.modelData.state === "full" ? " · " + qsTr("full") : row.modelData.state === "joined" ? " · " + qsTr("you're in it") : "")
                         font.pixelSize: Theme.fontCaption
-                        color: page.failedIndex === row.index ? Theme.danger : Theme.tertiaryText
+                        color: page.failedKey === row.modelData.key ? Theme.danger : Theme.tertiaryText
                         elide: Text.ElideRight
                     }
                 }
@@ -129,23 +146,23 @@ PageScaffold {
                     model: page.consoles.map(c => Chiaki.settings.streamerMode ? qsTr("PlayStation 5") : c.name)
                 }
                 BusyIndicator {
-                    visible: page.joining === row.index
+                    visible: row.busy
                     running: visible
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 36
                     Material.accent: Theme.accent
                 }
                 C.GlassButton {
-                    visible: row.modelData.joinable && page.consoles.length > 0 && page.joining !== row.index
-                    enabled: page.joining < 0
+                    visible: row.modelData.joinable && page.consoles.length > 0 && !row.busy
+                    enabled: page.joining.length === 0
                     prominent: true
                     text: page.consoles.length === 1 ? qsTr("Join on %1").arg(Chiaki.settings.streamerMode ? qsTr("PS5") : page.consoles[0].name) : qsTr("Join")
-                    onClicked: Chiaki.joinInvitation(row.index, page.consoles[Math.max(0, target.currentIndex)].mac)
+                    onClicked: row.join()
                 }
                 C.GlassButton {
                     implicitWidth: 40; implicitHeight: 40
                     glyph: "✕"
-                    enabled: page.joining < 0
+                    enabled: page.joining.length === 0
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Dismiss")
                     onClicked: Chiaki.dismissInvitation(row.index)

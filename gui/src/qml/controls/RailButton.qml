@@ -13,8 +13,27 @@ AbstractButton {
     property bool selected: false
     property string badge
     implicitHeight: 48
-    focusPolicy: Qt.NoFocus
+    // Reached with the keyboard and controller from the library, not by clicking
+    focusPolicy: Qt.TabFocus
     hoverEnabled: true
+    // Told to give focus back to the library
+    signal leave()
+
+    // The visible rail entries around this one
+    function step(by) {
+        const items = parent.children.filter(child => child.visible && child.iconSource !== undefined);
+        const at = items.indexOf(item);
+        const next = items[at + by];
+        if (next)
+            next.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    Keys.onUpPressed: step(-1)
+    Keys.onDownPressed: step(1)
+    Keys.onLeftPressed: leave()
+    Keys.onEscapePressed: leave()
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
 
     ToolTip.visible: hovered && !expanded
     ToolTip.text: text
@@ -22,7 +41,9 @@ AbstractButton {
 
     background: Rectangle {
         radius: 13
-        color: item.selected ? Theme.selection : item.hovered ? Theme.control : "transparent"
+        color: item.selected ? Theme.selection : item.hovered || item.activeFocus ? Theme.control : "transparent"
+        border.width: item.activeFocus ? 2 : 0
+        border.color: Theme.accent
     }
 
     contentItem: Item {

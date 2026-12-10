@@ -235,6 +235,10 @@ public:
     // Has the PS5 with this hardware id join an invitation, then streams from it for a game
     Q_INVOKABLE void joinInvitation(int index, const QString &mac);
     Q_INVOKABLE void dismissInvitation(int index);
+    // The invitations were seen, so the badge counts only ones that arrive later
+    Q_INVOKABLE void markInvitationsSeen();
+    // Signs out of PSN: the core drops the account, and its games, trophies and invitations go with it
+    Q_INVOKABLE void signOut();
     // The account's trophy summary and titles, answered by trophiesLoaded
     Q_INVOKABLE void loadTrophies();
     // One title's trophies, by its index in the last trophiesLoaded, answered by titleTrophiesLoaded
@@ -284,7 +288,7 @@ signals:
     void recentlyPlayedChanged();
     void invitationsChanged();
     // How joining is going: joining, then joined or failed with a reason
-    void invitationJoinProgress(int index, const QString &step, const QString &error);
+    void invitationJoinProgress(const QString &key, const QString &step, const QString &error);
     void trophiesLoaded(const QVariantMap &summary, const QVariantList &titles, const QString &error);
     void titleTrophiesLoaded(int index, const QVariantList &trophies, const QString &error);
     // How starting a title is going: starting, then playing or failed with a reason
@@ -390,6 +394,10 @@ private:
     libchiaking::platform::StopSource invitation_stop;
     QFuture<void> invitation_future;
     quint64 invitation_run = 0;
+    // Joining and dismissing run apart from the polls, so a poll never refuses them
+    libchiaking::platform::StopSource invitation_action_stop;
+    QFuture<void> invitation_action_future;
+    QSet<QString> seen_invitations;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;

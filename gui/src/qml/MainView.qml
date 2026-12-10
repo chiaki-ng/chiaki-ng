@@ -70,7 +70,13 @@ FocusScope {
     Keys.onUpPressed: move(-columns)
     Keys.onDownPressed: move(columns)
     Keys.onLeftPressed: move(-1)
-    Keys.onRightPressed: move(1)
+    // At the right edge, Right enters the rail
+    Keys.onRightPressed: {
+        if (shown.length === 0 || current % columns === columns - 1 || current === shown.length - 1)
+            railScope.enter();
+        else
+            move(1);
+    }
     Keys.onMenuPressed: root.showSettingsDialog()
     Keys.onReturnPressed: { const card = currentCard(); if (card) card.play(); }
     Keys.onYesPressed: { const card = currentCard(); if (card) card.wake(); }
@@ -265,7 +271,7 @@ FocusScope {
     C.GlassPanel {
         id: rail
         readonly property int collapsedWidth: 64
-        readonly property bool expanded: railHover.hovered && railOpenTimer.done
+        readonly property bool expanded: (railHover.hovered && railOpenTimer.done) || railScope.activeFocus
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -293,7 +299,16 @@ FocusScope {
             }
         }
 
+        FocusScope {
+            id: railScope
+            anchors.fill: parent
+            function enter() {
+                const first = railColumn.children.find(child => child.visible && child.iconSource !== undefined);
+                if (first)
+                    first.forceActiveFocus(Qt.TabFocusReason);
+            }
         ColumnLayout {
+            id: railColumn
             anchors.fill: parent
             anchors.margins: 10
             spacing: 6
@@ -301,6 +316,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 selected: true
                 glyph: "▦"
                 text: qsTr("Consoles")
@@ -308,6 +324,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 visible: library.signedIn
                 glyph: "✉"
                 text: qsTr("Notifications")
@@ -317,6 +334,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 visible: library.signedIn
                 glyph: "🏆︎"
                 text: qsTr("Trophies")
@@ -325,6 +343,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 iconSource: "qrc:/icons/add-24px.svg"
                 text: qsTr("Add console")
                 onClicked: root.showAddConsole()
@@ -332,6 +351,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 iconSource: Chiaki.discoveryEnabled ? "qrc:/icons/discover-24px.svg" : "qrc:/icons/discover-off-24px.svg"
                 text: Chiaki.discoveryEnabled ? qsTr("Looking for consoles") : qsTr("Not looking for consoles")
                 onClicked: Chiaki.discoveryEnabled = !Chiaki.discoveryEnabled
@@ -339,6 +359,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 visible: !!Chiaki.settings.psnAuthToken
                 glyph: "↻"
                 text: qsTr("Refresh PSN consoles")
@@ -347,6 +368,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 visible: typeof Chiaki.createSteamShortcut === "function"
                 glyph: "⊞"
                 text: qsTr("Steam shortcut")
@@ -363,6 +385,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 iconSource: "qrc:/icons/settings-20px.svg"
                 text: qsTr("Settings")
                 onClicked: root.showSettingsDialog()
@@ -370,6 +393,7 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 glyph: library.signedIn ? (Chiaki.settings.psnOnlineId ? Chiaki.settings.psnOnlineId.charAt(0).toUpperCase() : "◉") : "○"
                 text: library.signedIn ? (Chiaki.settings.psnOnlineId || qsTr("PlayStation account")) : qsTr("Sign in")
                 onClicked: library.signedIn ? root.showAccount() : root.showSignIn(false)
@@ -377,10 +401,12 @@ FocusScope {
             C.RailButton {
                 Layout.fillWidth: true
                 expanded: rail.expanded
+                onLeave: library.forceActiveFocus(Qt.TabFocusReason)
                 glyph: "⏻"
                 text: qsTr("Quit")
                 onClicked: Qt.quit()
             }
+        }
         }
     }
 

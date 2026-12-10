@@ -19,7 +19,7 @@ C.GlassPanel {
     readonly property bool canRemove: host.manual || (host.discovered && !host.registered)
     readonly property bool canWake: host.registered && !host.duid && !host.discovered
     // The game last played on this PS5, offered to continue on cards wide enough for it
-    readonly property var recent: host.ps5 && host.registered && host.mac ? (Chiaki.recentlyPlayed[host.mac] || []) : []
+    readonly property var recent: host.ps5 && host.registered && host.mac && Chiaki.settings.psnRefreshToken ? (Chiaki.recentlyPlayed[host.mac] || []) : []
     readonly property var lastPlayed: recent.length > 0 ? recent[0] : null
     property string titleStep
     property string titleError

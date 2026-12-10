@@ -87,10 +87,7 @@ PageScaffold {
                 text: qsTr("Sign out")
                 KeyNavigation.left: signInAgainButton
                 onClicked: root.showConfirmDialog(qsTr("Sign Out"), qsTr("Sign out of PlayStation? Consoles you registered stay registered, but playing away from home and registering without a PIN need you to sign in again."), () => {
-                    Chiaki.settings.psnRefreshToken = "";
-                    Chiaki.settings.psnAuthToken = "";
-                    Chiaki.settings.psnAuthTokenExpiry = "";
-                    Chiaki.settings.psnAccountId = "";
+                    Chiaki.signOut();
                     root.closeDialog();
                 })
             }

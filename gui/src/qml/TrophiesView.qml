@@ -14,7 +14,9 @@ PageScaffold {
     subtitle: selected < 0 ? "" : qsTr("%1% complete").arg(titles[selected].progress)
 
     property bool loading: true
+    // What went wrong loading the games, and loading one game's trophies
     property string failure
+    property string detailFailure
     property var summary: ({})
     property var titles: []
     // The game whose trophies show, or -1 for the list of games
@@ -24,10 +26,13 @@ PageScaffold {
 
     readonly property var gradeColours: ({ platinum: "#b8c4d6", gold: "#e3b23c", silver: "#b7bcc4", bronze: "#c07a4c" })
 
-    onBack: {
+    function goBack() {
         if (selected >= 0) {
             selected = -1;
             trophies = [];
+            loadingTrophies = false;
+            detailFailure = "";
+            titleList.forceActiveFocus(Qt.TabFocusReason);
         } else {
             root.closeDialog();
         }
@@ -51,8 +56,9 @@ PageScaffold {
             if (index !== page.selected)
                 return;
             page.loadingTrophies = false;
-            page.failure = error;
+            page.detailFailure = error;
             page.trophies = trophies;
+            trophyList.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 
@@ -88,8 +94,9 @@ PageScaffold {
 
     Label {
         anchors.centerIn: parent
-        visible: !page.loading && !page.loadingTrophies && page.failure.length > 0
-        text: page.failure
+        readonly property string shown: page.selected < 0 ? page.failure : page.detailFailure
+        visible: !page.loading && !page.loadingTrophies && shown.length > 0
+        text: shown
         font.pixelSize: Theme.fontBody
         color: Theme.danger
     }
@@ -149,6 +156,7 @@ PageScaffold {
                 highlighted: ListView.isCurrentItem && titleList.activeFocus
                 function open() {
                     page.selected = index;
+                    page.detailFailure = "";
                     page.loadingTrophies = true;
                     page.trophies = [];
                     Chiaki.loadTitleTrophies(index);
@@ -197,8 +205,10 @@ PageScaffold {
 
     // One game's trophies
     ListView {
+        id: trophyList
         anchors.fill: parent
-        visible: page.selected >= 0 && !page.loadingTrophies && page.failure.length === 0
+        visible: page.selected >= 0 && !page.loadingTrophies && page.detailFailure.length === 0
+        keyNavigationEnabled: true
         clip: true
         spacing: 8
         model: page.trophies
