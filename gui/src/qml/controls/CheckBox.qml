@@ -29,7 +29,9 @@ CheckBox {
             break;
         case Qt.Key_Return:
             if (visualFocus) {
+                // toggle() doesn't emit toggled, which most boxes save their setting from
                 toggle();
+                toggled();
                 clicked();
             }
             event.accepted = true;
