@@ -171,7 +171,16 @@ DialogView {
                 top: parent.top
                 left: parent.left
                 right: parent.right
-                topMargin: 5
+                topMargin: 6
+                leftMargin: 28
+                rightMargin: 28
+            }
+            // A glass capsule, as the rest of the app's tab strips
+            background: Rectangle {
+                radius: Theme.radiusMedium
+                color: Theme.control
+                border.width: 1
+                border.color: Theme.edge
             }
             TabButton {
                 id: general
