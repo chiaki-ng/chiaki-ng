@@ -245,6 +245,11 @@ Item {
         stack.push(consoleEditorComponent, {host: host, hostIndex: hostIndex});
     }
 
+    // The signed-in PlayStation account
+    function showAccount() {
+        stack.push(accountComponent);
+    }
+
     // Chooses how to add a console
     function showAddConsole() {
         stack.push(addConsoleComponent);
@@ -669,6 +674,11 @@ Item {
     Component {
         id: consoleEditorComponent
         ConsoleEditorView { }
+    }
+
+    Component {
+        id: accountComponent
+        AccountView { }
     }
 
     Component {

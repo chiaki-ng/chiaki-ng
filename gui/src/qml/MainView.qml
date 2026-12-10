@@ -353,7 +353,7 @@ FocusScope {
                 expanded: rail.expanded
                 glyph: library.signedIn ? (Chiaki.settings.psnOnlineId ? Chiaki.settings.psnOnlineId.charAt(0).toUpperCase() : "◉") : "○"
                 text: library.signedIn ? (Chiaki.settings.psnOnlineId || qsTr("PlayStation account")) : qsTr("Sign in")
-                onClicked: library.signedIn ? root.showSettingsDialog() : root.showSignIn(false)
+                onClicked: library.signedIn ? root.showAccount() : root.showSignIn(false)
             }
             C.RailButton {
                 Layout.fillWidth: true
