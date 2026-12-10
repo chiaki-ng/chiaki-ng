@@ -2975,6 +2975,9 @@ void QmlBackend::stopInvitationWork()
     invitation_future.waitForFinished();
     invitation_action_stop.request_stop();
     invitation_action_future.waitForFinished();
+    for (auto &dismissal : invitation_dismissals)
+        dismissal.waitForFinished();
+    invitation_dismissals.clear();
     invitation_run++;
 }
 
@@ -3131,7 +3134,7 @@ void QmlBackend::joinInvitation(int index, const QString &mac)
 void QmlBackend::dismissInvitation(int index)
 {
     const auto user = core->PsnUser();
-    if (!user || index < 0 || static_cast<size_t>(index) >= game_invitations.size() || invitation_action_future.isRunning())
+    if (!user || index < 0 || static_cast<size_t>(index) >= game_invitations.size())
         return;
     const auto ids = game_invitations[static_cast<size_t>(index)].notification_ids;
     game_invitations.erase(game_invitations.begin() + index);
@@ -3139,10 +3142,10 @@ void QmlBackend::dismissInvitation(int index)
         unread_invitations--;
     shown_invitations.removeAt(index);
     emit invitationsChanged();
-    invitation_action_stop = {};
-    invitation_action_future = QtConcurrent::run([library = core.get(), user, ids, stop = invitation_action_stop.token()] {
+    invitation_dismissals.removeIf([](const QFuture<void> &dismissal) { return dismissal.isFinished(); });
+    invitation_dismissals.append(QtConcurrent::run([library = core.get(), user, ids, stop = invitation_stop.token()] {
         static_cast<void>(library->Chiaki().consoles().dismiss_invitations(*user, ids, stop));
-    });
+    }));
 }
 
 void QmlBackend::stopTrophyWork()

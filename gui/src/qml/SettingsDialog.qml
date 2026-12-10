@@ -3007,10 +3007,7 @@ DialogView {
                             Layout.alignment: Qt.AlignHCenter
                             Layout.columnSpan: 3
                             onClicked: {
-                                Chiaki.settings.psnRefreshToken = ""
-                                Chiaki.settings.psnAuthToken = ""
-                                Chiaki.settings.psnAuthTokenExpiry = ""
-                                Chiaki.settings.psnAccountId = ""
+                                Chiaki.signOut();
                                 openPsnLogin.forceActiveFocus(Qt.TabFocusReason);
                             }
                             Material.roundedScale: Material.SmallScale

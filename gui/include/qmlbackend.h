@@ -397,6 +397,8 @@ private:
     // Joining and dismissing run apart from the polls, so a poll never refuses them
     libchiaking::platform::StopSource invitation_action_stop;
     QFuture<void> invitation_action_future;
+    // Dismissals run on their own, so several can be in flight and none holds up a join
+    QList<QFuture<void>> invitation_dismissals;
     QSet<QString> seen_invitations;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;

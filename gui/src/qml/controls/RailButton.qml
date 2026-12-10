@@ -28,12 +28,18 @@ AbstractButton {
             next.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    Keys.onUpPressed: step(-1)
-    Keys.onDownPressed: step(1)
-    Keys.onLeftPressed: leave()
-    Keys.onEscapePressed: leave()
-    Keys.onReturnPressed: clicked()
-    Keys.onEnterPressed: clicked()
+    // The rail keeps every key, so none reaches a card hidden behind it
+    Keys.onPressed: (event) => {
+        switch (event.key) {
+        case Qt.Key_Up: step(-1); break;
+        case Qt.Key_Down: step(1); break;
+        case Qt.Key_Left:
+        case Qt.Key_Escape: leave(); break;
+        case Qt.Key_Return:
+        case Qt.Key_Enter: clicked(); break;
+        }
+        event.accepted = true;
+    }
 
     ToolTip.visible: hovered && !expanded
     ToolTip.text: text
