@@ -312,6 +312,50 @@ void QmlSettings::setButtonsByPosition(bool buttonsByPosition)
     emit buttonsByPositionChanged();
 }
 
+int QmlSettings::gyroAimActivation() const
+{
+    return static_cast<int>(settings->GetGyroAimActivation());
+}
+
+void QmlSettings::setGyroAimActivation(int activation)
+{
+    settings->SetGyroAimActivation(static_cast<ChiakiGyroAimActivation>(activation));
+    emit gyroAimActivationChanged();
+}
+
+int QmlSettings::gyroAimSensitivity() const
+{
+    return settings->GetGyroAimSensitivity();
+}
+
+void QmlSettings::setGyroAimSensitivity(int percent)
+{
+    settings->SetGyroAimSensitivity(percent);
+    emit gyroAimSensitivityChanged();
+}
+
+int QmlSettings::gyroAimAntiDeadzone() const
+{
+    return settings->GetGyroAimAntiDeadzone();
+}
+
+void QmlSettings::setGyroAimAntiDeadzone(int percent)
+{
+    settings->SetGyroAimAntiDeadzone(percent);
+    emit gyroAimAntiDeadzoneChanged();
+}
+
+bool QmlSettings::gyroAimInvertY() const
+{
+    return settings->GetGyroAimInvertY();
+}
+
+void QmlSettings::setGyroAimInvertY(bool invert)
+{
+    settings->SetGyroAimInvertY(invert);
+    emit gyroAimInvertYChanged();
+}
+
 bool QmlSettings::startMicUnmuted() const
 {
     return settings->GetStartMicUnmuted();
@@ -1896,6 +1940,10 @@ void QmlSettings::refreshAllKeys()
     emit rumbleHapticsIntensityChanged();
     emit buttonsByPositionChanged();
     emit allowJoystickBackgroundEventsChanged();
+    emit gyroAimActivationChanged();
+    emit gyroAimSensitivityChanged();
+    emit gyroAimAntiDeadzoneChanged();
+    emit gyroAimInvertYChanged();
     emit startMicUnmutedChanged();
     emit showStreamStatsChanged();
     emit streamerModeChanged();
