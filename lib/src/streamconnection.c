@@ -322,6 +322,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 			CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to send heartbeat");
 		else
 			CHIAKI_LOGV(stream_connection->log, "StreamConnection sent heartbeat");
+
+		// A lost IDR may leave no video packets to trigger the receiver's retry.
+		chiaki_video_receiver_retry_idr_request(stream_connection->video_receiver);
 	}
 
 	err = chiaki_mutex_lock(&stream_connection->feedback_sender_mutex);
