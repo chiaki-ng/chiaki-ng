@@ -201,6 +201,7 @@ public:
     Q_INVOKABLE void initPsnAuth(const QUrl &url, const QJSValue &callback);
     Q_INVOKABLE void psnCancel(bool stop_thread);
     Q_INVOKABLE void refreshPsnToken();
+    Q_INVOKABLE void confirmPsnRename(const QString &duid);
     Q_INVOKABLE void beginControllerMapping(bool reset_mapping);
     Q_INVOKABLE void creatingControllerMapping(bool creating_controller_mapping);
     Q_INVOKABLE void updateButton(int chiaki_button, QString physical_button, int new_index);
@@ -237,6 +238,7 @@ signals:
     void hiddenHostsChanged();
     void psnTokenChanged();
     void psnCredsExpired();
+    void psnRenameRequested(const QString &duid);
     void autoConnectChanged();
     void wakeupStartInitiated();
     void wakeupStartFailed();
@@ -275,7 +277,14 @@ private:
     void updateControllerMappings();
     void updateDiscoveryHosts();
     void updatePsnHosts();
-    void updatePsnHostsThread();
+    struct PsnDiscovery {
+        ChiakiErrorCode error = CHIAKI_ERR_SUCCESS;
+        size_t device_count = 0;
+        QList<PsnHost> enabled;
+    };
+    static PsnDiscovery updatePsnHostsThread(const QString &token, uint32_t log_mask);
+    void applyPsnHosts(const PsnDiscovery &result);
+    void tryPsnAutoConnect();
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -308,9 +317,7 @@ private:
 #endif
     bool controller_mapping_default_mapping = false;
     bool controller_mapping_altered = false;
-    bool updating_psn_hosts = false;
-    QFutureWatcher<void> psn_hosts_watcher;
-    QFuture<void> psn_hosts_future;
+    QFutureWatcher<PsnDiscovery> *psn_hosts_watcher = nullptr;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;
     QSet<int> logged_hw_transfer_formats;
@@ -335,6 +342,7 @@ private:
     QString auto_connect_nickname = "";
     QString wakeup_nickname = "";
     bool wakeup_start = false;
+    PsnHost pending_psn_rename;
     QMap<QString, PsnHost> psn_hosts = {};
     QMap<QString, PsnHost> psn_nickname_hosts = {};
 #ifdef CHIAKI_HAVE_WEBENGINE
