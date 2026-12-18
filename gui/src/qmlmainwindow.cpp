@@ -5609,8 +5609,18 @@ bool QmlMainWindow::throttleFramePresentation(double interval_s)
     const uint64_t now_us = chiaki_time_now_monotonic_us();
     if (!next_frame_target_us)
         next_frame_target_us = now_us + interval_us;
-    while (next_frame_target_us <= now_us)
-        next_frame_target_us += interval_us;
+#if defined(Q_OS_MACOS)
+    // At 30 fps a small deadline miss should not cost another 33 ms.
+    // Submit immediately, retaining phase for small misses and rebasing after stalls.
+    if (interval_us >= 33000 && interval_us <= 33600) {
+        if (now_us > next_frame_target_us && now_us - next_frame_target_us >= interval_us / 2)
+            next_frame_target_us = now_us;
+    } else
+#endif
+    {
+        while (next_frame_target_us <= now_us)
+            next_frame_target_us += interval_us;
+    }
     const qint64 swap_to_start_gap_estimate_us = this->swap_to_start_gap_estimate_us.loadAcquire();
     const qint64 start_frame_block_estimate_us = this->start_frame_block_estimate_us.loadAcquire();
     const qint64 render_submit_estimate_us = this->render_submit_estimate_us.loadAcquire();
@@ -5749,6 +5759,8 @@ void QmlMainWindow::processDeferredSwapTask(qint64 submit_begin_us,
         const qint64 pace_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         if (pace_end_us >= pace_begin_us)
             logLatencyStats("submit_pacing_wait", pace_end_us - pace_begin_us);
+    } else {
+        throttleFramePresentation(0.0);
     }
 
     const qint64 submit_call_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -6023,7 +6035,7 @@ void QmlMainWindow::createSwapchain()
     const int swapchain_depth = 1;
     struct pl_vulkan_swapchain_params swapchain_params = {
         .surface = surface,
-        // Prefer MAILBOX for vsync (lower) latency when supported).
+        // FIFO provides display pacing when vsync is enabled.
         .present_mode = settings->GetVSyncEnabled() ? VK_PRESENT_MODE_FIFO_KHR
                                                     : VK_PRESENT_MODE_IMMEDIATE_KHR,
         .swapchain_depth = swapchain_depth,
@@ -6755,9 +6767,17 @@ void QmlMainWindow::render()
     const double present_interval_s = refresh_interval_s;
     const bool stream_active = stream_session_active.loadAcquire() != 0;
     const bool timer_owned_playback = stream_active && mixer_active;
-    const double present_submit_interval_s = timer_owned_playback
+    double present_submit_interval_s = timer_owned_playback
         ? present_interval_s
         : stream_interval_s;
+#if defined(Q_OS_MACOS)
+    // At display cadence, let MoltenVK FIFO pace the depth-one swapchain.
+    // A second clock can roll a late submit forward by a full refresh while
+    // we hold the drawable. Allow for fractional rates such as 59.94 Hz.
+    if (stream_active && render_backend == RenderBackend::Vulkan && present_vsync_enabled &&
+        present_submit_interval_s <= refresh_interval_s * 1.002)
+        present_submit_interval_s = 0.0;
+#endif
     const qint64 present_interval_us = static_cast<qint64>(qMax(1.0, vsync_duration * 1000000.0) + 0.5);
     const bool pending_overflow_waiting = hasPendingFrameOverflow();
     const bool pending_frame_waiting = snapshotQueueDepth() >= effectiveQueueDepthLimit() || hasPendingFrame();
@@ -7137,7 +7157,7 @@ void QmlMainWindow::render()
                                                             pending_frame_waiting,
                                                             pending_overflow_waiting,
                                                             present_interval_us,
-                                                            static_cast<qint64>(qMax(1.0, present_submit_interval_s * 1000000.0) + 0.5));
+                                                            static_cast<qint64>(present_submit_interval_s * 1000000.0 + 0.5));
             if (async_enqueued) {
                 async_present_completion = true;
                 present_complete_us = submit_ready_us;
