@@ -13,7 +13,6 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.metallic.chiaki.R
-import com.metallic.chiaki.common.DiscoveredDisplayHost
 import com.metallic.chiaki.common.DisplayHost
 import com.metallic.chiaki.common.ManualDisplayHost
 import com.metallic.chiaki.common.ext.inflate
@@ -68,17 +67,17 @@ class DisplayHostRecyclerViewAdapter(
 						id)
 				else
 					""
-			it.bottomInfoTextView.text = (host as? DiscoveredDisplayHost)?.discoveredHost?.let { discoveredHost ->
+			it.bottomInfoTextView.text = host.discoveredHost?.let { discoveredHost ->
 				if(discoveredHost.runningAppName != null || discoveredHost.runningAppTitleid != null)
 					context.getString(R.string.display_host_app_title_id, discoveredHost.runningAppName ?: "", discoveredHost.runningAppTitleid ?: "")
 				else
 					""
 			} ?: ""
-			it.discoveredIndicatorLayout.visibility = if(host is DiscoveredDisplayHost) View.VISIBLE else View.GONE
+			it.discoveredIndicatorLayout.visibility = if(host.discoveredHost != null) View.VISIBLE else View.GONE
 			it.stateIndicatorImageView.setImageResource(
 				when
 				{
-					host is DiscoveredDisplayHost -> when(host.discoveredHost.state)
+					host.discoveredHost != null -> when(host.discoveredHost?.state)
 					{
 						DiscoveryHost.State.STANDBY -> if(host.isPS5) R.drawable.ic_console_ps5_standby else R.drawable.ic_console_standby
 						DiscoveryHost.State.READY -> if(host.isPS5) R.drawable.ic_console_ps5_ready else R.drawable.ic_console_ready

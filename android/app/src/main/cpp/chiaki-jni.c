@@ -574,6 +574,8 @@ JNIEXPORT void JNICALL JNI_FCN(discoveryServiceCreate)(JNIEnv *env, jobject obj,
 	jclass result_class = E->GetObjectClass(env, result);
 	ChiakiErrorCode err = CHIAKI_ERR_SUCCESS;
 	ChiakiDiscoveryServiceOptions options = { 0 };
+	jstring send_host_string = NULL;
+	const char *send_host = NULL;
 
 	AndroidDiscoveryService *service = CHIAKI_NEW(AndroidDiscoveryService);
 	if(!service)
@@ -589,6 +591,10 @@ JNIEXPORT void JNICALL JNI_FCN(discoveryServiceCreate)(JNIEnv *env, jobject obj,
 	options.ping_ms = (uint64_t)E->GetLongField(env, options_obj, E->GetFieldID(env, options_class, "pingMs", "J"));
 	options.cb = android_discovery_service_cb;
 	options.cb_user = service;
+
+	send_host_string = E->GetObjectField(env, options_obj, E->GetFieldID(env, options_class, "sendHost", "Ljava/lang/String;"));
+	send_host = send_host_string ? E->GetStringUTFChars(env, send_host_string, NULL) : NULL;
+	options.send_host = (char *)send_host;
 
 	struct sockaddr *send_addr_tmp = NULL;
 	err = sockaddr_from_java(env, E->GetObjectField(env, options_obj, E->GetFieldID(env, options_class, "sendAddr", "Ljava/net/InetSocketAddress;")), &send_addr_tmp, &options.send_addr_size);
@@ -638,6 +644,8 @@ JNIEXPORT void JNICALL JNI_FCN(discoveryServiceCreate)(JNIEnv *env, jobject obj,
 
 beach:
 	free(options.send_addr);
+	if(send_host)
+		E->ReleaseStringUTFChars(env, send_host_string, send_host);
 	E->SetIntField(env, result, E->GetFieldID(env, result_class, "errorCode", "I"), (jint)err);
 	E->SetLongField(env, result, E->GetFieldID(env, result_class, "ptr", "J"), (jlong)service);
 }

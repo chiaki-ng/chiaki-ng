@@ -7,7 +7,6 @@ import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
 import com.metallic.chiaki.common.*
 import com.metallic.chiaki.discovery.DiscoveryManager
-import com.metallic.chiaki.discovery.serverMac
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -21,23 +20,21 @@ class MainViewModel(val database: AppDatabase, val preferences: Preferences): Vi
 				preferences.discoveryEnabled = active
 			}
 		}
+		viewModelScope.launch {
+			database.manualHostDao().getAll().collect { manualHosts ->
+				it.manualHosts = manualHosts.map { manualHost -> manualHost.host }.toSet()
+			}
+		}
 	}
 
 	val displayHosts by lazy {
 		combine(
 			database.manualHostDao().getAll(),
 			database.registeredHostDao().getAll(),
-			discoveryManager.discoveredHosts
-		) { manualHosts, registeredHosts, discoveredHosts ->
-			val macRegisteredHosts = registeredHosts.associateBy { it.serverMac }
-			val idRegisteredHosts = registeredHosts.associateBy { it.id }
-			discoveredHosts.map {
-				DiscoveredDisplayHost(it.serverMac?.let { mac -> macRegisteredHosts[mac] }, it)
-			} +
-			manualHosts.map {
-				ManualDisplayHost(it.registeredHost?.let { id -> idRegisteredHosts[id] }, it)
-			}
-		}.asLiveData()
+			discoveryManager.discoveredHosts,
+			discoveryManager.manualHostReplies,
+			::buildDisplayHosts
+		).asLiveData()
 	}
 
 	val discoveryActive by lazy {

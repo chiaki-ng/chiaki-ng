@@ -11,13 +11,15 @@ sealed class DisplayHost
 	abstract val name: String?
 	abstract val id: String?
 	abstract val isPS5: Boolean
+	abstract val discoveredHost: DiscoveryHost?
 
 	val isRegistered get() = registeredHost != null
+	val isStandby get() = discoveredHost?.state == DiscoveryHost.State.STANDBY
 }
 
 class DiscoveredDisplayHost(
 	override val registeredHost: RegisteredHost?,
-	val discoveredHost: DiscoveryHost
+	override val discoveredHost: DiscoveryHost
 ): DisplayHost()
 {
 	override val host get() = discoveredHost.hostAddr ?: ""
@@ -38,21 +40,22 @@ class DiscoveredDisplayHost(
 
 class ManualDisplayHost(
 	override val registeredHost: RegisteredHost?,
-	val manualHost: ManualHost
+	val manualHost: ManualHost,
+	override val discoveredHost: DiscoveryHost? = null
 ): DisplayHost()
 {
 	override val host get() = manualHost.host
-	override val name get() = registeredHost?.serverNickname
-	override val id get() = registeredHost?.serverMac?.toString()
-	override val isPS5: Boolean get() = registeredHost?.target?.isPS5 ?: false
+	override val name get() = registeredHost?.serverNickname ?: discoveredHost?.hostName
+	override val id get() = registeredHost?.serverMac?.toString() ?: discoveredHost?.hostId
+	override val isPS5: Boolean get() = registeredHost?.target?.isPS5 ?: discoveredHost?.isPS5 ?: false
 
 	override fun equals(other: Any?): Boolean =
 		if(other !is ManualDisplayHost)
 			false
 		else
-			other.manualHost == manualHost && other.registeredHost == registeredHost
+			other.manualHost == manualHost && other.registeredHost == registeredHost && other.discoveredHost == discoveredHost
 
-	override fun hashCode() = 31 * (registeredHost?.hashCode() ?: 0) + manualHost.hashCode()
+	override fun hashCode() = 31 * (31 * (registeredHost?.hashCode() ?: 0) + manualHost.hashCode()) + (discoveredHost?.hashCode() ?: 0)
 
-	override fun toString() = "ManualDisplayHost{${registeredHost}, ${manualHost}}"
+	override fun toString() = "ManualDisplayHost{${registeredHost}, ${manualHost}, ${discoveredHost}}"
 }
