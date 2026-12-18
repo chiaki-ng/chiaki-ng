@@ -30,6 +30,7 @@
 #include <QImageReader>
 #include <QProcessEnvironment>
 #include <QDesktopServices>
+#include <QtEndian>
 #include <QtConcurrent>
 #include <QTimer>
 
@@ -2517,6 +2518,19 @@ QString QmlBackend::openPsnLink()
     QDesktopServices::openUrl(url);
     url = psnLoginUrl();
     return QString(url.toEncoded());
+}
+
+QString QmlBackend::psnAccountIdFromNumber(const QString &number) const
+{
+    // Convert a numeric PSN account ID to the base64 form used for registration
+    // (8 bytes, little endian), same as scripts/psn-account-id.py
+    bool ok = false;
+    const quint64 id = number.trimmed().toULongLong(&ok, 10);
+    if (!ok || id == 0)
+        return QString();
+    const quint64 id_le = qToLittleEndian(id);
+    const QByteArray bytes(reinterpret_cast<const char *>(&id_le), sizeof(id_le));
+    return QString::fromLatin1(bytes.toBase64());
 }
 
 QString QmlBackend::openPlaceboOptionsLink()

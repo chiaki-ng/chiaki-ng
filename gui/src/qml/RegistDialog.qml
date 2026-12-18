@@ -74,29 +74,31 @@ DialogView {
                 visible: accountId.visible
             }
 
-            C.TextField {
-                id: accountId
+            // The buttons sit next to the field in a row, not inside it: Qt does not deliver
+            // clicks to children outside their parent's bounds, so as children of the field
+            // they highlighted on hover but ignored clicks.
+            RowLayout {
                 visible: !ps4_7.checked
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                placeholderText: qsTr("base64")
-                Layout.preferredWidth: 400 - loginButton.width - 10
-                KeyNavigation.priority: {
-                    if(readOnly)
-                        KeyNavigation.BeforeItem
-                    else
-                        KeyNavigation.AfterItem
+                spacing: 10
+
+                C.TextField {
+                    id: accountId
+                    echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
+                    placeholderText: qsTr("base64")
+                    Layout.preferredWidth: loginButton.visible ? 400 - loginButton.width - 10 : 400
+                    KeyNavigation.priority: {
+                        if(readOnly)
+                            KeyNavigation.BeforeItem
+                        else
+                            KeyNavigation.AfterItem
+                    }
+                    KeyNavigation.up: hostField
+                    KeyNavigation.right: loginButton
+                    KeyNavigation.down: pin
                 }
-                KeyNavigation.up: hostField
-                KeyNavigation.right: loginButton
-                KeyNavigation.down: pin
 
                 C.Button {
                     id: loginButton
-                    anchors {
-                        left: parent.right
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: 10
-                    }
                     topPadding: 18
                     bottomPadding: 18
                     text: qsTr("PSN Login")
@@ -111,11 +113,6 @@ DialogView {
                 }
                 C.Button {
                     id: lookupButton
-                    anchors {
-                        left: loginButton.right
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: 10
-                    }
                     topPadding: 18
                     bottomPadding: 18
                     text: qsTr("Public Lookup")
