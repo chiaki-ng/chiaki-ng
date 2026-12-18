@@ -6,6 +6,10 @@
 
 ## Getting Started
 
+!!! Tip "On a Mac, iPhone or iPad?"
+
+    chiaki-ng for Apple, a native app for Mac, iPhone and iPad, is currently in beta and coming soon to the App Store. See [chiaki-ng for Apple](apple/index.md) to get started.
+
 Start by visiting the [Setup section](setup/index.md){target="_blank" rel="noopener"} and following each of the subsections to learn how to setup `chiaki-ng`.
 
 ## Supporting
