@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QByteArray>
 #include <QTimer>
+#include <QDebug>
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 #include <SDL.h>
@@ -139,7 +140,7 @@ ControllerManager *ControllerManager::GetInstance()
 }
 
 ControllerManager::ControllerManager(QObject *parent)
-	: QObject(parent), creating_controller_mapping(false),
+	: QObject(parent), creating_controller_mapping(false), combo_recording_in_progress(false),
 	joystick_allow_background_events(true), dualsense_intensity(0x00), is_app_active(true)
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
@@ -240,6 +241,11 @@ void ControllerManager::creatingControllerMapping(bool creating_controller_mappi
 	this->creating_controller_mapping = creating_controller_mapping;
 }
 
+void ControllerManager::setComboRecordingInProgress(bool in_progress)
+{
+	this->combo_recording_in_progress = in_progress;
+}
+
 void ControllerManager::HandleEvents()
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
@@ -285,7 +291,6 @@ void ControllerManager::HandleEvents()
 void ControllerManager::ControllerEvent(SDL_Event event)
 {
 	int device_id;
-	bool start_updating_mapping = false;
 	switch(event.type)
 	{
 		case SDL_CONTROLLERBUTTONDOWN:
@@ -310,17 +315,35 @@ void ControllerManager::ControllerEvent(SDL_Event event)
 			break;
 #endif
 		case SDL_JOYAXISMOTION:
+			if(combo_recording_in_progress)
+				return;
 			device_id = event.jaxis.which;
 			break;
 		case SDL_JOYBUTTONDOWN:
-			start_updating_mapping = true;
+			if(combo_recording_in_progress)
+				return;
+			// Capture mode: the next button press is the answer, so don't also feed
+			// it to the running session
+			if(creating_controller_mapping)
+			{
+				open_controllers[event.jbutton.which]->StartUpdatingMapping();
+				creating_controller_mapping = false;
+				return;
+			}
 			device_id = event.jbutton.which;
 			break;
 		case SDL_JOYBUTTONUP:
 			device_id = event.jbutton.which;
 			break;
 		case SDL_JOYHATMOTION:
-			start_updating_mapping = true;
+			if(combo_recording_in_progress)
+				return;
+			if(creating_controller_mapping)
+			{
+				open_controllers[event.jhat.which]->StartUpdatingMapping();
+				creating_controller_mapping = false;
+				return;
+			}
 			device_id = event.jhat.which;
 			break;
 		default:
@@ -328,12 +351,52 @@ void ControllerManager::ControllerEvent(SDL_Event event)
 	}
 	if(!open_controllers.contains(device_id))
 		return;
-	if(creating_controller_mapping && start_updating_mapping)
+	Controller *controller = open_controllers[device_id];
+	if(combo_recording_in_progress)
 	{
-		open_controllers[device_id]->StartUpdatingMapping();
-		creating_controller_mapping = false;
+		uint combo_button = 0;
+		if(event.type == SDL_CONTROLLERBUTTONDOWN)
+		{
+			switch(event.cbutton.button)
+			{
+				case SDL_CONTROLLER_BUTTON_A: combo_button = CHIAKI_CONTROLLER_BUTTON_CROSS; break;
+				case SDL_CONTROLLER_BUTTON_B: combo_button = CHIAKI_CONTROLLER_BUTTON_MOON; break;
+				case SDL_CONTROLLER_BUTTON_X: combo_button = CHIAKI_CONTROLLER_BUTTON_BOX; break;
+				case SDL_CONTROLLER_BUTTON_Y: combo_button = CHIAKI_CONTROLLER_BUTTON_PYRAMID; break;
+				case SDL_CONTROLLER_BUTTON_DPAD_LEFT: combo_button = CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT; break;
+				case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: combo_button = CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT; break;
+				case SDL_CONTROLLER_BUTTON_DPAD_UP: combo_button = CHIAKI_CONTROLLER_BUTTON_DPAD_UP; break;
+				case SDL_CONTROLLER_BUTTON_DPAD_DOWN: combo_button = CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN; break;
+				case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: combo_button = CHIAKI_CONTROLLER_BUTTON_L1; break;
+				case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: combo_button = CHIAKI_CONTROLLER_BUTTON_R1; break;
+				case SDL_CONTROLLER_BUTTON_LEFTSTICK: combo_button = CHIAKI_CONTROLLER_BUTTON_L3; break;
+				case SDL_CONTROLLER_BUTTON_RIGHTSTICK: combo_button = CHIAKI_CONTROLLER_BUTTON_R3; break;
+				case SDL_CONTROLLER_BUTTON_START: combo_button = CHIAKI_CONTROLLER_BUTTON_OPTIONS; break;
+				case SDL_CONTROLLER_BUTTON_BACK: combo_button = CHIAKI_CONTROLLER_BUTTON_SHARE; break;
+				case SDL_CONTROLLER_BUTTON_GUIDE: combo_button = CHIAKI_CONTROLLER_BUTTON_PS; break;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+				case SDL_CONTROLLER_BUTTON_TOUCHPAD: combo_button = CHIAKI_CONTROLLER_BUTTON_TOUCHPAD; break;
+#endif
+				default: break;
+			}
+		}
+		else if(event.type == SDL_CONTROLLERAXISMOTION && event.caxis.value > 8192)
+		{
+			if(event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT)
+				combo_button = CHIAKI_CONTROLLER_ANALOG_BUTTON_L2;
+			else if(event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)
+				combo_button = CHIAKI_CONTROLLER_ANALOG_BUTTON_R2;
+		}
+		if(combo_button)
+		{
+			combo_recording_in_progress = false;
+			qInfo() << "Combo recording: captured SDL controller button" << combo_button
+					<< "from device" << device_id;
+			emit controller->NewComboButtonMapping(combo_button);
+			return;
+		}
 	}
-	open_controllers[device_id]->UpdateState(event);
+	controller->UpdateState(event);
 }
 #endif
 
@@ -450,7 +513,10 @@ void Controller::UpdateState(SDL_Event event)
 		case SDL_JOYAXISMOTION:
 			if(updating_mapping_button && enable_analog_stick_mapping)
 			{
-				emit NewButtonMapping(QString("a%1").arg(QString::number(event.jaxis.axis)));
+				if(event.jaxis.value > -8192 && event.jaxis.value < 8192)
+					return;
+				const QString direction = event.jaxis.value > 0 ? "+" : "-";
+				emit NewButtonMapping(QString("%1a%2").arg(direction).arg(event.jaxis.axis));
 				updating_mapping_button = false;
 			}
 			return;
@@ -459,8 +525,9 @@ void Controller::UpdateState(SDL_Event event)
 			{
 				emit NewButtonMapping(QString("b%1").arg(QString::number(event.jbutton.button)));
 				updating_mapping_button = false;
+				return;
 			}
-			return;
+			break;
 		case SDL_JOYBUTTONUP:
 			return;
 		case SDL_JOYHATMOTION:

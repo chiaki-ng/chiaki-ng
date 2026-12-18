@@ -290,6 +290,98 @@ void QmlSettings::setVerticalDeck(bool vertical)
 }
 #endif
 
+#ifdef CHIAKI_GUI_ENABLE_ROGALLY_NATIVE
+bool QmlSettings::rogallyEnabled() const
+{
+    return settings->GetRogallyEnabled();
+}
+
+void QmlSettings::setRogallyEnabled(bool enabled)
+{
+    settings->SetRogallyEnabled(enabled);
+    emit rogallyEnabledChanged();
+}
+
+bool QmlSettings::rogallyVerticalEnabled() const
+{
+    return settings->GetRogallyVerticalEnabled();
+}
+
+void QmlSettings::setRogallyVerticalEnabled(bool enabled)
+{
+    settings->SetRogallyVerticalEnabled(enabled);
+    emit rogallyVerticalEnabledChanged();
+}
+
+float QmlSettings::rogallyGyroDeadzone() const
+{
+    return settings->GetRogallyGyroDeadzone();
+}
+
+void QmlSettings::setRogallyGyroDeadzone(float dz)
+{
+    settings->SetRogallyGyroDeadzone(dz);
+    emit rogallyGyroDeadzoneChanged();
+}
+
+bool QmlSettings::rogallyAutoDetect() const
+{
+    return settings->GetRogallyAutoDetect();
+}
+
+void QmlSettings::setRogallyAutoDetect(bool enabled)
+{
+    settings->SetRogallyAutoDetect(enabled);
+    emit rogallyAutoDetectChanged();
+}
+#endif
+
+#ifdef CHIAKI_GUI_ENABLE_LEGION_GO_NATIVE
+bool QmlSettings::legionGoNativeEnabled() const
+{
+    return settings->GetLegionGoNativeEnabled();
+}
+
+void QmlSettings::setLegionGoNativeEnabled(bool enabled)
+{
+    settings->SetLegionGoNativeEnabled(enabled);
+    emit legionGoNativeEnabledChanged();
+}
+#endif
+
+int QmlSettings::sensorPriorityLegionGo() const
+{
+    return settings->GetSensorPriorityLegionGo();
+}
+
+void QmlSettings::setSensorPriorityLegionGo(int priority)
+{
+    settings->SetSensorPriorityLegionGo(priority);
+    emit sensorPriorityLegionGoChanged();
+}
+
+int QmlSettings::sensorPriorityRogAlly() const
+{
+    return settings->GetSensorPriorityRogAlly();
+}
+
+void QmlSettings::setSensorPriorityRogAlly(int priority)
+{
+    settings->SetSensorPriorityRogAlly(priority);
+    emit sensorPriorityRogAllyChanged();
+}
+
+int QmlSettings::sensorPrioritySDL() const
+{
+    return settings->GetSensorPrioritySDL();
+}
+
+void QmlSettings::setSensorPrioritySDL(int priority)
+{
+    settings->SetSensorPrioritySDL(priority);
+    emit sensorPrioritySDLChanged();
+}
+
 bool QmlSettings::fullscreenDoubleClick() const
 {
     return settings->GetFullscreenDoubleClickEnabled();
@@ -1761,6 +1853,19 @@ QVariantList QmlSettings::controllerMapping() const
     return out;
 }
 
+QVariantList QmlSettings::buttonCombos() const
+{
+    QVariantList combos;
+    for (int combo = 0; combo < Settings::BUTTON_COMBO_COUNT; ++combo) {
+        QVariantMap values;
+        values["firstButton"] = settings->GetButtonComboButton(combo, 0);
+        values["secondButton"] = settings->GetButtonComboButton(combo, 1);
+        values["emitButton"] = settings->GetButtonComboEmit(combo);
+        combos.append(values);
+    }
+    return combos;
+}
+
 QString QmlSettings::stringForDpadShortcut() const
 {
     QString shortcut_string = "";
@@ -1867,6 +1972,42 @@ QString QmlSettings::changeControllerKey(int button, int key)
     settings->SetControllerButtonMapping(button, qt_key);
     emit controllerMappingChanged(); // Refresh the list, otherwise it still holds the old mapping and "Reset All Keys" may not update it
     return QKeySequence(qt_key).toString();
+}
+
+uint QmlSettings::buttonComboButton(int combo, int slot) const
+{
+    return settings->GetButtonComboButton(combo, slot);
+}
+
+void QmlSettings::setButtonComboButton(int combo, int slot, uint button)
+{
+    settings->SetButtonComboButton(combo, slot, button);
+    emit buttonCombosChanged();
+}
+
+uint QmlSettings::buttonComboEmit(int combo) const
+{
+    return settings->GetButtonComboEmit(combo);
+}
+
+void QmlSettings::setButtonComboEmit(int combo, uint button)
+{
+    settings->SetButtonComboEmit(combo, button);
+    emit buttonCombosChanged();
+}
+
+void QmlSettings::resetButtonCombo(int combo)
+{
+    if (combo < 0 || combo >= Settings::BUTTON_COMBO_COUNT) {
+        qWarning() << "Ignoring reset for invalid button combo" << combo;
+        return;
+    }
+
+    settings->SetButtonComboButton(combo, 0, 0);
+    settings->SetButtonComboButton(combo, 1, 0);
+    settings->SetButtonComboEmit(combo, 0);
+    qInfo() << "Reset button combo" << combo;
+    emit buttonCombosChanged();
 }
 
 void QmlSettings::setSettings(Settings *new_settings)
