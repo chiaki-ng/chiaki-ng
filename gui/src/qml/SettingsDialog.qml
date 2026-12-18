@@ -2814,7 +2814,6 @@ DialogView {
                                 stepSize: 0.1
                                 value: Chiaki.settings.hapticOverride
                                 onMoved: Chiaki.settings.hapticOverride = value;
-                                lastInFocusChain: true
                                 Label {
                                     anchors {
                                         left: parent.right
@@ -2834,6 +2833,116 @@ DialogView {
                                 Layout.alignment: Qt.AlignRight
                                 Layout.leftMargin: 250
                                 text: qsTr("(console setting)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Gyro Aiming:")
+                            }
+
+                            C.ComboBox {
+                                id: gyroAimActivation
+                                Layout.preferredWidth: 400
+                                model: [qsTr("Off"), qsTr("Always"), qsTr("While L2 is held"), qsTr("While L1 is held")]
+                                currentIndex: Chiaki.settings.gyroAimActivation
+                                onActivated: (index) => Chiaki.settings.gyroAimActivation = index;
+                                lastInFocusChain: !gyroAimSensitivity.visible
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Off)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: Chiaki.settings.gyroAimActivation != 0
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Gyro Aim Sensitivity:")
+                            }
+
+                            C.Slider {
+                                id: gyroAimSensitivity
+                                Layout.preferredWidth: 250
+                                from: 10
+                                to: 400
+                                stepSize: 5
+                                value: Chiaki.settings.gyroAimSensitivity
+                                onMoved: Chiaki.settings.gyroAimSensitivity = value;
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: qsTr("%1 %").arg(parent.value)
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 50
+                                text: qsTr("(100 %)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: Chiaki.settings.gyroAimActivation != 0
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Gyro Aim Anti-Deadzone:")
+                            }
+
+                            C.Slider {
+                                id: gyroAimAntiDeadzone
+                                Layout.preferredWidth: 250
+                                from: 0
+                                to: 50
+                                stepSize: 1
+                                value: Chiaki.settings.gyroAimAntiDeadzone
+                                onMoved: Chiaki.settings.gyroAimAntiDeadzone = value;
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: qsTr("%1 %").arg(parent.value)
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 50
+                                text: qsTr("(15 %)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: Chiaki.settings.gyroAimActivation != 0
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Gyro Aim Invert Y:")
+                            }
+
+                            C.CheckBox {
+                                id: gyroAimInvertY
+                                text: qsTr("Tilting the controller up looks down")
+                                checked: Chiaki.settings.gyroAimInvertY
+                                onToggled: Chiaki.settings.gyroAimInvertY = checked
+                                lastInFocusChain: true
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Unchecked)")
                             }
                         }
                     }
