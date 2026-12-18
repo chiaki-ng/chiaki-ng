@@ -170,6 +170,84 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_select_single(ChiakiStopPipe *sto
 #endif
 }
 
+CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_socket_init(ChiakiStopPipeSocket *sock_wait, chiaki_socket_t fd, bool write)
+{
+	sock_wait->fd = CHIAKI_INVALID_SOCKET;
+	sock_wait->write = write;
+#ifdef _WIN32
+	sock_wait->event = WSA_INVALID_EVENT;
+#endif
+	if(CHIAKI_SOCKET_IS_INVALID(fd))
+		return CHIAKI_ERR_INVALID_DATA;
+
+#ifdef _WIN32
+	sock_wait->event = WSACreateEvent();
+	if(sock_wait->event == WSA_INVALID_EVENT)
+		return CHIAKI_ERR_UNKNOWN;
+	if(WSAEventSelect(fd, sock_wait->event, write ? FD_WRITE : FD_READ) == SOCKET_ERROR)
+	{
+		WSACloseEvent(sock_wait->event);
+		sock_wait->event = WSA_INVALID_EVENT;
+		return CHIAKI_ERR_UNKNOWN;
+	}
+#endif
+	sock_wait->fd = fd;
+	return CHIAKI_ERR_SUCCESS;
+}
+
+CHIAKI_EXPORT void chiaki_stop_pipe_socket_fini(ChiakiStopPipeSocket *sock_wait)
+{
+#ifdef _WIN32
+	if(!CHIAKI_SOCKET_IS_INVALID(sock_wait->fd))
+		WSAEventSelect(sock_wait->fd, NULL, 0);
+	if(sock_wait->event != WSA_INVALID_EVENT)
+	{
+		WSACloseEvent(sock_wait->event);
+		sock_wait->event = WSA_INVALID_EVENT;
+	}
+#endif
+	sock_wait->fd = CHIAKI_INVALID_SOCKET;
+}
+
+CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_select_socket(ChiakiStopPipe *stop_pipe, ChiakiStopPipeSocket *sock_wait, uint64_t timeout_ms)
+{
+#ifdef _WIN32
+	if(!sock_wait || CHIAKI_SOCKET_IS_INVALID(sock_wait->fd) || sock_wait->event == WSA_INVALID_EVENT)
+		return chiaki_stop_pipe_select_single(stop_pipe, CHIAKI_INVALID_SOCKET, false, timeout_ms);
+
+	WSAEVENT events[2] = { stop_pipe->event, sock_wait->event };
+	DWORD wait_ms;
+	if(timeout_ms == UINT64_MAX)
+		wait_ms = WSA_INFINITE;
+	else if(timeout_ms >= (uint64_t)WSA_INFINITE)
+		wait_ms = WSA_INFINITE - 1;
+	else
+		wait_ms = (DWORD)timeout_ms;
+
+	DWORD r = WSAWaitForMultipleEvents(2, events, FALSE, wait_ms, FALSE);
+	switch(r)
+	{
+		case WSA_WAIT_EVENT_0:
+			return CHIAKI_ERR_CANCELED;
+		case WSA_WAIT_EVENT_0 + 1:
+		{
+			WSANETWORKEVENTS net_events;
+			if(WSAEnumNetworkEvents(sock_wait->fd, sock_wait->event, &net_events) == SOCKET_ERROR)
+				return CHIAKI_ERR_UNKNOWN;
+			return CHIAKI_ERR_SUCCESS;
+		}
+		case WSA_WAIT_TIMEOUT:
+			return CHIAKI_ERR_TIMEOUT;
+		default:
+			return CHIAKI_ERR_UNKNOWN;
+	}
+#else
+	if(!sock_wait)
+		return chiaki_stop_pipe_select_single(stop_pipe, CHIAKI_INVALID_SOCKET, false, timeout_ms);
+	return chiaki_stop_pipe_select_single(stop_pipe, sock_wait->fd, sock_wait->write, timeout_ms);
+#endif
+}
+
 CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_connect(ChiakiStopPipe *stop_pipe, chiaki_socket_t fd, struct sockaddr *addr, size_t addrlen, uint64_t timeout_ms)
 {
 	int r = connect(fd, addr, (socklen_t)addrlen);

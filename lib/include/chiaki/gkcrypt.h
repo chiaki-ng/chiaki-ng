@@ -15,10 +15,14 @@ extern "C" {
 #endif
 
 #define CHIAKI_GKCRYPT_BLOCK_SIZE 0x10
-#define CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT 0x40 // 256KB
+#define CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT 0x400 // 4MB
 #define CHIAKI_GKCRYPT_GMAC_SIZE 4
 #define CHIAKI_GKCRYPT_GMAC_KEY_REFRESH_KEY_POS 45000
 #define CHIAKI_GKCRYPT_GMAC_KEY_REFRESH_IV_OFFSET 44910
+
+#ifndef CHIAKI_LIB_ENABLE_MBEDTLS
+struct evp_cipher_ctx_st;
+#endif
 
 typedef struct chiaki_key_state_t
 {
@@ -45,6 +49,17 @@ typedef struct chiaki_gkcrypt_t {
 	uint8_t key_gmac_current[CHIAKI_GKCRYPT_BLOCK_SIZE];
 	uint64_t key_gmac_index_current;
 	ChiakiLog *log;
+
+#ifndef CHIAKI_LIB_ENABLE_MBEDTLS
+	struct evp_cipher_ctx_st *key_stream_ctx;
+	struct evp_cipher_ctx_st *key_stream_thread_ctx;
+	struct evp_cipher_ctx_st *gmac_ctx;
+	ChiakiMutex key_stream_ctx_mutex;
+	ChiakiMutex gmac_ctx_mutex;
+	uint8_t gmac_ctx_key[CHIAKI_GKCRYPT_BLOCK_SIZE];
+	bool gmac_ctx_key_set;
+	bool ctx_mutexes_init;
+#endif
 } ChiakiGKCrypt;
 
 struct chiaki_session_t;
