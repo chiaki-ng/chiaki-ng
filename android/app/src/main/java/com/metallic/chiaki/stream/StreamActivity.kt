@@ -117,6 +117,8 @@ class StreamActivity : AppCompatActivity()
 
 		//viewModel.session.attachToTextureView(textureView)
 		viewModel.session.attachToSurfaceView(binding.surfaceView)
+		if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+			binding.surfaceView.setOnCapturedPointerListener { _, event -> viewModel.input.onCapturedPointerEvent(event) }
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
 		adjustStreamViewAspect()
 
@@ -214,6 +216,20 @@ class StreamActivity : AppCompatActivity()
 		super.onWindowFocusChanged(hasFocus)
 		if(hasFocus)
 			hideSystemUI()
+		// Capture the controller's touchpad so Android doesn't turn it into a mouse cursor.
+		// Focus loss releases the capture by itself.
+		if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+		{
+			if(hasFocus)
+			{
+				// Captured events go to the focused view only.
+				binding.surfaceView.isFocusableInTouchMode = true
+				binding.surfaceView.requestFocus()
+				binding.surfaceView.requestPointerCapture()
+			}
+			else
+				viewModel.input.onPointerCaptureLost()
+		}
 	}
 
 	private fun hideSystemUI()
