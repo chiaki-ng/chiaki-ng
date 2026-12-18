@@ -21,6 +21,7 @@ ChiakiErrorCode android_chiaki_audio_decoder_init(AndroidChiakiAudioDecoder *dec
 	memset(&decoder->audio_header, 0, sizeof(decoder->audio_header));
 	decoder->codec = NULL;
 	decoder->timestamp_cur = 0;
+	decoder->shutdown_output = false;
 
 	decoder->cb_user = NULL;
 	decoder->settings_cb = NULL;
@@ -32,7 +33,9 @@ ChiakiErrorCode android_chiaki_audio_decoder_init(AndroidChiakiAudioDecoder *dec
 void android_chiaki_audio_decoder_shutdown_codec(AndroidChiakiAudioDecoder *decoder)
 {
 	chiaki_mutex_lock(&decoder->codec_mutex);
-	ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, -1);
+	__atomic_store_n(&decoder->shutdown_output, true, __ATOMIC_SEQ_CST);
+	// bounded wait: with no free input buffer, waiting forever here (mutex held) hangs the app
+	ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, 1000);
 	if(codec_buf_index >= 0)
 	{
 		CHIAKI_LOGI(decoder->log, "Audio Decoder sending EOS buffer");
@@ -40,10 +43,17 @@ void android_chiaki_audio_decoder_shutdown_codec(AndroidChiakiAudioDecoder *deco
 	}
 	else
 		CHIAKI_LOGE(decoder->log, "Failed to get input buffer for shutting down Audio Decoder!");
+	AMediaCodec_stop(decoder->codec);
 	chiaki_mutex_unlock(&decoder->codec_mutex);
+	// once stopped, the output thread gets an error from the codec and sees shutdown_output.
+	// It must not take codec_mutex: the header callback calls this with the mutex held.
 	chiaki_thread_join(&decoder->output_thread, NULL);
+
+	chiaki_mutex_lock(&decoder->codec_mutex);
 	AMediaCodec_delete(decoder->codec);
 	decoder->codec = NULL;
+	__atomic_store_n(&decoder->shutdown_output, false, __ATOMIC_SEQ_CST);
+	chiaki_mutex_unlock(&decoder->codec_mutex);
 }
 
 void android_chiaki_audio_decoder_fini(AndroidChiakiAudioDecoder *decoder)
@@ -84,6 +94,11 @@ static void *android_chiaki_audio_decoder_output_thread_func(void *user)
 				CHIAKI_LOGI(decoder->log, "AMediaCodec for Audio Decoder reported EOS");
 				break;
 			}
+		}
+		else if(__atomic_load_n(&decoder->shutdown_output, __ATOMIC_SEQ_CST))
+		{
+			CHIAKI_LOGI(decoder->log, "Audio Decoder Output Thread detected shutdown after reported error");
+			break;
 		}
 	}
 
@@ -183,7 +198,7 @@ static void android_chiaki_audio_decoder_frame(uint8_t *buf, size_t buf_size, vo
 		if(codec_buf_index < 0)
 		{
 			CHIAKI_LOGE(decoder->log, "Failed to get input audio buffer");
-			return;
+			goto beach; // never leave codec_mutex locked: the next shutdown would wait on it forever
 		}
 
 		size_t codec_buf_size;
