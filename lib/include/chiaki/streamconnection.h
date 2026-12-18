@@ -61,7 +61,7 @@ typedef struct chiaki_stream_connection_t
 	ChiakiMutex feedback_sender_mutex;
 
 	/**
-	 * signaled on change of state_finished or should_stop
+	 * signaled on change of state_finished, should_stop, remote_disconnected or takion_disconnected
 	 */
 	ChiakiCond state_cond;
 
@@ -76,6 +76,11 @@ typedef struct chiaki_stream_connection_t
 	bool should_stop;
 	bool remote_disconnected;
 	char *remote_disconnect_reason;
+	/**
+	 * Takion's receive thread has ended (for example its socket failed):
+	 * nothing can be received or sent anymore.
+	 */
+	bool takion_disconnected;
 
 	double measured_bitrate;
 } ChiakiStreamConnection;
