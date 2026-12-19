@@ -879,7 +879,7 @@ QVariantList QmlBackend::hosts() const
         m["name"] = host.GetName();
         m["duid"] = host.GetDuid();
         m["address"] = "";
-        m["registered"] = true;
+        m["registered"] = isPsnHostRegistered(host);
         m["ps5"] = host.IsPS5();
         out.append(m);
     }
@@ -1436,7 +1436,8 @@ void QmlBackend::autoRegister()
     resume_session = false;
     StreamSessionConnectInfo info(
             settings,
-            server.discovery_host.target,
+            // consoles listed only via PSN are always PS5s (see updatePsnHostsThread)
+            server.discovered ? server.discovery_host.target : CHIAKI_TARGET_PS5_1,
             QString(),
             QString(),
             QByteArray(),
@@ -1479,7 +1480,7 @@ void QmlBackend::autoRegister()
 void QmlBackend::finishAutoRegister(const ChiakiRegisteredHost &host)
 {
     QString nickname(host.server_nickname);
-    if(!regist_dialog_server.discovery_host.ps5 && regist_dialog_server.discovery_host.host_name != nickname)
+    if(!regist_dialog_server.IsPS5() && regist_dialog_server.discovery_host.host_name != nickname)
     {
         emit error(tr("PS4 Console Not Main"), tr("Can't proceed...%1 is not your main PS4 console in PSN").arg(regist_dialog_server.discovery_host.host_name));
         return;
@@ -1815,7 +1816,7 @@ QmlBackend::DisplayServer QmlBackend::displayServerAt(int index) const
                 server.discovered = false;
                 server.psn_host = std::move(psn_host);
                 server.duid = i.key();
-                server.registered = true;
+                server.registered = isPsnHostRegistered(server.psn_host);
                 server.registered_host = settings->GetNicknameRegisteredHost(server.psn_host.GetName());
                 return server;
             }
@@ -2591,6 +2592,12 @@ void QmlBackend::updatePsnHosts()
     updating_psn_hosts = true;
 }
 
+bool QmlBackend::isPsnHostRegistered(const PsnHost &host) const
+{
+    // the PS4 entry is a placeholder that is only listed when a PS4 is registered
+    return !host.IsPS5() || settings->GetNicknameRegisteredHostRegistered(host.GetName());
+}
+
 void QmlBackend::updatePsnHostsThread()
 {
     QString psn_token = settings->GetPsnAuthToken();
@@ -2632,8 +2639,9 @@ void QmlBackend::updatePsnHostsThread()
         PsnHost psn_host(duid, name, ps5);
         if(!psn_nickname_hosts.contains(name))
             psn_nickname_hosts.insert(name, psn_host);
-	    if(!psn_hosts.contains(duid) && settings->GetNicknameRegisteredHostRegistered(name))
-		    psn_hosts.insert(duid, psn_host);
+        // list unregistered PS5s too, so they can be registered via PSN from outside the home network
+        if(!psn_hosts.contains(duid))
+            psn_hosts.insert(duid, psn_host);
     }
     QByteArray duid_bytes(32, 'A');
     QString duid = QString(duid_bytes.toHex());

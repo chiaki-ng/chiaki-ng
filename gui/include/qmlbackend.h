@@ -276,6 +276,7 @@ private:
     void updateDiscoveryHosts();
     void updatePsnHosts();
     void updatePsnHostsThread();
+    bool isPsnHostRegistered(const PsnHost &host) const;
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
