@@ -8,6 +8,9 @@ import org.streetpea.chiaking
 AbstractButton {
     id: tile
     property string glyph
+    // One of the icons in res/ui, shown in place of the glyph
+    property string iconName
+    readonly property int symbolHeight: iconName.length > 0 ? icon.height : glyphText.implicitHeight
     property bool prominent: false
     property int size: 108
     implicitWidth: size
@@ -48,18 +51,37 @@ AbstractButton {
         border.width: tile.visualFocus ? 2 : 1
         border.color: tile.visualFocus ? Theme.accent : Theme.edge
         opacity: tile.enabled ? 1 : 0.45
+        // Around the tile, so it shows on the accent colour too
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -5
+            visible: tile.visualFocus
+            radius: parent.radius + 5
+            color: "transparent"
+            border.width: 2
+            border.color: tile.prominent ? Theme.text : Theme.accent
+        }
         scale: tile.down ? 0.97 : 1
         Behavior on scale { NumberAnimation { duration: Theme.motionFast } }
     }
 
     contentItem: Column {
+        opacity: tile.enabled ? 1 : 0.45
         spacing: 8
-        topPadding: (tile.height - glyphText.implicitHeight - label.implicitHeight - 8) / 2
+        topPadding: (tile.height - tile.symbolHeight - label.implicitHeight - 8) / 2
+        Icon {
+            id: icon
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: tile.iconName.length > 0
+            name: tile.iconName
+            size: tile.size >= 150 ? 44 : 32
+            color: tile.prominent ? Theme.accentText : Theme.text
+        }
         Text {
             id: glyphText
             anchors.horizontalCenter: parent.horizontalCenter
             text: tile.glyph
-            visible: text.length > 0
+            visible: text.length > 0 && tile.iconName.length === 0
             font.pixelSize: 30
             color: tile.prominent ? Theme.accentText : Theme.text
         }

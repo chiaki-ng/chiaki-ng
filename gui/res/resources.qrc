@@ -19,6 +19,42 @@
     <file>l3.svg</file>
     <file>r3.svg</file>
     <file>options.svg</file>
+    <file>consoles/console-ps4.png</file>
+    <file>consoles/console-ps5.png</file>
+    <file>ui/address.svg</file>
+    <file>ui/back.svg</file>
+    <file>ui/bell.svg</file>
+    <file>ui/check.svg</file>
+    <file>ui/clock.svg</file>
+    <file>ui/close.svg</file>
+    <file>ui/consoles.svg</file>
+    <file>ui/delete.svg</file>
+    <file>ui/down.svg</file>
+    <file>ui/edit.svg</file>
+    <file>ui/forward.svg</file>
+    <file>ui/gamepad.svg</file>
+    <file>ui/globe.svg</file>
+    <file>ui/hide.svg</file>
+    <file>ui/home.svg</file>
+    <file>ui/lock.svg</file>
+    <file>ui/party.svg</file>
+    <file>ui/person.svg</file>
+    <file>ui/play.svg</file>
+    <file>ui/plus.svg</file>
+    <file>ui/qr.svg</file>
+    <file>ui/quit.svg</file>
+    <file>ui/radar-off.svg</file>
+    <file>ui/radar.svg</file>
+    <file>ui/refresh.svg</file>
+    <file>ui/search.svg</file>
+    <file>ui/settings.svg</file>
+    <file>ui/shortcut.svg</file>
+    <file>ui/signout.svg</file>
+    <file>ui/trophy.svg</file>
+    <file>ui/up.svg</file>
+    <file>ui/wake.svg</file>
+    <file>ui/warning.svg</file>
+    <file>ui/wifi.svg</file>
     <file>steam_hero.png</file>
     <file>steam_icon.png</file>
     <file>steam_landscape.png</file>

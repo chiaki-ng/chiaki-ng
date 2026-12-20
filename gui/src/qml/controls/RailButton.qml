@@ -9,9 +9,14 @@ AbstractButton {
     id: item
     property url iconSource
     property string glyph
+    // One of the icons in res/ui, shown in place of iconSource and the glyph
+    property string iconName
     property bool expanded: false
     property bool selected: false
     property string badge
+    // For one that turns something on and off instead of opening a page
+    property bool isSwitch: false
+    property bool on: false
     implicitHeight: 48
     // Reached with the keyboard and controller from the library, not by clicking
     focusPolicy: Qt.TabFocus
@@ -62,7 +67,7 @@ AbstractButton {
             Image {
                 id: icon
                 anchors.centerIn: parent
-                visible: item.iconSource.toString().length > 0
+                visible: item.iconSource.toString().length > 0 && item.iconName.length === 0
                 source: item.iconSource
                 sourceSize: Qt.size(22, 22)
                 layer.enabled: visible
@@ -72,9 +77,17 @@ AbstractButton {
                     brightness: 1
                 }
             }
+            Icon {
+                id: lineIcon
+                anchors.centerIn: parent
+                visible: item.iconName.length > 0
+                name: item.iconName
+                size: 23
+                color: item.selected ? Theme.accent : Theme.text
+            }
             Text {
                 anchors.centerIn: parent
-                visible: !icon.visible
+                visible: !icon.visible && !lineIcon.visible
                 text: item.glyph
                 font.pixelSize: 20
                 color: item.selected ? Theme.accent : Theme.text
@@ -101,16 +114,38 @@ AbstractButton {
         Text {
             anchors.left: iconBox.right
             anchors.leftMargin: 14
-            anchors.right: parent.right
+            anchors.right: item.isSwitch ? track.left : parent.right
+            anchors.rightMargin: item.isSwitch ? 8 : 0
             anchors.verticalCenter: parent.verticalCenter
             opacity: item.expanded ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Theme.motionFast } }
             text: item.text
+            textFormat: Text.PlainText
             elide: Text.ElideRight
             font.pixelSize: Theme.fontCallout
             font.weight: Font.Medium
             color: item.selected ? Theme.accent : Theme.text
+        }
+        Rectangle {
+            id: track
+            visible: item.isSwitch && item.expanded
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            width: 36
+            height: 20
+            radius: 10
+            color: item.on ? Theme.accent : Theme.controlHover
+            Rectangle {
+                width: 14
+                height: 14
+                radius: 7
+                y: 3
+                x: item.on ? parent.width - width - 3 : 3
+                color: item.on ? Theme.accentText : Theme.text
+                Behavior on x { NumberAnimation { duration: Theme.motionFast } }
+            }
         }
     }
 }

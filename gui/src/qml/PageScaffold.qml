@@ -15,6 +15,42 @@ FocusScope {
     property alias actions: actionRow.data
     property int contentWidth: 1120
     default property alias content: body.data
+    // Moves focus between everything on the page by position; controls that take arrow keys of their own get
+    // "navigate: mover.move"
+    property alias mover: mover
+    // Where the page opens
+    property Item firstFocus
+
+    // Whether nothing on the page but the back button has the focus, so it can still go to what was loaded
+    function unvisited() {
+        return StackView.status === StackView.Active && (mover.lost() || mover.focused === backButton);
+    }
+
+    // Focus on the first row of a list once it is there, or on the message's button that can do something about
+    // its absence
+    function enterList(list, message = null) {
+        const otherwise = message ? message.button : null;
+        const tried = !!message && message.tried;
+        if (message)
+            message.tried = false;
+        if (!unvisited() && !tried)
+            return;
+        Qt.callLater(() => {
+            list.forceLayout();
+            const first = list.itemAtIndex(0);
+            if (!first)
+                mover.isStop(otherwise) && mover.take(otherwise);
+            else
+                mover.take(mover.isStop(first) ? first : mover.enter(first, mover.stops(first), mover.rectOf(first)));
+        });
+    }
+
+    function restoreFocus() {
+        if (!mover.restore())
+            forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    StackView.onActivated: restoreFocus()
 
     // Leaves the page; a page with its own levels, such as a list and its details, replaces this
     function goBack() {
@@ -22,6 +58,19 @@ FocusScope {
     }
 
     Keys.onEscapePressed: goBack()
+    Keys.onPressed: (event) => {
+        if (event.key >= Qt.Key_Left && event.key <= Qt.Key_Down) {
+            mover.move(event.key);
+            event.accepted = true;
+        }
+    }
+
+    C.FocusMover {
+        id: mover
+        area: column
+        scope: page
+        preferred: page.firstFocus
+    }
 
     AmbientBackground {
         anchors.fill: parent
@@ -29,6 +78,7 @@ FocusScope {
     }
 
     ColumnLayout {
+        id: column
         anchors.fill: parent
         anchors.topMargin: 28
         anchors.bottomMargin: 24
@@ -39,11 +89,13 @@ FocusScope {
         RowLayout {
             Layout.fillWidth: true
             spacing: 18
-            C.GlassButton {
+            C.IconButton {
                 id: backButton
-                glyph: "‹"
-                fontSize: 20
+                objectName: "Back"
+                iconName: "back"
+                fontSize: 18
                 implicitWidth: 44
+                implicitHeight: 44
                 Accessible.name: qsTr("Back")
                 onClicked: page.goBack()
             }
@@ -52,6 +104,7 @@ FocusScope {
                 spacing: 4
                 Label {
                     id: titleLabel
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     font.pixelSize: Theme.fontTitle
                     font.weight: Font.DemiBold
@@ -60,6 +113,7 @@ FocusScope {
                 }
                 Label {
                     id: subtitleLabel
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     visible: text.length > 0
                     wrapMode: Text.WordWrap

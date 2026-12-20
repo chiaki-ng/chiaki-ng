@@ -7,6 +7,8 @@ TextField {
     property bool lastInFocusChain: false
     property bool sendOutput: false
     readOnly: true
+    // Set on pages that move focus by position: called with an arrow key in place of following the focus chain
+    property var navigate: null
 
     onActiveFocusChanged: {
         if (!activeFocus)
@@ -14,6 +16,11 @@ TextField {
     }
 
     Keys.onPressed: (event) => {
+        if (navigate && readOnly && event.key >= Qt.Key_Left && event.key <= Qt.Key_Down) {
+            navigate(event.key);
+            event.accepted = true;
+            return;
+        }
         switch (event.key) {
         case Qt.Key_Up:
             if (!firstInFocusChain && readOnly) {

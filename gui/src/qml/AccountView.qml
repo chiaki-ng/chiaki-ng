@@ -9,83 +9,134 @@ import "controls" as C
 // The signed-in PlayStation account: who it is, and signing in again or out.
 PageScaffold {
     id: page
-    title: Chiaki.settings.psnOnlineId || qsTr("PlayStation account")
-    subtitle: qsTr("Signed in to PlayStation Network")
-    contentWidth: 760
+    readonly property string shownName: Chiaki.settings.streamerMode ? "" : Chiaki.settings.psnOnlineId
+    readonly property var details: Chiaki.accountDetails
+    title: qsTr("PlayStation account")
+    contentWidth: 820
+    firstFocus: refreshButton
 
-    StackView.onActivated: refreshButton.forceActiveFocus(Qt.TabFocusReason)
+    StackView.onActivated: Chiaki.loadAccountDetails()
+
+    function plusText() {
+        switch (details.tier) {
+        case "premium": return qsTr("PlayStation Plus Premium");
+        case "extra": return qsTr("PlayStation Plus Extra");
+        case "essential": return qsTr("PlayStation Plus Essential");
+        default: return details.plus === true ? qsTr("PlayStation Plus") : details.plus === false ? qsTr("No PlayStation Plus") : "";
+        }
+    }
 
     ColumnLayout {
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: 14
+        spacing: 18
 
         C.GlassPanel {
             Layout.fillWidth: true
-            implicitHeight: details.implicitHeight + 40
-            radius: Theme.radiusMedium
+            implicitHeight: identity.implicitHeight + 56
+            radius: Theme.radiusLarge
             RowLayout {
-                id: details
+                id: identity
                 anchors.fill: parent
-                anchors.margins: 20
-                spacing: 18
-                Rectangle {
-                    Layout.preferredWidth: 64
-                    Layout.preferredHeight: 64
-                    radius: 32
-                    color: Theme.slate
-                    Text {
-                        anchors.centerIn: parent
-                        text: (Chiaki.settings.psnOnlineId || "?").charAt(0).toUpperCase()
-                        font.pixelSize: 28
-                        font.weight: Font.DemiBold
-                        color: Theme.text
+                anchors.margins: 28
+                spacing: 24
+                Item {
+                    Layout.preferredWidth: 96
+                    Layout.preferredHeight: 96
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: Theme.slate
+                        C.Icon {
+                            anchors.centerIn: parent
+                            visible: initial.text.length === 0
+                            name: "person"
+                            size: 48
+                        }
+                        Text {
+                            id: initial
+                            anchors.centerIn: parent
+                            text: page.shownName.charAt(0).toUpperCase()
+                            font.pixelSize: 40
+                            font.weight: Font.DemiBold
+                            color: Theme.text
+                        }
+                    }
+                    GameCover {
+                        anchors.fill: parent
+                        radius: width / 2
+                        placeholder: false
+                        source: Chiaki.settings.streamerMode ? "" : page.details.avatar || ""
                     }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: 6
                     Label {
-                        text: Chiaki.settings.psnOnlineId || qsTr("PlayStation account")
-                        font.pixelSize: Theme.fontHeadline
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: Chiaki.settings.streamerMode ? qsTr("Name hidden in streamer mode") : page.shownName || qsTr("Signed in")
+                        font.pixelSize: Theme.fontHeadline + 2
                         font.weight: Font.DemiBold
                         color: Theme.text
+                        elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        visible: plusLabel.text.length > 0
+                        implicitWidth: plusLabel.implicitWidth + 24
+                        implicitHeight: 28
+                        radius: 14
+                        color: page.details.plus ? Qt.rgba(0.95, 0.76, 0.27, 0.16) : Theme.control
+                        Text {
+                            id: plusLabel
+                            anchors.centerIn: parent
+                            text: page.plusText()
+                            font.pixelSize: Theme.fontCaption
+                            font.weight: Font.DemiBold
+                            color: page.details.plus ? "#f2c94c" : Theme.secondaryText
+                        }
                     }
                     Label {
+                        Layout.fillWidth: true
                         text: qsTr("Account ID: %1").arg(Chiaki.settings.streamerMode ? qsTr("hidden in streamer mode") : Chiaki.settings.psnAccountId)
                         font.pixelSize: Theme.fontCaption
-                        font.family: "monospace"
-                        color: Theme.secondaryText
+                        color: Theme.tertiaryText
+                        elide: Text.ElideRight
                     }
                 }
             }
         }
 
+        // Trophies, games and invitations come only with a QR code sign-in
+        Label {
+            Layout.fillWidth: true
+            visible: !Chiaki.psnPagesAvailable
+            wrapMode: Text.WordWrap
+            text: qsTr("Sign in again with a QR code to see trophies, recently played games and invitations here.")
+            font.pixelSize: Theme.fontCallout
+            color: Theme.secondaryText
+        }
+
         RowLayout {
-            Layout.topMargin: 6
             spacing: 12
             C.GlassButton {
                 id: refreshButton
-                glyph: "↻"
+                iconName: "refresh"
                 text: qsTr("Refresh consoles")
-                KeyNavigation.right: signInAgainButton
                 onClicked: {
                     Chiaki.refreshPsnToken();
                     Chiaki.loadRecentlyPlayed(true);
                 }
             }
             C.GlassButton {
-                id: signInAgainButton
+                iconName: "qr"
                 text: qsTr("Sign in again")
-                KeyNavigation.left: refreshButton
-                KeyNavigation.right: signOutButton
-                onClicked: root.showSignIn(true)
+                onClicked: root.showSignIn(false)
             }
             C.GlassButton {
-                id: signOutButton
                 destructive: true
+                iconName: "signout"
                 text: qsTr("Sign out")
-                KeyNavigation.left: signInAgainButton
                 onClicked: root.showConfirmDialog(qsTr("Sign Out"), qsTr("Sign out of PlayStation? Consoles you registered stay registered, but playing away from home and registering without a PIN need you to sign in again."), () => {
                     Chiaki.signOut();
                     root.closeDialog();

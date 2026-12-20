@@ -29,6 +29,13 @@
     <file>AccountConsolesView.qml</file>
     <file>AddConsoleView.qml</file>
     <file>ConsoleCard.qml</file>
+    <file>GameCover.qml</file>
+    <file>ControllerHint.qml</file>
+    <file>PageMessage.qml</file>
+    <file>SettingRow.qml</file>
+    <file>WaitingView.qml</file>
+    <file>RecentShelf.qml</file>
+    <file>TrophyArrangement.js</file>
     <file>ConsoleEditorView.qml</file>
     <file>AccountView.qml</file>
     <file>TrophiesView.qml</file>
@@ -44,5 +51,9 @@
     <file>controls/GlassButton.qml</file>
     <file>controls/SegmentedControl.qml</file>
     <file>controls/RailButton.qml</file>
+    <file>controls/Icon.qml</file>
+    <file>controls/IconButton.qml</file>
+    <file>controls/FocusMover.qml</file>
+    <file>controls/MessageDialog.qml</file>
   </qresource>
 </RCC>

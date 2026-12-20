@@ -129,14 +129,17 @@ class PsnHost
 	    QString duid;
 		QString name;
 		bool ps5;
+		bool remote_play = true;
 
 	public:
 		PsnHost();
-		PsnHost(const QString &duid, const QString &name, bool ps5);
+		PsnHost(const QString &duid, const QString &name, bool ps5, bool remote_play = true);
 
 		QString GetDuid() const          { return duid; }
 		QString GetName() const          { return name; }
 		bool IsPS5() const               { return ps5;  }
+		// Whether Remote Play is turned on there
+		bool GetRemotePlay() const       { return remote_play; }
 		ChiakiTarget GetTarget() const;
 
 };

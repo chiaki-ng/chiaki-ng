@@ -6,12 +6,13 @@ import QtQuick.Controls.Material
 import org.streetpea.chiaking
 
 import "controls" as C
+import "TrophyArrangement.js" as Arrangement
 
 // The account's trophies: its level and counts, every game with trophies, and one game's trophies.
 PageScaffold {
     id: page
-    title: selected < 0 ? qsTr("Trophies") : titles[selected].name
-    subtitle: selected < 0 ? "" : qsTr("%1% complete").arg(titles[selected].progress)
+    title: selected ? selected.name : qsTr("Trophies")
+    subtitle: selected ? qsTr("%1% complete").arg(selected.progress) : ""
 
     property bool loading: true
     // What went wrong loading the games, and loading one game's trophies
@@ -19,29 +20,97 @@ PageScaffold {
     property string detailFailure
     property var summary: ({})
     property var titles: []
-    // The game whose trophies show, or -1 for the list of games
-    property int selected: -1
+    // The game whose trophies show, with its index in titles, or null for the list of games
+    property var selected: null
     property bool loadingTrophies: false
     property var trophies: []
+    // Hidden trophies the user chose to see, by their place in the game
+    property var revealed: ({})
 
-    readonly property var gradeColours: ({ platinum: "#b8c4d6", gold: "#e3b23c", silver: "#b7bcc4", bronze: "#c07a4c" })
+    property string titleFilter: "all"
+    property string titleSort: "recent"
+    property bool titlesReversed: false
+    property string trophyFilter: "all"
+    property string trophySort: "game"
+    property bool trophiesReversed: false
+    // The part of the game shown, or empty for all of it
+    property string group
 
-    function goBack() {
-        if (selected >= 0) {
-            selected = -1;
-            trophies = [];
-            loadingTrophies = false;
-            detailFailure = "";
-            titleList.forceActiveFocus(Qt.TabFocusReason);
-        } else {
-            root.closeDialog();
-        }
+    readonly property var shownTitles: Arrangement.titles(titles, titleFilter, titleSort, titlesReversed)
+    readonly property var groups: Arrangement.groups(trophies)
+    readonly property var shownTrophies: Arrangement.trophies(trophies, group, trophyFilter, trophySort, trophiesReversed)
+    readonly property var gradeColours: ({ platinum: "#b8d1f2", gold: "#edc245", silver: "#c7ccd6", bronze: "#cc8045" })
+
+    function load() {
+        loading = true;
+        failure = "";
+        Chiaki.loadTrophies();
     }
 
-    StackView.onActivated: {
-        loading = true;
-        Chiaki.loadTrophies();
-        forceActiveFocus(Qt.TabFocusReason);
+    function open(title) {
+        selected = title;
+        group = "";
+        revealed = {};
+        openTitle();
+    }
+
+    function openTitle() {
+        detailFailure = "";
+        loadingTrophies = true;
+        trophies = [];
+        mover.forget();
+        Chiaki.loadTitleTrophies(selected.index);
+    }
+
+    function goBack() {
+        if (!selected) {
+            root.closeDialog();
+            return;
+        }
+        const index = selected.index;
+        selected = null;
+        trophies = [];
+        loadingTrophies = false;
+        detailFailure = "";
+        // Back on the game that was open
+        const at = shownTitles.findIndex(title => title.index === index);
+        if (at >= 0)
+            titleList.positionViewAtIndex(at, ListView.Contain);
+        Qt.callLater(() => mover.take(titleList.itemAtIndex(at)) || mover.restore());
+    }
+
+    // L1 and R1 go through the parts of a game, or the filter where there are none
+    function step(by) {
+        const next = (list, current) => list[(list.indexOf(current) + by + list.length) % list.length];
+        if (!selected)
+            titleFilter = next(Arrangement.titleFilters, titleFilter);
+        else if (groups.length > 0)
+            group = next([""].concat(groups.map(part => part.id)), group);
+        else
+            trophyFilter = next(Arrangement.trophyFilters, trophyFilter);
+        (!selected ? titleFilterControl : groups.length > 0 ? groupControl : trophyFilterControl).forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    actions: [
+        ControllerHint {
+            visible: Chiaki.controllers.length > 0 && !message.visible
+            button: "box"
+            text: qsTr("Filters")
+        }
+    ]
+
+    StackView.onActivated: if (titles.length === 0) load()
+    // Square goes to the filters from anywhere in a long list
+    Keys.onNoPressed: {
+        const filter = selected ? trophyFilterControl : titleFilterControl;
+        if (filter.visible)
+            filter.forceActiveFocus(Qt.TabFocusReason);
+    }
+    Keys.onPressed: (event) => {
+        if ((event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) && (selected ? trophies.length : titles.length) > 0) {
+            step(event.key === Qt.Key_PageUp ? -1 : 1);
+            event.accepted = true;
+        }
     }
 
     Connections {
@@ -51,32 +120,43 @@ PageScaffold {
             page.failure = error;
             page.summary = summary;
             page.titles = titles;
+            page.enterList(titleList, message);
         }
         function onTitleTrophiesLoaded(index, trophies, error) {
-            if (index !== page.selected)
+            if (!page.selected || index !== page.selected.index)
                 return;
             page.loadingTrophies = false;
             page.detailFailure = error;
-            page.trophies = trophies;
-            trophyList.forceActiveFocus(Qt.TabFocusReason);
+            page.trophies = trophies.map((trophy, place) => Object.assign({}, trophy, { place: place }));
+            page.enterList(trophyList, message);
         }
     }
 
+    function dateText(ms) {
+        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
+    }
+
+    component Grade: C.Icon {
+        property string grade
+        name: "trophy"
+        size: 18
+        color: page.gradeColours[grade] || Theme.text
+    }
+
     component Counts: Row {
+        id: countsRow
         property var counts: ({})
-        spacing: 14
+        property int iconSize: 18
+        spacing: 16
         Repeater {
             model: ["platinum", "gold", "silver", "bronze"]
             delegate: Row {
                 required property string modelData
                 spacing: 6
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 10; height: 10; radius: 5
-                    color: page.gradeColours[parent.modelData]
-                }
+                Grade { grade: parent.modelData; size: countsRow.iconSize; anchors.verticalCenter: parent.verticalCenter }
                 Text {
-                    text: String(parent.parent.counts[parent.modelData] || 0)
+                    text: Number(countsRow.counts[parent.modelData] || 0).toLocaleString(Qt.locale(), "f", 0)
+                    anchors.verticalCenter: parent.verticalCenter
                     font.pixelSize: Theme.fontCallout
                     font.weight: Font.DemiBold
                     color: Theme.text
@@ -85,54 +165,123 @@ PageScaffold {
         }
     }
 
-    BusyIndicator {
-        anchors.centerIn: parent
-        visible: page.loading || page.loadingTrophies
-        running: visible
-        Material.accent: Theme.accent
+    component Bar: Rectangle {
+        property real value: 0
+        implicitHeight: 6
+        radius: 3
+        color: Theme.control
+        Rectangle {
+            height: parent.height
+            width: parent.value > 0 ? Math.max(height, parent.width * Math.min(100, parent.value) / 100) : 0
+            radius: 3
+            color: Theme.accent
+        }
     }
 
-    Label {
+    component Choice: C.SegmentedControl {
+        property var values: []
+        property string value
+        signal chosen(string value)
+        leavesAtEnds: true
+        currentIndex: Math.max(0, values.indexOf(value))
+        onValueChanged: currentIndex = Math.max(0, values.indexOf(value))
+        onActivated: (index) => chosen(values[index])
+    }
+
+    component Reverse: C.IconButton {
+        property bool reversed
+        iconName: reversed ? "up" : "down"
+        name: reversed ? qsTr("Reversed order") : qsTr("Reverse the order")
+    }
+
+    // A row that can be pressed, with the focus look
+    component ListRow: AbstractButton {
+        id: listRow
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        padding: 0
+        Keys.onReturnPressed: clicked()
+        background: C.GlassPanel {
+            radius: Theme.radiusMedium
+            raised: listRow.hovered || listRow.visualFocus
+            border.width: listRow.visualFocus ? 2 : 1
+            border.color: listRow.visualFocus ? Theme.accent : Theme.edge
+        }
+    }
+
+    PageMessage {
+        id: message
         anchors.centerIn: parent
-        readonly property string shown: page.selected < 0 ? page.failure : page.detailFailure
-        visible: !page.loading && !page.loadingTrophies && shown.length > 0
-        text: shown
-        font.pixelSize: Theme.fontBody
-        color: Theme.danger
+        readonly property string wrong: page.selected ? page.detailFailure : page.failure
+        visible: busy || failed || (!page.selected && page.titles.length === 0) || (!!page.selected && page.trophies.length === 0)
+        busy: page.selected ? page.loadingTrophies : page.loading
+        failed: wrong.length > 0
+        iconName: "trophy"
+        text: busy ? qsTr("Loading trophies") : wrong || (page.selected ? qsTr("This game has no trophies.") : qsTr("No trophies yet. Trophies you earn in games show up here."))
+        buttonText: !failed ? "" : Chiaki.psnPagesAvailable ? qsTr("Try again") : qsTr("Sign in")
+        onClicked: !Chiaki.psnPagesAvailable ? root.showSignIn(false) : page.selected ? page.openTitle() : page.load()
     }
 
     // The games
     ColumnLayout {
         anchors.fill: parent
-        visible: !page.loading && page.selected < 0 && page.failure.length === 0
+        visible: !page.loading && !page.selected && page.failure.length === 0 && page.titles.length > 0
         spacing: 16
 
         C.GlassPanel {
             Layout.fillWidth: true
-            implicitHeight: 92
-            radius: Theme.radiusMedium
+            implicitHeight: 100
+            radius: Theme.radiusLarge
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 22
-                anchors.rightMargin: 22
+                anchors.leftMargin: 26
+                anchors.rightMargin: 28
                 spacing: 22
                 ColumnLayout {
-                    spacing: 2
+                    spacing: 8
                     Label {
                         text: qsTr("Level %1").arg(page.summary.level || 0)
                         font.pixelSize: Theme.fontHeadline
                         font.weight: Font.DemiBold
                         color: Theme.text
                     }
-                    ProgressBar {
-                        Layout.preferredWidth: 220
-                        from: 0; to: 100
-                        value: page.summary.progress || 0
-                        Material.accent: Theme.accent
+                    RowLayout {
+                        spacing: 12
+                        Bar { Layout.preferredWidth: 220; value: page.summary.progress || 0 }
+                        Label {
+                            text: qsTr("%1% to level %2").arg(page.summary.progress || 0).arg((page.summary.level || 0) + 1)
+                            font.pixelSize: Theme.fontCaption
+                            color: Theme.secondaryText
+                        }
                     }
                 }
                 Item { Layout.fillWidth: true }
-                Counts { counts: page.summary.earned || ({}) }
+                Counts { counts: page.summary.earned || ({}); iconSize: 24; spacing: 24 }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Choice {
+                id: titleFilterControl
+                objectName: "Games"
+                values: Arrangement.titleFilters
+                model: [qsTr("All"), qsTr("In progress"), qsTr("Completed"), qsTr("Not started")]
+                value: page.titleFilter
+                onChosen: (value) => page.titleFilter = value
+            }
+            Item { Layout.fillWidth: true }
+            Choice {
+                objectName: "SortGames"
+                values: Arrangement.titleSorts
+                model: [qsTr("Recent"), qsTr("Progress"), qsTr("Name")]
+                value: page.titleSort
+                onChosen: (value) => page.titleSort = value
+            }
+            Reverse {
+                reversed: page.titlesReversed
+                onClicked: page.titlesReversed = !page.titlesReversed
             }
         }
 
@@ -142,132 +291,262 @@ PageScaffold {
             Layout.fillHeight: true
             clip: true
             spacing: 10
-            model: page.titles
-            focus: true
-            keyNavigationEnabled: true
-            Keys.onReturnPressed: currentItem && currentItem.open()
-            delegate: C.GlassPanel {
+            cacheBuffer: 1000
+            keyNavigationEnabled: false
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            model: page.shownTitles
+
+            Label {
+                anchors.centerIn: parent
+                visible: page.shownTitles.length === 0
+                text: qsTr("No games match these choices.")
+                font.pixelSize: Theme.fontBody
+                color: Theme.secondaryText
+            }
+
+            delegate: ListRow {
                 id: row
                 required property var modelData
-                required property int index
                 width: ListView.view.width
-                height: 84
-                radius: Theme.radiusMedium
-                highlighted: ListView.isCurrentItem && titleList.activeFocus
-                function open() {
-                    page.selected = index;
-                    page.detailFailure = "";
-                    page.loadingTrophies = true;
-                    page.trophies = [];
-                    Chiaki.loadTitleTrophies(index);
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: row.open()
-                }
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 20
-                    spacing: 16
-                    Image {
-                        Layout.preferredWidth: 56
-                        Layout.preferredHeight: 56
+                height: 92
+                text: modelData.name
+                onClicked: page.open(modelData)
+                contentItem: RowLayout {
+                    spacing: 18
+                    GameCover {
+                        Layout.leftMargin: 14
+                        Layout.preferredWidth: 64
+                        Layout.preferredHeight: 64
                         source: row.modelData.icon
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: true
-                        sourceSize: Qt.size(112, 112)
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 4
+                        spacing: 7
                         Label {
                             Layout.fillWidth: true
                             text: row.modelData.name
+                            textFormat: Text.PlainText
                             font.pixelSize: Theme.fontBody
                             font.weight: Font.DemiBold
                             color: Theme.text
                             elide: Text.ElideRight
                         }
-                        ProgressBar {
-                            Layout.preferredWidth: 200
-                            from: 0; to: 100
-                            value: row.modelData.progress
-                            Material.accent: Theme.accent
+                        Row {
+                            spacing: 8
+                            Repeater {
+                                model: row.modelData.platforms || []
+                                Rectangle {
+                                    required property string modelData
+                                    width: platformText.implicitWidth + 14
+                                    height: 20
+                                    radius: 6
+                                    color: Theme.control
+                                    Text {
+                                        id: platformText
+                                        anchors.centerIn: parent
+                                        text: parent.modelData
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                        color: Theme.secondaryText
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: row.modelData.lastUpdated !== undefined
+                                text: row.modelData.lastUpdated !== undefined ? page.dateText(row.modelData.lastUpdated) : ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                font.pixelSize: Theme.fontCaption
+                                color: Theme.tertiaryText
+                            }
                         }
                     }
                     Counts { counts: row.modelData.earned }
+                    ColumnLayout {
+                        Layout.preferredWidth: 110
+                        Layout.maximumWidth: 110
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 22
+                        spacing: 7
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("%1%").arg(row.modelData.progress)
+                            font.pixelSize: Theme.fontCallout
+                            font.weight: Font.DemiBold
+                            color: row.modelData.progress >= 100 ? Theme.accent : Theme.text
+                        }
+                        Bar { Layout.fillWidth: true; value: row.modelData.progress }
+                    }
                 }
             }
         }
     }
 
     // One game's trophies
-    ListView {
-        id: trophyList
+    ColumnLayout {
         anchors.fill: parent
-        visible: page.selected >= 0 && !page.loadingTrophies && page.detailFailure.length === 0
-        keyNavigationEnabled: true
-        clip: true
-        spacing: 8
-        model: page.trophies
-        delegate: C.GlassPanel {
-            id: trophy
-            required property var modelData
-            readonly property bool secret: modelData.hidden && !modelData.earned
-            width: ListView.view.width
-            height: 76
-            radius: Theme.radiusSmall
-            opacity: modelData.earned ? 1 : 0.7
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 18
-                spacing: 14
-                Image {
-                    Layout.preferredWidth: 52
-                    Layout.preferredHeight: 52
-                    source: trophy.secret ? "" : trophy.modelData.icon
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    sourceSize: Qt.size(104, 104)
+        visible: !!page.selected && !page.loadingTrophies && page.detailFailure.length === 0 && page.trophies.length > 0
+        spacing: 14
+
+        Flickable {
+            Layout.fillWidth: true
+            implicitHeight: groupControl.height
+            contentWidth: groupControl.width
+            visible: page.groups.length > 0
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Choice {
+                id: groupControl
+                objectName: "Groups"
+                values: [""].concat(page.groups.map(part => part.id))
+                model: [qsTr("All")].concat(page.groups.map(part => part.name))
+                value: page.group
+                onChosen: (value) => page.group = value
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Choice {
+                id: trophyFilterControl
+                objectName: "Trophies"
+                values: Arrangement.trophyFilters
+                model: [qsTr("All"), qsTr("Earned"), qsTr("Not earned")]
+                value: page.trophyFilter
+                onChosen: (value) => page.trophyFilter = value
+            }
+            Item { Layout.fillWidth: true }
+            Choice {
+                objectName: "SortTrophies"
+                values: Arrangement.trophySorts
+                model: [qsTr("Default"), qsTr("Grade"), qsTr("Rarity"), qsTr("Recently earned"), qsTr("Name")]
+                value: page.trophySort
+                onChosen: (value) => page.trophySort = value
+            }
+            Reverse {
+                reversed: page.trophiesReversed
+                onClicked: page.trophiesReversed = !page.trophiesReversed
+            }
+        }
+
+        ListView {
+            id: trophyList
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            keyNavigationEnabled: false
+            cacheBuffer: 1000
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            clip: true
+            spacing: 8
+            model: page.shownTrophies
+
+            Label {
+                anchors.centerIn: parent
+                visible: page.shownTrophies.length === 0
+                text: qsTr("No trophies match these choices.")
+                font.pixelSize: Theme.fontBody
+                color: Theme.secondaryText
+            }
+
+            delegate: ListRow {
+                id: trophy
+                required property var modelData
+                readonly property bool secret: modelData.hidden && !modelData.earned && !page.revealed[modelData.place]
+                width: ListView.view.width
+                height: 88
+                text: secret ? qsTr("Hidden trophy") : modelData.name
+                onClicked: {
+                    if (!secret)
+                        return;
+                    const seen = Object.assign({}, page.revealed);
+                    seen[modelData.place] = true;
+                    page.revealed = seen;
                 }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Label {
-                        Layout.fillWidth: true
-                        text: trophy.secret ? qsTr("Hidden trophy") : trophy.modelData.name
-                        font.pixelSize: Theme.fontCallout
-                        font.weight: Font.DemiBold
-                        color: Theme.text
-                        elide: Text.ElideRight
+                contentItem: RowLayout {
+                    spacing: 16
+                    Item {
+                        Layout.leftMargin: 14
+                        Layout.preferredWidth: 60
+                        Layout.preferredHeight: 60
+                        opacity: trophy.modelData.earned ? 1 : 0.55
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 12
+                            color: Theme.control
+                            C.Icon {
+                                anchors.centerIn: parent
+                                name: trophy.secret ? "lock" : "trophy"
+                                size: 28
+                                color: trophy.secret ? Theme.secondaryText : page.gradeColours[trophy.modelData.grade]
+                            }
+                        }
+                        GameCover {
+                            anchors.fill: parent
+                            placeholder: false
+                            source: trophy.secret ? "" : trophy.modelData.icon
+                        }
                     }
-                    Label {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: trophy.secret ? qsTr("Keep playing to find out.") : trophy.modelData.detail
-                        font.pixelSize: Theme.fontCaption
-                        color: Theme.secondaryText
-                        elide: Text.ElideRight
+                        spacing: 4
+                        Label {
+                            Layout.fillWidth: true
+                            text: trophy.text
+                            textFormat: Text.PlainText
+                            font.pixelSize: Theme.fontCallout + 1
+                            font.weight: Font.DemiBold
+                            color: trophy.modelData.earned ? Theme.text : Theme.secondaryText
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: trophy.secret ? qsTr("Press to reveal what this trophy is for.") : trophy.modelData.detail
+                            font.pixelSize: Theme.fontCaption
+                            color: Theme.secondaryText
+                            elide: Text.ElideRight
+                        }
+                        RowLayout {
+                            visible: !trophy.secret && !trophy.modelData.earned && trophy.modelData.target > 0
+                            spacing: 10
+                            Bar {
+                                Layout.preferredWidth: 160
+                                value: trophy.modelData.target > 0 ? 100 * trophy.modelData.progress / trophy.modelData.target : 0
+                            }
+                            Label {
+                                text: qsTr("%1 of %2").arg(trophy.modelData.progress || 0).arg(trophy.modelData.target || 0)
+                                font.pixelSize: 12
+                                color: Theme.tertiaryText
+                            }
+                        }
                     }
-                }
-                Label {
-                    visible: trophy.modelData.earnedRate !== undefined
-                    text: qsTr("%1% of players").arg(Number(trophy.modelData.earnedRate || 0).toFixed(1))
-                    font.pixelSize: Theme.fontCaption
-                    color: Theme.tertiaryText
-                }
-                Rectangle {
-                    Layout.preferredWidth: 14
-                    Layout.preferredHeight: 14
-                    radius: 7
-                    color: page.gradeColours[trophy.modelData.grade]
-                }
-                Label {
-                    text: trophy.modelData.earned ? "✓" : ""
-                    font.pixelSize: 18
-                    color: Theme.ready
+                    ColumnLayout {
+                        Layout.rightMargin: 4
+                        spacing: 4
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            visible: trophy.modelData.earned
+                            text: trophy.modelData.earnedAt !== undefined ? qsTr("Earned %1").arg(page.dateText(trophy.modelData.earnedAt)) : qsTr("Earned")
+                            font.pixelSize: Theme.fontCaption
+                            font.weight: Font.DemiBold
+                            color: Theme.ready
+                        }
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            visible: trophy.modelData.earnedRate !== undefined
+                            text: qsTr("%1% of players").arg(Number(trophy.modelData.earnedRate || 0).toFixed(1))
+                            font.pixelSize: Theme.fontCaption
+                            color: Theme.tertiaryText
+                        }
+                    }
+                    Grade {
+                        Layout.rightMargin: 20
+                        grade: trophy.modelData.grade
+                        size: 28
+                        opacity: trophy.modelData.earned ? 1 : 0.5
+                    }
                 }
             }
         }

@@ -174,10 +174,11 @@ PsnHost::PsnHost()
 	ps5 = false;
 }
 
-PsnHost::PsnHost(const QString &duid, const QString &name, bool ps5)
+PsnHost::PsnHost(const QString &duid, const QString &name, bool ps5, bool remote_play)
 	: duid(duid),
 	name(name),
-	ps5(ps5)
+	ps5(ps5),
+	remote_play(remote_play)
 {
 }
 

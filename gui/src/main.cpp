@@ -24,6 +24,10 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <SDL3/SDL_main.h>
 
 #include <clicommands.h>
+#include <consolelist.h>
+#include <launchrequest.h>
+#include <linkserver.h>
+#include <qmlbackend.h>
 
 
 #define REGIST_KEY_SIZE 16
@@ -39,6 +43,7 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <QCommandLineParser>
 #include <QMap>
 #include <QSurfaceFormat>
+#include <QTimer>
 
 Q_DECLARE_METATYPE(ChiakiLogLevel)
 
@@ -48,7 +53,7 @@ Q_IMPORT_PLUGIN(SDInputContextPlugin)
 #endif
 
 int RunStream(QGuiApplication &app, const StreamSessionConnectInfo &connect_info);
-int RunMain(QGuiApplication &app, Settings *settings, bool exit_app_on_stream_exit);
+int RunMain(QGuiApplication &app, Settings *settings, bool exit_app_on_stream_exit, LinkOpener &links, const std::optional<RegisteredHost> &console = std::nullopt, const LaunchOptions &options = {});
 
 int real_main(int argc, char *argv[])
 {
@@ -129,6 +134,10 @@ int real_main(int argc, char *argv[])
 	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking.svg"));
 #endif
 
+	// macOS hands links over as events, which can come before anything else does
+	LinkOpener links;
+	app.installEventFilter(&links);
+
 	QCommandLineParser parser;
 	parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsPositionalArguments);
 	parser.addHelpOption();
@@ -141,7 +150,7 @@ int real_main(int argc, char *argv[])
 	parser.addPositionalArgument("command", cmds.join(", "));
 	parser.addPositionalArgument("nickname", "Needed for stream command to get credentials for connecting. "
 			"Use 'list' to get the nickname.");
-	parser.addPositionalArgument("host", "Address to connect to (when using the stream command).");
+	parser.addPositionalArgument("host", "Address to connect to (when using the stream command). Leave it out to have chiaki-ng find the console on your network or over the internet.");
 
 	QCommandLineOption profile_option("profile", "", "profile", "Configuration profile");
 	parser.addOption(profile_option);
@@ -187,20 +196,31 @@ int real_main(int argc, char *argv[])
 	if(!parser.isSet(profile_option))
 		use_alt_settings = true;
 
+	// What is set and registered, the same for every way of starting a stream
+	Settings *active_settings = use_alt_settings ? &alt_settings : &settings;
 	if(parser.isSet(opengl_option))
 	{
-		Settings *active_settings = use_alt_settings ? &alt_settings : &settings;
 		active_settings->SetRenderBackend(RenderBackend::OpenGL);
 		active_settings->SetVulkanStartupPending(false);
 		active_settings->Sync();
 	}
 
+	if(args.length() == 1 && IsAppLink(args[0]))
+	{
+#ifndef Q_OS_MACOS
+		// The copy that is already open asks about it
+		if(!parser.isSet(profile_option) && LinkServer::HandOver(args[0]))
+			return 0;
+#endif
+		links.Open(args[0]);
+		args.clear();
+	}
 	if(args.length() == 0)
-		return RunMain(app, use_alt_settings ? &alt_settings : &settings, exit_app_on_stream_exit);
+		return RunMain(app, active_settings, exit_app_on_stream_exit, links);
 
 	if(args[0] == "list")
 	{
-		for(const auto &host : settings.GetRegisteredHosts())
+		for(const auto &host : active_settings->GetRegisteredHosts())
 			printf("Host: %s \n", host.GetServerNickname().toLocal8Bit().constData());
 		return 0;
 	}
@@ -209,11 +229,29 @@ int real_main(int argc, char *argv[])
 		if(args.length() < 2)
 			parser.showHelp(1);
 
+		QString problem;
+		const auto options = ParseLaunchOptions(parser.isSet(fullscreen_option), parser.isSet(zoom_option), parser.isSet(stretch_option), parser.value(passcode_option), &problem);
+		if(!options)
+		{
+			printf("%s\n", problem.toLocal8Bit().constData());
+			return 1;
+		}
+		// Without an address the app finds the console itself, at home or over the internet
+		if(args.length() == 2 && parser.value(regist_key_option).isEmpty() && parser.value(morning_option).isEmpty())
+		{
+			const auto console = ConsoleToLaunch(active_settings->GetRegisteredHosts(), args[1], &problem);
+			if(!console)
+			{
+				printf("%s\n", problem.toLocal8Bit().constData());
+				return 1;
+			}
+			return RunMain(app, active_settings, exit_app_on_stream_exit, links, console, *options);
+		}
+
 		//QString host = args[sizeof(args) -1]; //the ip is always the last param for stream
 		QString host = args[args.size()-1];
 		QByteArray morning;
 		QByteArray regist_key;
-		QString initial_login_passcode;
 		ChiakiTarget target = CHIAKI_TARGET_PS4_10;
 
 		if(parser.value(regist_key_option).isEmpty() && parser.value(morning_option).isEmpty())
@@ -221,23 +259,15 @@ int real_main(int argc, char *argv[])
 			if(args.length() < 3)
 				parser.showHelp(1);
 
-			bool found = false;
-			for(const auto &temphost : settings.GetRegisteredHosts())
+			const auto console = ConsoleToLaunch(active_settings->GetRegisteredHosts(), args[1], &problem);
+			if(!console)
 			{
-				if(temphost.GetServerNickname() == args[1])
-				{
-					found = true;
-					morning = temphost.GetRPKey();
-					regist_key = temphost.GetRPRegistKey();
-					target = temphost.GetTarget();
-					break;
-				}
-			}
-			if(!found)
-			{
-				printf("No configuration found for '%s'\n", args[1].toLocal8Bit().constData());
+				printf("%s\n", problem.toLocal8Bit().constData());
 				return 1;
 			}
+			morning = console->GetRPKey();
+			regist_key = console->GetRPRegistKey();
+			target = console->GetTarget();
 		}
 		else
 		{
@@ -261,34 +291,14 @@ int real_main(int argc, char *argv[])
 				return 1;
 			}
 		}
-		if ((parser.isSet(stretch_option) && (parser.isSet(zoom_option) || parser.isSet(fullscreen_option))) || (parser.isSet(zoom_option) && parser.isSet(fullscreen_option)))
-		{
-			printf("Must choose between fullscreen, zoom or stretch option.");
-			return 1;
-		}
-		if(parser.value(passcode_option).isEmpty())
-		{
-			//Set to empty if it wasn't given by user.
-			initial_login_passcode = QString("");
-		}
-		else
-		{
-			initial_login_passcode = parser.value(passcode_option);
-			if(initial_login_passcode.length() != 4)
-			{
-				printf("Login passcode must be 4 digits. You entered %" PRIdQSIZETYPE "digits)\n", initial_login_passcode.length());
-				return 1;
-			}
-		}
-		
 		StreamSessionConnectInfo connect_info(
-				use_alt_settings ? &alt_settings : &settings,
+				active_settings,
 				target,
 				std::move(host),
 				QString(),
 				std::move(regist_key),
 				std::move(morning),
-				std::move(initial_login_passcode),
+				QString(options->passcode),
 				QString(),
 				false,
 				parser.isSet(fullscreen_option),
@@ -307,10 +317,24 @@ int real_main(int argc, char *argv[])
 	}
 }
 
-int RunMain(QGuiApplication &app, Settings *settings, bool exit_app_on_stream_exit)
+int RunMain(QGuiApplication &app, Settings *settings, bool exit_app_on_stream_exit, LinkOpener &links, const std::optional<RegisteredHost> &console, const LaunchOptions &options)
 {
 	QmlMainWindow main_window(settings, exit_app_on_stream_exit);
 	main_window.show();
+	QObject::connect(&links, &LinkOpener::opened, main_window.getBackend(), [&main_window](const QString &link) {
+		main_window.raise();
+		main_window.requestActivate();
+		main_window.getBackend()->openLink(link);
+	});
+	// Before anything can be found for a console set to connect at launch, which this one goes before
+	if(console)
+		main_window.getBackend()->launchConsole(console->GetServerMAC(), options);
+	QTimer::singleShot(0, main_window.getBackend(), [&links] { links.Start(); });
+#ifndef Q_OS_MACOS
+	LinkServer link_server;
+	QObject::connect(&link_server, &LinkServer::received, &links, &LinkOpener::Open);
+	link_server.Listen();
+#endif
 	return app.exec();
 }
 

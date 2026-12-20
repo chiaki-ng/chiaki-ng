@@ -39,15 +39,15 @@ PageScaffold {
         const started = Chiaki.registerAccountConsole(console.duid, console.name, console.ps5, function(message, ok, done) {
             if (!done) {
                 if (message && live.alive)
-                    page.progress = message.replace(/^\[[IE]\] /, "");
+                    page.progress = message;
                 return;
             }
             if (live.alive)
                 page.registering = "";
             if (ok) {
-                root.showInfoDialog(qsTr("Console registered"), qsTr("%1 is registered and ready to play.").arg(console.name));
                 if (live.alive)
-                    page.load();
+                    page.consoles = page.consoles.map(other => other.duid === console.duid ? Object.assign({}, other, { registered: true }) : other);
+                root.showInfoDialog(qsTr("Console registered"), qsTr("%1 is registered and ready to play.").arg(console.name));
             } else {
                 root.showInfoDialog(qsTr("Registration failed"), message || qsTr("The console could not be registered."));
             }
@@ -56,9 +56,15 @@ PageScaffold {
             registering = "";
     }
 
-    StackView.onActivated: {
-        load();
+    firstFocus: generation
+    StackView.onActivated: load()
+    // L1 and R1 go between PS5 and PS4
+    Keys.onPressed: (event) => {
+        if ((event.key !== Qt.Key_PageUp && event.key !== Qt.Key_PageDown) || registering.length > 0)
+            return;
         generation.forceActiveFocus(Qt.TabFocusReason);
+        generation.choose(1 - generation.currentIndex);
+        event.accepted = true;
     }
 
     Connections {
@@ -69,6 +75,7 @@ PageScaffold {
             page.loading = false;
             page.failure = error;
             page.consoles = consoles;
+            page.enterList(list, message);
         }
     }
 
@@ -78,13 +85,14 @@ PageScaffold {
 
         C.SegmentedControl {
             id: generation
+            objectName: "Generation"
+            enabled: page.registering.length === 0
             model: ["PS5", "PS4"]
             currentIndex: page.ps5 ? 0 : 1
             onActivated: (index) => {
                 page.ps5 = index === 0;
                 page.load();
             }
-            KeyNavigation.down: list.visible ? list : retryButton
         }
 
         Label {
@@ -96,33 +104,19 @@ PageScaffold {
             color: Theme.secondaryText
         }
 
-        BusyIndicator {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 40
-            visible: page.loading
-            running: visible
-            Material.accent: Theme.accent
-        }
-
-        ColumnLayout {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 40
-            visible: !page.loading && (page.failure.length > 0 || page.consoles.length === 0)
-            spacing: 16
-            Label {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.maximumWidth: 560
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: page.failure.length > 0 ? page.failure : qsTr("No consoles were found on your PlayStation account.")
-                font.pixelSize: Theme.fontBody
-                color: page.failure.length > 0 ? Theme.danger : Theme.secondaryText
-            }
-            C.GlassButton {
-                id: retryButton
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Try again")
-                KeyNavigation.up: generation
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: !list.visible
+            PageMessage {
+                id: message
+                anchors.centerIn: parent
+                busy: page.loading
+                failed: page.failure.length > 0
+                iconName: "consoles"
+                text: page.loading ? qsTr("Looking for consoles on your account") : page.failure || qsTr("No consoles were found on your PlayStation account.")
+                buttonText: qsTr("Try again")
+                button.iconName: "refresh"
                 onClicked: page.load()
             }
         }
@@ -135,20 +129,16 @@ PageScaffold {
             model: page.consoles
             spacing: 12
             clip: true
-            keyNavigationEnabled: true
-            KeyNavigation.up: generation
+            keyNavigationEnabled: false
+            cacheBuffer: 800
             delegate: C.GlassPanel {
                 id: row
                 required property var modelData
                 required property int index
                 readonly property bool busy: page.registering === modelData.duid
-                readonly property bool available: modelData.remotePlayEnabled && !modelData.registered && page.registering.length === 0
                 width: ListView.view.width
                 height: 96
                 radius: Theme.radiusLarge - 4
-                highlighted: ListView.isCurrentItem && list.activeFocus
-
-                Keys.onReturnPressed: if (available) page.register(modelData)
 
                 RowLayout {
                     anchors.fill: parent
@@ -156,10 +146,12 @@ PageScaffold {
                     anchors.rightMargin: 20
                     spacing: 18
                     Image {
-                        Layout.preferredWidth: 64
-                        Layout.preferredHeight: 64
-                        source: "image://svg/console-ps" + (row.modelData.ps5 ? "5" : "4") + "#light_on"
-                        sourceSize: Qt.size(128, 128)
+                        Layout.preferredWidth: 54
+                        Layout.preferredHeight: 76
+                        source: "qrc:/icons/consoles/console-ps" + (row.modelData.ps5 ? "5" : "4") + ".png"
+                        sourceSize.height: 144
+                        mipmap: true
+                        opacity: row.modelData.remotePlayEnabled ? 1 : 0.5
                         fillMode: Image.PreserveAspectFit
                     }
                     ColumnLayout {
@@ -167,6 +159,7 @@ PageScaffold {
                         spacing: 3
                         Label {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: Chiaki.settings.streamerMode ? (row.modelData.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4")) : row.modelData.name
                             font.pixelSize: 20
                             font.weight: Font.DemiBold
@@ -175,9 +168,10 @@ PageScaffold {
                         }
                         Label {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: row.busy ? page.progress
                                 : row.modelData.registered ? qsTr("Registered")
-                                : row.modelData.remotePlayEnabled ? qsTr("Register through PlayStation")
+                                : row.modelData.remotePlayEnabled ? qsTr("Ready to register")
                                 : qsTr("Enable Remote Play on this console to register it")
                             font.pixelSize: Theme.fontCallout
                             color: row.modelData.remotePlayEnabled ? Theme.secondaryText : Theme.resting
@@ -192,16 +186,25 @@ PageScaffold {
                         Material.accent: Theme.accent
                     }
                     C.GlassButton {
-                        visible: !row.busy && !row.modelData.registered && row.modelData.remotePlayEnabled
-                        enabled: row.available
-                        prominent: true
-                        text: qsTr("Register")
-                        onClicked: page.register(row.modelData)
+                        // The same button, so it keeps the focus
+                        visible: !row.modelData.registered && row.modelData.remotePlayEnabled
+                        // In one go: disabled for a moment, it would lose the focus
+                        enabled: page.registering.length === 0 || page.registering === row.modelData.duid
+                        prominent: !row.busy
+                        text: row.busy ? qsTr("Cancel") : qsTr("Register")
+                        onClicked: {
+                            if (row.busy) {
+                                page.progress = qsTr("Cancelling…");
+                                Chiaki.stopRegistration();
+                            } else {
+                                page.register(row.modelData);
+                            }
+                        }
                     }
-                    Label {
+                    C.Icon {
                         visible: row.modelData.registered
-                        text: "✓"
-                        font.pixelSize: 22
+                        name: "check"
+                        size: 24
                         color: Theme.ready
                     }
                 }

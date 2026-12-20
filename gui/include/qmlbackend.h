@@ -4,6 +4,9 @@
 #include "corelibrary.h"
 #include <functional>
 #include <memory>
+#include <set>
+#include "consolelist.h"
+#include "consolewait.h"
 #include "discoverymanager.h"
 #include "qmlmainwindow.h"
 #include "qmlcontroller.h"
@@ -44,6 +47,8 @@ public:
 
     // Ends the pairing now and reports that it failed, for when the core is about to close
     void Cancel();
+    // Asks it to end; what came of it is still reported
+    void RequestStop() { stop.request_stop(); }
 
 signals:
     void log(QString msg);
@@ -100,6 +105,8 @@ class QmlBackend : public QObject
     // Game and party invitations from friends, newest first, and how many are unread
     Q_PROPERTY(QVariantList invitations READ invitations NOTIFY invitationsChanged)
     Q_PROPERTY(int unreadInvitations READ unreadInvitations NOTIFY invitationsChanged)
+    // The signed-in account: avatar, plus and tier, as far as they are known
+    Q_PROPERTY(QVariantMap accountDetails READ accountDetails NOTIFY accountDetailsChanged)
 
 public:
 
@@ -129,6 +136,7 @@ public:
     QVariantMap recentlyPlayed() const { return recently_played; }
     QVariantList invitations() const { return shown_invitations; }
     int unreadInvitations() const { return unread_invitations; }
+    QVariantMap accountDetails() const { return account_details; }
     QList<QmlController*> qmlControllers() const;
 
     bool discoveryEnabled() const;
@@ -192,13 +200,24 @@ public:
     void disableZeroCopy() { disable_zero_copy = true; };
     void enableZeroCopy()  { disable_zero_copy = false; };
 
-    Q_INVOKABLE void deleteHost(int index);
-    Q_INVOKABLE void wakeUpHost(int index, QString nickname = QString());
-    Q_INVOKABLE void addManualHost(int index, const QString &address);
+    // Consoles go by the id hosts gives them, which stays theirs however the list changes
+    Q_INVOKABLE void deleteHost(const QString &id);
+    Q_INVOKABLE void wakeUpHost(const QString &id);
+    // For the registered console with this hardware id, or a new one when it is empty
+    Q_INVOKABLE void addManualHost(const QString &mac, const QString &address);
+    // Ends the registration that is running, which then answers its callback
+    Q_INVOKABLE void stopRegistration();
     Q_INVOKABLE void hideHost(const QString &mac_string, const QString &host_nickname);
     Q_INVOKABLE void unhideHost(const QString &mac_string);
     Q_INVOKABLE bool registerHost(const QString &host, const QString &psn_id, const QString &pin, const QString &cpin, bool broadcast, int target, const QJSValue &callback);
-    Q_INVOKABLE void connectToHost(int index, QString nickname = QString());
+    // over_internet plays through PSN even when the console is nearby
+    Q_INVOKABLE void connectToHost(const QString &id, bool over_internet = false);
+    // Streams from a registered console wherever it is, waiting for it to be found; route is local, remote or empty for either
+    Q_INVOKABLE void streamConsole(const QString &mac, const QString &route = QString());
+    // As streamConsole, for the command line: it goes before a console set to connect at launch
+    void launchConsole(const HostMAC &mac, const LaunchOptions &options);
+    // A chiaki-ng:// link from outside: checked here, then asked about by streamLinkRequested
+    void openLink(const QString &text);
     Q_INVOKABLE void stopSession(bool sleep);
     Q_INVOKABLE void sessionGoHome();
     Q_INVOKABLE void enterPin(const QString &pin);
@@ -206,7 +225,11 @@ public:
     Q_INVOKABLE bool checkPsnRedirectURL(const QUrl &url) const;
     Q_INVOKABLE bool handlePsnLoginRedirect(const QUrl &url);
     Q_INVOKABLE void stopAutoConnect();
-    Q_INVOKABLE void setConsolePin(int index, QString console_pin);
+    Q_INVOKABLE void setConsolePin(const QString &id, const QString &console_pin);
+    Q_INVOKABLE void forgetConsolePin(const QString &mac);
+    // The address a registered console was added with; an empty one removes it, false when it can't be used
+    Q_INVOKABLE QString consoleAddress(const QString &mac) const;
+    Q_INVOKABLE bool setConsoleAddress(const QString &mac, const QString &address);
     Q_INVOKABLE QString openPsnLink();
     Q_INVOKABLE QString openPlaceboOptionsLink();
     Q_INVOKABLE void initPsnAuth(const QUrl &url, const QJSValue &callback);
@@ -233,13 +256,16 @@ public:
     Q_INVOKABLE bool renameConsole(const QString &mac, const QString &name);
     // Asks PSN again for recently played titles, at most once a minute unless forced
     Q_INVOKABLE void loadRecentlyPlayed(bool force = false);
-    // Starts a recently played title on the PS5 at hostIndex, then streams from it
-    Q_INVOKABLE void continueTitle(int hostIndex, const QString &mac, const QString &titleId);
+    // Starts a recently played title on a PS5, then streams from it
+    Q_INVOKABLE void continueTitle(const QString &mac, const QString &titleId, bool over_internet = false);
     // Asks PSN again for invitations; also done every two minutes while signed in
     Q_INVOKABLE void loadInvitations();
     // Has the PS5 with this hardware id join an invitation, then streams from it for a game
-    Q_INVOKABLE void joinInvitation(int index, const QString &mac);
-    Q_INVOKABLE void dismissInvitation(int index);
+    Q_INVOKABLE void joinInvitation(const QString &key, const QString &mac);
+    Q_INVOKABLE void dismissInvitation(const QString &key);
+    Q_INVOKABLE void dismissAllInvitations();
+    // Asks PSN for the avatar and the PlayStation Plus tier, answered through accountDetails
+    Q_INVOKABLE void loadAccountDetails();
     // The invitations were seen, so the badge counts only ones that arrive later
     Q_INVOKABLE void markInvitationsSeen();
     // Signs out of PSN: the core drops the account, and its games, trophies and invitations go with it
@@ -293,6 +319,9 @@ signals:
     void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
     void recentlyPlayedChanged();
     void invitationsChanged();
+    void accountDetailsChanged();
+    // A link asks to stream from this registered console; nothing starts until the user says so
+    void streamLinkRequested(const QString &name, const QString &mac, const QString &route);
     // How joining is going: joining, then joined or failed with a reason
     void invitationJoinProgress(const QString &key, const QString &step, const QString &error);
     void trophiesLoaded(const QVariantMap &summary, const QVariantList &titles, const QString &error);
@@ -308,19 +337,21 @@ private:
 
         DiscoveryHost discovery_host;
         ManualHost manual_host;
-        bool discovered;
+        bool discovered = false;
 
         PsnHost psn_host;
         QString duid;
         RegisteredHost registered_host;
-        bool registered;
+        bool registered = false;
 
         QString GetHostAddr() const { return discovered ? discovery_host.host_addr : manual_host.GetHost(); }
         bool IsPS5() const { return discovered ? discovery_host.ps5 :
             (registered ? chiaki_target_is_ps5(registered_host.GetTarget()) : true); }
     };
 
-    DisplayServer displayServerAt(int index) const;
+    QList<LibraryConsole> libraryConsoles(const QList<DiscoveryHost> &discovered) const;
+    DisplayServer displayServer(const QString &id) const;
+    bool connectTo(DisplayServer server, bool over_internet, const LaunchOptions &options = {});
     void cancelRegistrations();
     std::shared_ptr<libchiaking::consoles::Console> consoleToRegister(const QString &host, bool broadcast, libchiaking::consoles::Generation generation) const;
     bool sendWakeup(const DisplayServer &server);
@@ -330,14 +361,21 @@ private:
     void updateDiscoveryHosts();
     void updatePsnHosts();
     void updatePsnHostsThread(CoreLibrary *library, quint64 run, libchiaking::platform::StopToken stop);
-    std::optional<RegisteredHost> registeredHostOf(const PsnHost &psn_host) const;
-    QList<PsnHost> visiblePsnHosts() const;
+    void accountSignedIn();
+    void forgetAccount();
     void stopPsnHostsUpdate();
     void listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, libchiaking::platform::StopToken stop);
     void stopAccountConsolesListing();
     void stopTitleWork();
     void stopTrophyWork();
     void stopInvitationWork();
+    void stopAccountWork();
+    void forgetAccountDetails();
+    void startStream(const ConsoleWait::Request &request);
+    void connectNearby();
+    void connectOverInternet();
+    void waitGaveUp();
+    void endWait();
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -354,7 +392,6 @@ private:
     StreamSession *session = {};
     QThread *frame_thread = {};
     QTimer *psn_reconnect_timer = {};
-    QTimer *psn_auto_connect_timer = {};
     QTimer *wakeup_start_timer = {};
     QTimer *wakeup_resend_timer = {};
     int psn_reconnect_tries = 0;
@@ -363,7 +400,10 @@ private:
     std::unique_ptr<CoreLibrary> core;
     libchiaking::platform::StopSource psn_hosts_stop;
     DiscoveryManager discovery_manager;
-    QList<QString> waking_sleeping_nicknames;
+    WakingConsoles waking_consoles;
+    ConsoleWait console_wait;
+    // Looking for consoles was off, and is on only for the wait
+    bool discovery_for_wait = false;
     QHash<int, QmlController*> controllers;
     DisplayServer regist_dialog_server;
     // The login PIN typed for this session, saved once the stream has held with it
@@ -400,6 +440,11 @@ private:
     libchiaking::platform::StopSource trophy_stop;
     QFuture<void> trophy_future;
     quint64 trophy_run = 0;
+    // The account's details, asked of PSN on their own worker
+    QVariantMap account_details;
+    libchiaking::platform::StopSource account_stop;
+    QFuture<void> account_future;
+    quint64 account_run = 0;
     // Invitations, asked of PSN on their own worker and every two minutes
     std::vector<libchiaking::consoles::GameInvitation> game_invitations;
     QVariantList shown_invitations;
@@ -414,6 +459,8 @@ private:
     // Dismissals run on their own, so several can be in flight and none holds up a join
     QList<QFuture<void>> invitation_dismissals;
     QSet<QString> seen_invitations;
+    // PSN may still list these for a while
+    std::set<std::string> dismissed_notifications;
     QFuture<void> psn_hosts_future;
     libchiaking::platform::StopSource nat_stop;
     QFuture<void> nat_future;
@@ -438,12 +485,10 @@ private:
     bool enable_analog_stick_mapping = false;
     bool resume_session = false;
     bool settings_allocd = false;
-    HostMAC auto_connect_mac = {};
-    QString auto_connect_nickname = "";
-    QString wakeup_nickname = "";
+    HostMAC wakeup_mac = {};
     bool wakeup_start = false;
-    QMap<QString, PsnHost> psn_hosts = {};
-    QMap<QString, PsnHost> psn_nickname_hosts = {};
+    // The account's consoles as PSN lists them, with those that can't be played
+    QList<PsnHost> psn_hosts;
 #ifdef CHIAKI_HAVE_WEBENGINE
     SecUaRequestInterceptor * request_interceptor = {};
 #endif

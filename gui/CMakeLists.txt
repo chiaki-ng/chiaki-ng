@@ -60,6 +60,16 @@ set(SOURCE_FILES
 	src/qmlmainwindow.cpp
 	include/qmlbackend.h
 	src/qmlbackend.cpp
+	src/qmlbackendlibrary.cpp
+	include/consolelist.h
+	src/consolelist.cpp
+	include/consolewait.h
+	src/consolewait.cpp
+	include/launchrequest.h
+	src/launchrequest.cpp
+	include/linkserver.h
+	src/linkserver.cpp
+	include/invitationlist.h
 	include/qmlcontroller.h
 	src/qmlcontroller.cpp
 	include/qmlsettings.h

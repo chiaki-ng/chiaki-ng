@@ -29,6 +29,9 @@ QtObject {
     readonly property color resting: "#f2b84a"
     readonly property color away: Qt.rgba(0.95, 0.96, 0.97, 0.4)
     readonly property color danger: "#ef6f6c"
+    readonly property color warning: "#f39a3d"
+    // Dialogs that float over a screen
+    readonly property color sheet: "#18222f"
 
     // Dimming behind sheets
     readonly property color dimLight: Qt.rgba(0, 0, 0, 0.16)

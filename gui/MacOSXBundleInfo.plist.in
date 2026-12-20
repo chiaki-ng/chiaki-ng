@@ -32,6 +32,17 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>For mic support, chiaki-ng requires access to your microphone.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>chiaki-ng</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.games</string>
 </dict>

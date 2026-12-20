@@ -16,6 +16,7 @@
 #include <QMetaProperty>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickGraphicsDevice>
 #include <QQuickItem>
 #include <QQuickRenderControl>
@@ -186,6 +187,15 @@ class Harness
 			return opacity;
 		}
 
+		// The dialog or list that has the focus, since nothing behind it can be reached, or else everything
+		QQuickItem *Front() const
+		{
+			for(QQuickItem *item = window.activeFocusItem(); item; item = item->parentItem())
+				if(item->inherits("QQuickPopupItem"))
+					return item;
+			return window.contentItem();
+		}
+
 		QList<QQuickItem *> Stops() const
 		{
 			QList<QQuickItem *> stops;
@@ -197,7 +207,7 @@ class Harness
 				for(QQuickItem *child : item->childItems())
 					walk(child);
 			};
-			walk(window.contentItem());
+			walk(Front());
 			return stops;
 		}
 
@@ -258,7 +268,8 @@ class Harness
 				const QPointer<QQuickItem> from = queue[i];
 				for(const auto &[name, key] : directions)
 				{
-					if(!from || !IsStop(from))
+					// Reached once, it counts: one choice of a row is only a tab stop while it has the focus
+					if(!from || !from->isVisible() || !from->isEnabled())
 						break;
 					from->forceActiveFocus(Qt::TabFocusReason);
 					Settle(20);
@@ -340,13 +351,19 @@ int main(int argc, char **argv)
 		"  <key>            up down left right cross circle square triangle l1 r1 options l3 r3 streammenu\n"
 		"  <key>*<n>        the key n times\n"
 		"  open:<function>  calls a function of Main.qml, such as open:showSettingsDialog\n"
-		"  emit:<signal>    emits a signal of the backend that takes no arguments\n"
+		"  emit:<signal>    calls a signal or function of the backend that takes no arguments\n"
 		"  set:<name>=<v>   changes one of the app's settings\n"
 		"  wait:<ms>        lets time pass\n"
 		"  shot:<file>      saves a picture\n"
 		"  audit            walks every direction from every control and lists what can't be reached\n"
 		"  focus:<text>     fails unless the focused control's description contains the text\n"
-		"  called:<name>    fails unless a screen called this function of the backend");
+		"  type:<text>      types into the focused field, once Cross has opened it\n"
+		"  called:<name>    fails unless a screen called this function of the backend\n"
+		"  quick:<key>*<n>  the key held down, as fast as a controller repeats it\n"
+		"  is:<expression>  fails unless this is true in Main.qml, such as is:!confirmDialog.visible\n"
+		"  js:<expression>  runs this in Main.qml and says what comes of it\n"
+		"  where            says where the focus is\n"
+		"  calls            says what was called since it was last asked");
 	parser.addHelpOption();
 	QCommandLineOption size_option("size", "The window's size", "WxH", "1280x800");
 	QCommandLineOption empty_option("empty", "Without consoles, controllers and invitations");
@@ -364,7 +381,7 @@ int main(int argc, char **argv)
 		settings.SetAddSteamShortcutAsk(false);
 	}
 	QmlSettings qml_settings(&settings);
-	MockBackend backend(&qml_settings);
+	MockBackend backend(&qml_settings, &settings);
 	const QStringList size = parser.value(size_option).split('x');
 
 	const char *uri = "org.streetpea.chiaking";
@@ -411,6 +428,15 @@ int main(int argc, char **argv)
 					fail("no setting " + value);
 				harness.Settle(50);
 			}
+			else if(name == "type")
+			{
+				for(const QChar character : value)
+				{
+					QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, character);
+					QCoreApplication::sendEvent(&harness.window, &press);
+				}
+				harness.Settle(50);
+			}
 			else if(name == "wait")
 				harness.Settle(value.toInt());
 			else if(name == "shot")
@@ -430,6 +456,29 @@ int main(int argc, char **argv)
 				if(!backend.calls.contains(value))
 					fail("nothing called " + value + ", only " + backend.calls.join(' '));
 			}
+			else if(name == "quick")
+			{
+				const int times = std::max(1, value.section('*', 1).toInt());
+				for(int i = 0; i < times; i++)
+					harness.Send(value.section('*', 0, 0), i == 0 ? 250 : 80);
+			}
+			else if(name == "js" || name == "is")
+			{
+				QQmlExpression expression(qmlContext(harness.root), harness.root, value);
+				bool undefined = false;
+				const QVariant result = expression.evaluate(&undefined);
+				if(expression.hasError())
+					fail(expression.error().toString());
+				else if(name == "js" && !undefined)
+					out << value << " = " << result.toString() << "\n";
+				else if(name == "is" && !result.toBool())
+					fail("not so: " + value);
+				harness.Settle(350);
+			}
+			else if(name == "where")
+				out << "AT " << harness.Describe(harness.window.activeFocusItem()) << " " << harness.FocusProblem() << "\n";
+			else if(name == "calls")
+				out << "CALLS " << std::exchange(backend.calls, {}).join(' ') << "\n";
 			else
 			{
 				const int times = std::max(1, step.section('*', 1).toInt());

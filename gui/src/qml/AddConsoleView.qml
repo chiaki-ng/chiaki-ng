@@ -13,7 +13,7 @@ PageScaffold {
     subtitle: qsTr("Register a console once and play on it from here.")
     readonly property bool signedIn: !!(Chiaki.settings.psnRefreshToken && Chiaki.settings.psnAccountId)
 
-    StackView.onActivated: networkTile.forceActiveFocus(Qt.TabFocusReason)
+    firstFocus: networkTile
 
     ColumnLayout {
         anchors.centerIn: parent
@@ -26,19 +26,19 @@ PageScaffold {
                 id: networkTile
                 size: 170
                 prominent: true
-                glyph: "⌂"
+                iconName: "home"
                 text: qsTr("On this network")
                 onClicked: root.showRegistDialog("255.255.255.255", true)
             }
             C.EntryTile {
                 size: 170
-                glyph: "⌖"
+                iconName: "address"
                 text: qsTr("By address")
                 onClicked: root.showManualHostDialog()
             }
             C.EntryTile {
                 size: 170
-                glyph: "◍"
+                iconName: "globe"
                 text: qsTr("Through PlayStation")
                 onClicked: page.signedIn ? root.showAccountConsoles() : root.showSignIn(false)
             }

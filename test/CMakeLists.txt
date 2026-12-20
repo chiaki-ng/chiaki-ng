@@ -75,6 +75,24 @@ target_compile_definitions(chiaki-sdl-test PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECON
 target_link_libraries(chiaki-sdl-test SDL3::SDL3)
 set_tests_properties(chiaki-sdl-test PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
+# What the library shows and what a link may ask for, with settings in a temporary folder
+find_package(Qt6 REQUIRED COMPONENTS Network Qml)
+chiaki_test(chiaki-library-test library_test.cpp
+	../gui/src/chiakitypes.cpp
+	../gui/src/consolelist.cpp
+	../gui/src/consolewait.cpp
+	../gui/src/corestores.cpp
+	../gui/src/host.cpp
+	../gui/src/launchrequest.cpp
+	../gui/src/linkserver.cpp
+	../gui/src/settings.cpp
+	../gui/include/consolewait.h
+	../gui/include/launchrequest.h
+	../gui/include/linkserver.h
+	../gui/include/settings.h)
+target_compile_definitions(chiaki-library-test PRIVATE TROPHY_ARRANGEMENT="${CMAKE_CURRENT_SOURCE_DIR}/../gui/src/qml/TrophyArrangement.js" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+target_link_libraries(chiaki-library-test Qt::Gui Qt::Network Qt::Qml FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3)
+
 # The app's real screens with a stand-in backend, driven with controller keys
 find_package(Qt6 REQUIRED COMPONENTS Concurrent Qml QuickControls2 Svg Widgets)
 if(Qt6_VERSION VERSION_GREATER_EQUAL "6.10.0")

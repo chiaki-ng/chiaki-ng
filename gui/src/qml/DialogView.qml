@@ -37,8 +37,12 @@ Item {
 
     StackView.onActivated: {
         if (!restoreFocusItem) {
+            // The chain goes on into the page behind when nothing here shows yet
             let item = mainItem.nextItemInFocusChain();
-            if (item)
+            let inside = item;
+            while (inside && inside !== dialog)
+                inside = inside.parent;
+            if (inside)
                 item.forceActiveFocus(Qt.TabFocusReason);
         } else {
             restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
@@ -77,8 +81,8 @@ Item {
             spacing: 18
 
             C.GlassButton {
-                glyph: "‹"
-                fontSize: 20
+                iconName: "back"
+                fontSize: 18
                 implicitWidth: 44
                 focusPolicy: Qt.NoFocus
                 Accessible.name: qsTr("Back")
@@ -93,6 +97,7 @@ Item {
                 spacing: 2
                 Label {
                     id: titleLabel
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     font.pixelSize: 30
                     font.weight: Font.DemiBold
@@ -101,6 +106,7 @@ Item {
                 }
                 Label {
                     id: headerLabel
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     visible: text.length > 0
                     font.pixelSize: Theme.fontCallout

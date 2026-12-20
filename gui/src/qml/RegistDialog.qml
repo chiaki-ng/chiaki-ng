@@ -1,264 +1,211 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Controls.Material
 
 import org.streetpea.chiaking
 
 import "controls" as C
 
-DialogView {
+// Registers a console with the PIN it shows.
+PageScaffold {
+    id: page
     property bool ps5: true
     property alias host: hostField.text
     title: qsTr("Register Console")
-    buttonText: qsTr("Register")
-    buttonEnabled: hostField.text.trim() && pin.acceptableInput && cpin.acceptableInput && (!onlineId.visible || onlineId.text.trim()) && (!accountId.visible || accountId.text.trim())
+    subtitle: qsTr("On the console, open Settings > System > Remote Play > Link Device to see its PIN.")
+    contentWidth: 980
+    firstFocus: hostField.text.length > 0 ? pin : hostField
+
+    readonly property var targets: [1000100, 1000, 900, 800]
+    readonly property int target: targets[consoleChoice.currentIndex]
+    // Consoles before 7.0 go by the name of the account, later ones by its number
+    readonly property bool byName: target === 800
+    readonly property string account: (byName ? onlineId : accountId).text.trim()
+    readonly property bool canRegister: hostField.text.trim().length > 0 && pin.acceptableInput && cpin.acceptableInput && account.length > 0
+
+    Component.onCompleted: if (!ps5) consoleChoice.currentIndex = 1
     StackView.onActivated: {
-        if(Chiaki.settings.psnAccountId)
-            accountId.text = Chiaki.settings.psnAccountId
+        if (accountId.text.length === 0)
+            accountId.text = Chiaki.settings.psnAccountId;
+        if (onlineId.text.length === 0)
+            onlineId.text = Chiaki.settings.psnOnlineId;
     }
-    onAccepted: {
-        let psnId = onlineId.visible ? onlineId.text.trim() : accountId.text.trim();
-        let registerOk = Chiaki.registerHost(hostField.text.trim(), psnId, pin.text.trim(), cpin.text.trim(), hostField.text.trim() == "255.255.255.255", consoleButtons.checkedButton.target, function(msg, ok, done) {
-            if (!done)
-                logArea.text += msg + "\n";
-            else
-                logDialog.standardButtons = Dialog.Close;
+    Keys.onMenuPressed: register()
+
+    function register() {
+        if (!canRegister || progress.visible)
+            return;
+        progress.log = [];
+        progress.done = false;
+        progress.succeeded = false;
+        progress.cancelling = false;
+        const address = hostField.text.trim();
+        const started = Chiaki.registerHost(address, account, pin.text.trim(), cpin.text.trim(), address === "255.255.255.255", target, (msg, ok, done) => {
+            if (!done) {
+                progress.log = progress.log.concat([msg]);
+                return;
+            }
+            if (msg)
+                progress.log = progress.log.concat([msg]);
+            progress.succeeded = ok;
+            progress.done = true;
+            // Back to what was entered, as asked
+            if (progress.cancelling && !ok)
+                progress.close();
         });
-        if (registerOk) {
-            logArea.text = "";
-            logDialog.open();
+        if (started) {
+            progress.restoreFocusItem = registerButton;
+            progress.open();
         }
     }
 
-    Item {
-        GridLayout {
-            anchors {
-                top: parent.top
-                horizontalCenter: parent.horizontalCenter
-                topMargin: 20
-            }
-            columns: 2
-            rowSpacing: 10
-            columnSpacing: 20
+    component Field: C.TextField {
+        Layout.fillWidth: true
+        echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
+        navigate: page.mover.move
+    }
 
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Host:")
-            }
+    Flickable {
+        id: scroller
+        anchors.fill: parent
+        contentHeight: rows.height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: ScrollBar {}
 
-            C.TextField {
-                id: hostField
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                Layout.preferredWidth: 400
-                firstInFocusChain: true
-            }
+        ColumnLayout {
+            id: rows
+            width: scroller.width
+            spacing: 14
 
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("PSN Online-ID:")
-                visible: onlineId.visible
-            }
-
-            C.TextField {
-                id: onlineId
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                visible: ps4_7.checked
-                placeholderText: qsTr("username, case-sensitive")
-                Layout.preferredWidth: 400
-            }
-
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("PSN Account-ID:")
-                visible: accountId.visible
-            }
-
-            C.TextField {
-                id: accountId
-                visible: !ps4_7.checked
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                placeholderText: qsTr("base64")
-                Layout.preferredWidth: 400 - loginButton.width - 10
-                KeyNavigation.priority: {
-                    if(readOnly)
-                        KeyNavigation.BeforeItem
-                    else
-                        KeyNavigation.AfterItem
-                }
-                KeyNavigation.up: hostField
-                KeyNavigation.right: loginButton
-                KeyNavigation.down: pin
-
-                C.Button {
-                    id: loginButton
-                    anchors {
-                        left: parent.right
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: 10
-                    }
-                    topPadding: 18
-                    bottomPadding: 18
-                    text: qsTr("PSN Login")
-                    onClicked: root.showSignIn(false)
-                    visible: !Chiaki.settings.psnAccountId
-                    Material.roundedScale: Material.SmallScale
-                    KeyNavigation.priority: KeyNavigation.BeforeItem
-                    KeyNavigation.up: hostField
-                    KeyNavigation.left: accountId
-                    KeyNavigation.right: lookupButton
-                    KeyNavigation.down: pin
-                }
-                C.Button {
-                    id: lookupButton
-                    anchors {
-                        left: loginButton.right
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: 10
-                    }
-                    topPadding: 18
-                    bottomPadding: 18
-                    text: qsTr("Public Lookup")
-                    onClicked: stack.push(psnLoginDialogComponent, {login: false, callback: (id) => accountId.text = id})
-                    visible: !Chiaki.settings.psnAccountId
-                    Material.roundedScale: Material.SmallScale
-                    KeyNavigation.up: hostField
-                    KeyNavigation.priority: KeyNavigation.BeforeItem
-                    KeyNavigation.left: loginButton
-                    KeyNavigation.right: lookupButton
-                    KeyNavigation.down: pin
+            SettingRow {
+                title: qsTr("Console")
+                note: qsTr("A PS4 shows its system software under Settings > System > System Information.")
+                C.SegmentedControl {
+                    id: consoleChoice
+                    leavesAtEnds: true
+                    model: [qsTr("PS5"), qsTr("PS4, 8.0 or later"), qsTr("PS4, 7.0 to 7.5"), qsTr("PS4, before 7.0")]
                 }
             }
 
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Remote Play PIN:")
-            }
-
-            C.TextField {
-                id: pin
-                validator: RegularExpressionValidator { regularExpression: /[0-9]{8}/ }
-                Layout.preferredWidth: 400
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                KeyNavigation.priority: {
-                    if(readOnly)
-                        KeyNavigation.BeforeItem
-                    else
-                        KeyNavigation.AfterItem
-                }
-                KeyNavigation.up: accountId
-            }
-
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Console Pin [Optional]")
-            }
-
-            C.TextField {
-                id: cpin
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                validator: RegularExpressionValidator { regularExpression: /^$|[0-9]{4}/ }
-                Layout.preferredWidth: 400
-            }
-
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Console:")
-            }
-
-            ColumnLayout {
-                spacing: 0
-
-                C.RadioButton {
-                    id: ps4_7
-                    property int target: 800
-                    text: qsTr("PS4 Firmware < 7.0")
+            RowLayout {
+                spacing: 14
+                SettingRow {
+                    Layout.preferredWidth: 1
+                    Layout.fillHeight: true
+                    title: qsTr("Address")
+                    note: hostField.text.trim() === "255.255.255.255" ? qsTr("This address looks for the console on your network.")
+                                                                      : qsTr("The console shows it under Settings > Network > View Connection Status.")
+                    Field { id: hostField }
                 }
 
-                C.RadioButton {
-                    id: ps4_75
-                    property int target: 900
-                    text: qsTr("PS4 Firmware >= 7.0, < 8.0")
-                }
-
-                C.RadioButton {
-                    id: ps4_8
-                    property int target: 1000
-                    text: qsTr("PS4 Firmware >= 8.0")
-                    checked: !ps5
-                }
-
-                C.RadioButton {
-                    id: ps5_0
-                    property int target: 1000100
-                    lastInFocusChain: true
-                    text: qsTr("PS5")
-                    checked: ps5
-                }
-            }
-        }
-
-        ButtonGroup {
-            id: consoleButtons
-            buttons: [ps4_7, ps4_75, ps4_8, ps5_0]
-        }
-
-        Item {
-            Dialog {
-                id: logDialog
-                parent: Overlay.overlay
-                x: Math.round((root.width - width) / 2)
-                y: Math.round((root.height - height) / 2)
-                title: qsTr("Register Console")
-                modal: true
-                closePolicy: Popup.NoAutoClose
-                standardButtons: Dialog.Cancel
-                Material.roundedScale: Material.MediumScale
-                onOpened: logArea.forceActiveFocus(Qt.TabFocusReason)
-                onClosed: stack.pop();
-
-                Flickable {
-                    id: logFlick
-                    implicitWidth: 600
-                    implicitHeight: 400
-                    clip: true
-                    contentWidth: logArea.contentWidth
-                    contentHeight: logArea.contentHeight
-                    flickableDirection: Flickable.AutoFlickIfNeeded
-                    ScrollBar.vertical: ScrollBar {
-                        id: logScrollbar
-                        policy: ScrollBar.AlwaysOn
-                        visible: logFlick.contentHeight > logFlick.implicitHeight
-                    }
-
-                    Label {
-                        id: logArea
-                        width: logFlick.width
-                        wrapMode: TextEdit.Wrap
-                        Keys.onReturnPressed: if (logDialog.standardButtons == Dialog.Close) logDialog.close()
-                        Keys.onEscapePressed: logDialog.close()
-                        Keys.onPressed: (event) => {
-                            switch (event.key) {
-                            case Qt.Key_Up:
-                                if(logScrollbar.position > 0.001)
-                                    logFlick.flick(0, 500);
-                                event.accepted = true;
-                                break;
-                            case Qt.Key_Down:
-                                if(logScrollbar.position < 1.0 - logScrollbar.size - 0.001)
-                                    logFlick.flick(0, -500);
-                                event.accepted = true;
-                                break;
-                            }
-                        }
+                SettingRow {
+                    Layout.preferredWidth: 1
+                    Layout.fillHeight: true
+                    title: qsTr("Remote Play PIN (8 digits)")
+                    note: qsTr("The one the console shows under Link Device.")
+                    Field {
+                        id: pin
+                        validator: RegularExpressionValidator { regularExpression: /[0-9]{8}/ }
+                        inputMethodHints: Qt.ImhDigitsOnly
                     }
                 }
             }
-        }
 
-        Component {
-            id: psnLoginDialogComponent
-            PSNLoginDialog { }
+            RowLayout {
+                spacing: 14
+                SettingRow {
+                    Layout.preferredWidth: 3
+                    Layout.fillHeight: true
+                    title: page.byName ? qsTr("PSN online ID") : qsTr("PSN account ID")
+                    note: page.byName ? qsTr("The name of your account, with capital letters as you chose them.")
+                                      : qsTr("Filled in when you sign in to PlayStation. It isn't your online ID.")
+                    Field {
+                        id: onlineId
+                        visible: page.byName
+                    }
+                    Field {
+                        id: accountId
+                        visible: !page.byName
+                    }
+                    C.GlassButton {
+                        visible: !Chiaki.settings.psnAccountId
+                        iconName: "person"
+                        text: qsTr("Sign in")
+                        onClicked: root.showSignIn(false)
+                    }
+                    C.GlassButton {
+                        visible: !page.byName && !Chiaki.settings.psnAccountId
+                        iconName: "search"
+                        text: qsTr("Look up")
+                        onClicked: page.StackView.view.push(lookupComponent, {login: false, callback: (id) => accountId.text = id})
+                    }
+                }
+
+                SettingRow {
+                    Layout.preferredWidth: 2
+                    Layout.fillHeight: true
+                    title: qsTr("Login PIN (optional)")
+                    note: qsTr("The four digits your user on the console is locked with, if it is. They are then sent for you.")
+                    Field {
+                        id: cpin
+                        validator: RegularExpressionValidator { regularExpression: /^$|[0-9]{4}/ }
+                        inputMethodHints: Qt.ImhDigitsOnly
+                    }
+                }
+            }
+
+            C.GlassButton {
+                id: registerButton
+                Layout.alignment: Qt.AlignRight
+                Layout.topMargin: 4
+                Layout.bottomMargin: 8
+                Layout.rightMargin: 4
+                implicitHeight: 48
+                prominent: true
+                iconName: "check"
+                text: qsTr("Register")
+                enabled: page.canRegister
+                onClicked: page.register()
+            }
         }
+    }
+
+    // Running, cancelling, and then what came of it
+    C.MessageDialog {
+        id: progress
+        property var log: []
+        property bool done: false
+        property bool succeeded: false
+        property bool cancelling: false
+        function cancel() {
+            if (done || cancelling)
+                return;
+            cancelling = true;
+            Chiaki.stopRegistration();
+        }
+        // While it runs, Circle asks it to end, and what came of it still shows
+        closePolicy: done ? Popup.CloseOnEscape : Popup.NoAutoClose
+        title: cancelling && !done ? qsTr("Cancelling") : !done ? qsTr("Registering") : succeeded ? qsTr("Console registered") : qsTr("The console wasn't registered")
+        // Only the latest steps fit
+        text: log.length > 0 ? log.slice(-8).join("\n") : qsTr("This can take a moment.")
+        firstButton: closeButton
+        // A failure goes back to what was entered, to correct it
+        onClosed: if (succeeded) root.closeDialog()
+        C.GlassButton {
+            id: closeButton
+            prominent: progress.done
+            text: !progress.done ? qsTr("Cancel") : progress.succeeded ? qsTr("Done") : qsTr("Back")
+            onClicked: progress.done ? progress.close() : progress.cancel()
+            Keys.onEscapePressed: (event) => {
+                event.accepted = !progress.done;
+                progress.cancel();
+            }
+        }
+    }
+
+    Component {
+        id: lookupComponent
+        PSNLoginDialog { }
     }
 }

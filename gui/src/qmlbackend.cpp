@@ -1,4 +1,6 @@
 #include "qmlbackend.h"
+#include "invitationlist.h"
+#include "consolelist.h"
 #include "qmlsettings.h"
 #include "qmlmainwindow.h"
 #include "streamsession.h"
@@ -217,7 +219,6 @@ static bool frame_can_use_direct_render(const AVFrame *frame, bool use_opengl_re
 #define PSN_DEVICES_TRIES 2
 #define MAX_PSN_RECONNECT_TRIES 6
 #define PSN_INTERNET_WAIT_SECONDS 5
-#define WAKEUP_PSN_IGNORE_SECONDS 10
 #define WAKEUP_WAIT_SECONDS 25
 // A wakeup is one UDP packet, so it is resent this often while a session waits for the console to wake
 #define WAKEUP_RESEND_MS 1000
@@ -264,19 +265,19 @@ QString pairingStepString(consoles::PairingStep step)
 {
     switch (step) {
     case consoles::PairingStep::starting:
-        return QStringLiteral("Starting registration");
+        return QObject::tr("Starting registration");
     case consoles::PairingStep::opening_account_session:
-        return QStringLiteral("Opening a PSN session");
+        return QObject::tr("Opening a PSN session");
     case consoles::PairingStep::waking_console:
-        return QStringLiteral("Waking the console");
+        return QObject::tr("Waking the console");
     case consoles::PairingStep::reaching_console:
-        return QStringLiteral("Reaching the console");
+        return QObject::tr("Reaching the console");
     case consoles::PairingStep::sending_request:
-        return QStringLiteral("Sending the registration request");
+        return QObject::tr("Sending the registration request");
     case consoles::PairingStep::waiting_for_answer:
-        return QStringLiteral("Waiting for the console's answer");
+        return QObject::tr("Waiting for the console's answer");
     case consoles::PairingStep::saving:
-        return QStringLiteral("Saving the registration");
+        return QObject::tr("Saving the registration");
     }
     return {};
 }
@@ -286,35 +287,35 @@ QString pairingFailureString(const consoles::PairingFailure &failure)
     using Reason = consoles::PairingFailure::Reason;
     switch (failure.reason) {
     case Reason::address_not_for_generation:
-        return QStringLiteral("This address can't reach that kind of console");
+        return QObject::tr("This address can't reach that kind of console");
     case Reason::unreachable:
-        return QStringLiteral("The console could not be reached");
+        return QObject::tr("The console could not be reached");
     case Reason::refused:
-        return QStringLiteral("The console refused the registration. Check the PIN and the PSN account");
+        return QObject::tr("The console refused the registration. Check the PIN and the PSN account");
     case Reason::unreadable_reply:
     case Reason::malformed:
-        return QStringLiteral("The console's answer could not be read");
+        return QObject::tr("The console's answer could not be read");
     case Reason::timed_out:
-        return QStringLiteral("The console did not answer in time");
+        return QObject::tr("The console did not answer in time");
     case Reason::cancelled:
-        return QStringLiteral("Registration cancelled");
+        return QObject::tr("Registration cancelled");
     case Reason::busy:
-        return QStringLiteral("Another registration is running");
+        return QObject::tr("Another registration is running");
     case Reason::not_saved:
-        return QStringLiteral("The registration could not be saved");
+        return QObject::tr("The registration could not be saved");
     case Reason::remote_play_disabled:
-        return QStringLiteral("Remote Play is turned off on the console");
+        return QObject::tr("Remote Play is turned off on the console");
     case Reason::internet_pairing_missing:
     case Reason::not_available:
-        return QStringLiteral("Registration is not available");
+        return QObject::tr("Registration is not available");
     case Reason::unanswered:
-        return QStringLiteral("PSN did not answer");
+        return QObject::tr("PSN did not answer");
     case Reason::needs_online_id:
-        return QStringLiteral("A PS4 below system software 7.0 can only be registered while signed in to PSN");
+        return QObject::tr("A PS4 below system software 7.0 can only be registered while signed in to PSN");
     case Reason::session_playing:
-        return QStringLiteral("A session is running");
+        return QObject::tr("A session is running");
     }
-    return QStringLiteral("Registration failed");
+    return QObject::tr("Registration failed");
 }
 
 }
@@ -366,7 +367,7 @@ void QmlRegist::Cancel()
 {
     stop.request_stop();
     thread->wait();
-    emit failed(QStringLiteral("Registration cancelled"));
+    emit failed(tr("Registration cancelled"));
     delete this;
 }
 
@@ -391,6 +392,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     invitation_timer->start(120000);
     // The core saved the account to Settings before saying so: tell the screens and list its consoles
     connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this](const QString &online_id, const QString &account_id) {
+        forgetAccount();
         // Only this sign-in brings its account; the core's saves carry tokens alone
         this->settings->SetPsnAccountId(account_id);
         this->settings->SetPsnOnlineId(online_id);
@@ -448,34 +450,17 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     updateControllerMappings();
     connect(settings, &Settings::ControllerMappingsUpdated, this, &QmlBackend::updateControllerMappings);
     connect(this, &QmlBackend::controllersChanged, this, &QmlBackend::updateControllerMappings);
-    auto_connect_mac = settings->GetAutoConnectHost().GetServerMAC();
-    auto_connect_nickname = settings->GetAutoConnectHost().GetServerNickname();
-    psn_auto_connect_timer = new QTimer(this);
-    psn_auto_connect_timer->setSingleShot(true);
+    connect(&waking_consoles, &WakingConsoles::changed, this, &QmlBackend::hostsChanged);
+    connect(&console_wait, &ConsoleWait::tryInternet, this, &QmlBackend::connectOverInternet);
+    connect(&console_wait, &ConsoleWait::gaveUp, this, &QmlBackend::waitGaveUp);
+    if(const HostMAC mac = settings->GetAutoConnectHost().GetServerMAC(); mac.GetValue())
+        console_wait.Start({mac, QString(), {}});
     psn_reconnect_tries = 0;
     psn_reconnect_timer = new QTimer(this);
     wakeup_start_timer = new QTimer(this);
     wakeup_start_timer->setSingleShot(true);
     wakeup_resend_timer = new QTimer(this);
     wakeup_resend_timer->setInterval(WAKEUP_RESEND_MS);
-    if(autoConnect() && !auto_connect_nickname.isEmpty())
-    {
-        connect(psn_auto_connect_timer, &QTimer::timeout, this, [this]
-        {
-            const auto shown = visiblePsnHosts();
-            for (int i = 0; i < shown.size(); i++)
-            {
-                const auto registered = registeredHostOf(shown.at(i));
-                if(shown.at(i).GetName() == auto_connect_nickname || (registered && registered->GetServerNickname() == auto_connect_nickname))
-                {
-                    connectToHost(discovery_manager.GetHosts().size() + this->settings->GetManualHosts().size() + i);
-                    return;
-                }
-            }
-            qCWarning(chiakiGui) << "Couldn't find PSN host with the requested nickname: " << auto_connect_nickname;
-        });
-        psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
-    }
     connect(psn_reconnect_timer, &QTimer::timeout, this, [this]{
         QString refresh = this->settings->GetPsnRefreshToken();
         if(refresh.isEmpty())
@@ -534,7 +519,6 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             qCWarning(chiakiGui) << "Failed to resend Wakeup packet:" << e.what();
         }
     });
-    psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
     sleep_inhibit = new SystemdInhibit(QGuiApplication::applicationName(), tr("Remote Play session"), "sleep", "delay", this);
     connect(sleep_inhibit, &SystemdInhibit::sleep, this, &QmlBackend::goToSleep);
     connect(sleep_inhibit, &SystemdInhibit::resume, this, &QmlBackend::resumeFromSleep);
@@ -615,6 +599,7 @@ QmlBackend::~QmlBackend()
     stopNatCheck();
     stopTitleWork();
     stopTrophyWork();
+    stopAccountWork();
     stopInvitationWork();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
@@ -758,6 +743,7 @@ void QmlBackend::profileChanged()
     stopNatCheck();
     stopTitleWork();
     stopTrophyWork();
+    forgetAccountDetails();
     stopInvitationWork();
     cancelRegistrations();
     teardownSession();
@@ -766,7 +752,6 @@ void QmlBackend::profileChanged()
     core = std::make_unique<CoreLibrary>(settings);
     // Another profile may be another account, with other games and consoles
     psn_hosts.clear();
-    psn_nickname_hosts.clear();
     recent_titles.clear();
     trophy_titles.clear();
     game_invitations.clear();
@@ -781,32 +766,12 @@ void QmlBackend::profileChanged()
     window->setSettings(settings);
     setDiscoveryEnabled(true);
 
-    auto_connect_mac = settings->GetAutoConnectHost().GetServerMAC();
-    auto_connect_nickname = settings->GetAutoConnectHost().GetServerNickname();
+    console_wait.Stop();
+    if(const HostMAC mac = settings->GetAutoConnectHost().GetServerMAC(); mac.GetValue())
+        console_wait.Start({mac, QString(), {}});
     psn_reconnect_timer->deleteLater();
-    psn_auto_connect_timer->deleteLater();
-    psn_auto_connect_timer = new QTimer(this);
-    psn_auto_connect_timer->setSingleShot(true);
     psn_reconnect_tries = 0;
     psn_reconnect_timer = new QTimer(this);
-    if(autoConnect() && !auto_connect_nickname.isEmpty())
-    {
-        connect(psn_auto_connect_timer, &QTimer::timeout, this, [this]
-        {
-            const auto shown = visiblePsnHosts();
-            for (int i = 0; i < shown.size(); i++)
-            {
-                const auto registered = registeredHostOf(shown.at(i));
-                if(shown.at(i).GetName() == auto_connect_nickname || (registered && registered->GetServerNickname() == auto_connect_nickname))
-                {
-                    connectToHost(discovery_manager.GetHosts().size() + this->settings->GetManualHosts().size() + i);
-                    return;
-                }
-            }
-            qCWarning(chiakiGui) << "Couldn't find PSN host with the requested nickname: " << auto_connect_nickname;
-        });
-        psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
-    }
     connect(psn_reconnect_timer, &QTimer::timeout, this, [this]{
         QString refresh = this->settings->GetPsnRefreshToken();
         if(refresh.isEmpty())
@@ -910,144 +875,98 @@ void QmlBackend::setConnectState(PsnConnectState connect_state)
     emit connectStateChanged();
 }
 
+QList<LibraryConsole> QmlBackend::libraryConsoles(const QList<DiscoveryHost> &discovered) const
+{
+    QList<NearbyConsole> nearby;
+    for (const auto &host : discovered) {
+        const HostMAC mac = host.GetHostMAC();
+        nearby.append({mac, host.host_name, host.host_addr, host.ps5, settings->GetHiddenHostHidden(mac) && !settings->GetRegisteredHostRegistered(mac)});
+    }
+    return ListConsoles(nearby, settings->GetManualHosts(), settings->GetRegisteredHosts(), psn_hosts, waking_consoles.Ids());
+}
+
 QVariantList QmlBackend::hosts() const
 {
     QVariantList out;
-    QList<ManualHost> discovered_manual_hosts;
-    auto manual_hosts = settings->GetManualHosts();
-    for (const auto &host : discovery_manager.GetHosts()) {
+    const auto discovered = discovery_manager.GetHosts();
+    const QSet<QString> waking = waking_consoles.Ids();
+    for (const auto &console : libraryConsoles(discovered)) {
+        using Place = LibraryConsole::Place;
         QVariantMap m;
-        HostMAC host_mac = host.GetHostMAC();
-        bool registered = settings->GetRegisteredHostRegistered(host_mac);
-        bool hidden = settings->GetHiddenHostHidden(host_mac);
-        if(registered && hidden)
-        {
-            settings->RemoveHiddenHost(host_mac);
-            bool hidden = false;
-        }
-        // Update hidden host nickname if it's changed
-        if(hidden)
-        {
-            auto hidden_host = settings->GetHiddenHost(host_mac);
-            if(hidden_host.GetNickname() != host.host_name)
-            {
-                hidden_host.SetNickname(host.host_name);
-                settings->RemoveHiddenHost(host_mac);
-                settings->AddHiddenHost(hidden_host);
-            }
-        }
-        m["discovered"] = true;
-        bool manual = false;
-        for(int i = 0; i < manual_hosts.length(); i++)
-        {
-            const auto &manual_host = manual_hosts.at(i);
-            if(manual_host.GetRegistered() && manual_host.GetMAC() == host_mac && host.IsAt(manual_host.GetHost()))
-            {
-                manual = true;
-                discovered_manual_hosts.append(manual_host);
-            }
-        }
-        m["manual"] = manual;
-        // A name the user chose outranks the one the console gives itself
-        m["name"] = registered && settings->GetConsoleRenamed(host_mac)
-            ? settings->GetRegisteredHost(host_mac).GetServerNickname() : host.host_name;
-        QString duid = "";
-        if(!registered)
-        {
-            if(psn_nickname_hosts.contains(host.host_name))
-                duid = psn_nickname_hosts.value(host.host_name).GetDuid();
-            else if(!host.ps5)
-                duid =  psn_nickname_hosts.value(QString("Main PS4 Console")).GetDuid();
-        }
-        m["duid"] = duid;
-        m["address"] = host.host_addr;
-        m["ps5"] = host.ps5;
-        m["mac"] = host_mac.ToString();
-        m["state"] = DiscoveryHostStateString(host.state);
-        m["app"] = host.running_app_name;
-        m["titleId"] = host.running_app_titleid;
-        m["registered"] = registered;
-        m["display"] = hidden ? false : true;
-        out.append(m);
-    }
-    for (const auto &host : settings->GetManualHosts()) {
-        QVariantMap m;
-        m["discovered"] = false;
-        m["manual"] = true;
-        m["name"] = host.GetHost();
-        m["duid"] = "";
-        m["address"] = host.GetHost();
-        m["state"] = "unknown";
-        m["registered"] = false;
-        m["display"] = discovered_manual_hosts.contains(host) ? false : true;
-        if (host.GetRegistered() && settings->GetRegisteredHostRegistered(host.GetMAC())) {
-            auto registered = settings->GetRegisteredHost(host.GetMAC());
-            m["registered"] = true;
-            m["name"] = registered.GetServerNickname();
-            m["ps5"] = chiaki_target_is_ps5(registered.GetTarget());
-            m["mac"] = registered.GetServerMAC().ToString();
-        }
-        out.append(m);
-    }
-    for (const auto &host : visiblePsnHosts()) {
-        QVariantMap m;
-        const auto registered = registeredHostOf(host);
-        m["discovered"] = false;
-        m["manual"] = false;
+        m["id"] = console.id;
+        m["discovered"] = console.place == Place::Nearby;
+        m["manual"] = !console.manual.isEmpty();
+        m["registered"] = console.registered.has_value() || console.place == Place::Internet;
         m["display"] = true;
-        m["name"] = registered && settings->GetConsoleRenamed(registered->GetServerMAC()) ? registered->GetServerNickname() : host.GetName();
-        if(registered)
-            m["mac"] = registered->GetServerMAC().ToString();
-        m["duid"] = host.GetDuid();
-        m["address"] = "";
-        m["registered"] = true;
-        m["ps5"] = host.IsPS5();
+        m["duid"] = "";
+        m["state"] = "unknown";
+        if (console.registered) {
+            m["name"] = console.registered->GetServerNickname();
+            m["mac"] = console.registered->GetServerMAC().ToString();
+            m["ps5"] = chiaki_target_is_ps5(console.registered->GetTarget());
+            m["pinSaved"] = !console.registered->GetConsolePin().isEmpty();
+        }
+        switch (console.place) {
+        case Place::Nearby: {
+            const auto &host = discovered.at(console.nearby);
+            const HostMAC host_mac = host.GetHostMAC();
+            bool hidden = settings->GetHiddenHostHidden(host_mac);
+            if (console.registered && hidden) {
+                settings->RemoveHiddenHost(host_mac);
+                hidden = false;
+            }
+            // Update hidden host nickname if it's changed
+            if (hidden) {
+                auto hidden_host = settings->GetHiddenHost(host_mac);
+                if (hidden_host.GetNickname() != host.host_name) {
+                    hidden_host.SetNickname(host.host_name);
+                    settings->RemoveHiddenHost(host_mac);
+                    settings->AddHiddenHost(hidden_host);
+                }
+            }
+            // A name the user chose outranks the one the console gives itself
+            if (!console.registered || !settings->GetConsoleRenamed(host_mac))
+                m["name"] = host.host_name;
+            m["address"] = host.host_addr;
+            m["ps5"] = host.ps5;
+            m["mac"] = host_mac.ToString();
+            m["state"] = DiscoveryHostStateString(host.state);
+            m["app"] = host.running_app_name;
+            m["titleId"] = host.running_app_titleid;
+            m["display"] = !hidden;
+            // PSN lists it as well: one registered here can also be played over the internet
+            if (console.registered)
+                m["internet"] = console.psn_host.has_value();
+            else if (console.psn_host)
+                m["duid"] = console.psn_host->GetDuid();
+            break;
+        }
+        case Place::Address:
+            m["address"] = console.manual.first().GetHost();
+            if (console.registered)
+                m["internet"] = console.psn_host.has_value();
+            else
+                m["name"] = console.manual.first().GetHost();
+            break;
+        case Place::Internet:
+            m["address"] = "";
+            m["duid"] = console.psn_host->GetDuid();
+            if (!console.registered) {
+                m["name"] = console.psn_host->GetName();
+                m["ps5"] = console.psn_host->IsPS5();
+            }
+            break;
+        case Place::Away:
+            // Registered, but nothing has heard from it: off, away or on another network
+            m["away"] = true;
+            // Just told to wake or sleep, so it is likely to be back soon
+            m["waking"] = waking.contains(console.id);
+            m["address"] = console.registered->GetLastAddress();
+            break;
+        }
         out.append(m);
     }
     return out;
-}
-
-// PSN names a console as the console does, so a renamed one is only found by its device id
-std::optional<RegisteredHost> QmlBackend::registeredHostOf(const PsnHost &psn_host) const
-{
-    for (const auto &host : settings->GetRegisteredHosts()) {
-        if (!host.GetDeviceUid().isEmpty() && host.GetDeviceUid() == psn_host.GetDuid())
-            return host;
-    }
-    if (settings->GetNicknameRegisteredHostRegistered(psn_host.GetName())) {
-        // One whose device id is known and differs is another console of the same name
-        const RegisteredHost named = settings->GetNicknameRegisteredHost(psn_host.GetName());
-        if (named.GetDeviceUid().isEmpty())
-            return named;
-    }
-    return std::nullopt;
-}
-
-// The consoles to offer over the internet, in the order hosts() lists them after the others: those that
-// are neither on this network nor just told to wake or sleep
-QList<PsnHost> QmlBackend::visiblePsnHosts() const
-{
-    QSet<QString> names(waking_sleeping_nicknames.cbegin(), waking_sleeping_nicknames.cend());
-    QList<HostMAC> macs;
-    size_t registered_ps4s = 0;
-    for (const auto &host : discovery_manager.GetHosts()) {
-        names.insert(host.host_name);
-        macs.append(host.GetHostMAC());
-        if (!host.ps5 && settings->GetRegisteredHostRegistered(host.GetHostMAC()))
-            registered_ps4s++;
-    }
-    // PSN doesn't say which PS4 this is
-    if (registered_ps4s >= settings->GetPS4RegisteredHostsRegistered())
-        names.insert(QStringLiteral("Main PS4 Console"));
-    QList<PsnHost> visible;
-    for (const auto &host : psn_hosts) {
-        const auto registered = registeredHostOf(host);
-        if (names.contains(host.GetName())
-                || (registered && (names.contains(registered->GetServerNickname()) || macs.contains(registered->GetServerMAC()))))
-            continue;
-        visible.append(host);
-    }
-    return visible;
 }
 
 bool QmlBackend::psnPagesAvailable()
@@ -1057,7 +976,7 @@ bool QmlBackend::psnPagesAvailable()
 
 bool QmlBackend::autoConnect() const
 {
-    return auto_connect_mac.GetValue();
+    return console_wait.IsWaiting();
 }
 
 void QmlBackend::psnCancel(bool stop_thread)
@@ -1107,7 +1026,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     pending_recovered_frame.storeRelaxed(0);
 
     if (autoConnect()) {
-        auto_connect_mac = {};
+        console_wait.Stop();
+        discovery_for_wait = false;
         emit autoConnectChanged();
     }
 
@@ -1129,7 +1049,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     qCInfo(chiakiGui) << "Streaming" << (session_info.video_profile.codec == CHIAKI_CODEC_H265_HDR ? "HDR" : "SDR");
     // The core matches a console registered at home to the PSN list by name until it knows the
     // console's PSN id, so keep the one the user picked for the next start
-    if (!session_info.duid.isEmpty() && !session_info.regist_key.isEmpty()) {
+    // Which PS4 is the main one is only a guess, and the core needs no id for it
+    if (!session_info.duid.isEmpty() && !session_info.regist_key.isEmpty() && chiaki_target_is_ps5(session_info.target)) {
         for (RegisteredHost registered : settings->GetRegisteredHosts()) {
             if (registered.GetRPRegistKey() == session_info.regist_key && registered.GetDeviceUid().isEmpty()) {
                 registered.SetDeviceUid(session_info.duid);
@@ -1430,7 +1351,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     if(connect_info.duid.isEmpty())
     {
-        if(!wakeup_nickname.isEmpty())
+        if(wakeup_mac.GetValue())
         {
             wakeup_start = true;
             wakeup_start_timer->start(WAKEUP_WAIT_SECONDS * 1000);
@@ -1478,30 +1399,23 @@ bool QmlBackend::closeRequested()
     return false;
 }
 
-void QmlBackend::deleteHost(int index)
+void QmlBackend::deleteHost(const QString &id)
 {
-    auto server = displayServerAt(index);
-    auto id = server.manual_host.GetID();
-    if (!server.valid || (id < 0))
+    for (const auto &console : libraryConsoles(discovery_manager.GetHosts())) {
+        if (console.id != id)
+            continue;
+        for (const auto &host : console.manual)
+            settings->RemoveManualHost(host.GetID());
         return;
-    settings->RemoveManualHost(id);
+    }
 }
 
-void QmlBackend::wakeUpHost(int index, QString nickname)
+void QmlBackend::wakeUpHost(const QString &id)
 {
-    auto server = displayServerAt(index);
-    if (!server.valid)
+    const auto server = displayServer(id);
+    if (!server.valid || !server.registered)
         return;
-    if (!server.registered)
-        return;
-    if (!nickname.isEmpty())
-    {
-        waking_sleeping_nicknames.append(nickname);
-        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this, nickname]{
-            waking_sleeping_nicknames.removeOne(nickname);
-            emit hostsChanged();
-        });
-    }
+    waking_consoles.Add(server.registered_host.GetServerMAC());
     const QString wake_host = server.GetHostAddr();
     const QByteArray wake_regist_key = server.registered_host.GetRPRegistKey();
     QTimer::singleShot(0, this, [this, wake_host, wake_regist_key]() {
@@ -1510,24 +1424,13 @@ void QmlBackend::wakeUpHost(int index, QString nickname)
     });
 }
 
-void QmlBackend::setConsolePin(int index, QString console_pin)
+void QmlBackend::setConsolePin(const QString &id, const QString &console_pin)
 {
-    auto server = displayServerAt(index);
-    if (!server.valid)
+    auto server = displayServer(id);
+    if (!server.valid || !server.registered_host.GetServerMAC().GetValue())
         return;
-    server.registered_host.SetConsolePin(server.registered_host, std::move(console_pin));
+    server.registered_host.SetConsolePin(server.registered_host, console_pin);
     settings->AddRegisteredHost(server.registered_host);
-}
-
-void QmlBackend::addManualHost(int index, const QString &address)
-{
-    HostMAC hmac;
-    QList<RegisteredHost> registered_hosts = settings->GetRegisteredHosts();
-    bool registered = (index >= 0 && (index < registered_hosts.length()));
-    if (registered)
-        hmac = registered_hosts.at(index).GetServerMAC();
-    ManualHost host(-1, address, registered, hmac);
-    settings->SetManualHost(host);
 }
 
 void QmlBackend::hideHost(const QString &mac_string, const QString &host_nickname)
@@ -1572,6 +1475,12 @@ QVariantList QmlBackend::hiddenHosts() const
     return out;
 }
 
+
+void QmlBackend::stopRegistration()
+{
+    for (QmlRegist *regist : findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly))
+        regist->RequestStop();
+}
 
 void QmlBackend::cancelRegistrations()
 {
@@ -1665,13 +1574,12 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
     connect(regist, &QmlRegist::log, this, [callback](const QString &msg) {
         QJSValue cb = callback;
         if (cb.isCallable())
-            cb.call({QString("[I] %1").arg(msg), true, false});
+            cb.call({msg, true, false});
     });
     connect(regist, &QmlRegist::failed, this, [this, callback](const QString &reason) {
         QJSValue cb = callback;
         if (cb.isCallable()) {
-            cb.call({QString("[E] %1").arg(reason), true, false});
-            cb.call({QString(), false, true});
+            cb.call({reason, false, true});
         }
 
         regist_dialog_server = {};
@@ -1798,44 +1706,58 @@ void QmlBackend::setWebEngineHints(QQuickWebEngineProfile *profile)
 }
 #endif
 
-void QmlBackend::connectToHost(int index, QString nickname)
+void QmlBackend::connectToHost(const QString &id, bool over_internet)
 {
-    window->setWindowAdjustable(false);
-    auto server = displayServerAt(index);
+    if (!connectTo(displayServer(id), over_internet) && window)
+        window->setWindowAdjustable(true);
+}
+
+// Whether a stream is starting, or will once the sign-in is renewed
+bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const LaunchOptions &options)
+{
     if (!server.valid)
-        return;
+        return false;
+    window->setWindowAdjustable(false);
+    wakeup_mac = {};
+
+    if (over_internet && server.registered && server.duid.isEmpty()) {
+        const auto psn_host = PsnHostOf(server.registered_host.GetServerMAC(), PairConsoles(settings->GetRegisteredHosts(), psn_hosts));
+        if (!psn_host) {
+            emit error(tr("Couldn't start the stream"), tr("PlayStation doesn't list this console any more."));
+            return false;
+        }
+        server.psn_host = *psn_host;
+        server.duid = psn_host->GetDuid();
+    }
+    if (server.registered && server.duid.isEmpty() && server.GetHostAddr().isEmpty()) {
+        emit error(tr("Console not found"), tr("Turn the console on, or set its address in its settings here."));
+        return false;
+    }
 
     if (!server.registered) {
         regist_dialog_server = server;
         emit registDialogRequested(server.GetHostAddr(), server.IsPS5(), server.duid);
-        return;
+        return false;
     }
 
-    if (server.discovered && server.discovery_host.state == DiscoveryHostState::Standby)
+    // Over the internet, PlayStation wakes it
+    if (server.duid.isEmpty() && server.discovered && server.discovery_host.state == DiscoveryHostState::Standby)
     {
         const QString wake_host = server.GetHostAddr();
         const QByteArray wake_regist_key = server.registered_host.GetRPRegistKey();
         if(!sendWakeup(wake_host, wake_regist_key))
         {
             qCWarning(chiakiGui) << "Couldn't wakeup server";
-            window->setWindowAdjustable(true);
-            return;
+            return false;
         }
-        if(nickname.isEmpty())
-        {
-            qCWarning(chiakiGui) << "No nickname given for registered connection, not connecting...";
-            return;
-        }
-        waking_sleeping_nicknames.append(nickname);
-        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this, nickname]{
-            waking_sleeping_nicknames.removeOne(nickname);
-            emit hostsChanged();
-        });
-        wakeup_nickname = nickname;
+        wakeup_mac = server.registered_host.GetServerMAC();
+        waking_consoles.Add(wakeup_mac);
     }
 
+    const WindowType window_type = options.window_type.value_or(settings->GetWindowType());
+    const QString login_pin = options.passcode.isEmpty() ? server.registered_host.GetConsolePin() : options.passcode;
     bool fullscreen = false, zoom = false, stretch = false;
-    switch (settings->GetWindowType()) {
+    switch (window_type) {
     case WindowType::SelectedResolution:
         break;
     case WindowType::CustomResolution:
@@ -1854,7 +1776,7 @@ void QmlBackend::connectToHost(int index, QString nickname)
     default:
         break;
     }
-    emit windowTypeUpdated(settings->GetWindowType());
+    emit windowTypeUpdated(window_type);
 
     resume_session = false;
     if(server.duid.isEmpty())
@@ -1864,10 +1786,10 @@ void QmlBackend::connectToHost(int index, QString nickname)
                 settings,
                 server.registered_host.GetTarget(),
                 std::move(host),
-                std::move(nickname),
+                server.registered_host.GetServerNickname(),
                 server.registered_host.GetRPRegistKey(),
                 server.registered_host.GetRPKey(),
-                server.registered_host.GetConsolePin(),
+                login_pin,
                 server.duid,
                 false,
                 fullscreen,
@@ -1889,7 +1811,7 @@ void QmlBackend::connectToHost(int index, QString nickname)
                 QString(),
                 psn_regist_key,
                 psn_regist_key.isEmpty() ? QByteArray() : server.registered_host.GetRPKey(),
-                server.registered_host.GetConsolePin(),
+                login_pin,
                 server.duid,
                 false,
                 fullscreen,
@@ -1899,7 +1821,10 @@ void QmlBackend::connectToHost(int index, QString nickname)
         QString expiry_s = settings->GetPsnAuthTokenExpiry();
         QString refresh = settings->GetPsnRefreshToken();
         if(expiry_s.isEmpty() || refresh.isEmpty())
-            return;
+        {
+            emit error(tr("Couldn't start the stream"), tr("Sign in to PlayStation to play over the internet."));
+            return false;
+        }
         QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetTimeFormat());
         // give 1 minute buffer
         QDateTime now = QDateTime::currentDateTime().addSecs(60);
@@ -1908,6 +1833,9 @@ void QmlBackend::connectToHost(int index, QString nickname)
             PSNToken *psnToken = new PSNToken(settings, this);
             connect(psnToken, &PSNToken::PSNTokenError, this, [this](const QString &error) {
                 qCWarning(chiakiGui) << "Could not refresh token. Automatic PSN Connection Unavailable!" << error;
+                window->setWindowAdjustable(true);
+                emit this->error(tr("Couldn't start the stream"), tr("PlayStation couldn't be reached. Check the internet connection."));
+                console_wait.GiveUp();
             });
             connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
             connect(psnToken, &PSNToken::PSNTokenSuccess, this, []() {
@@ -1923,6 +1851,7 @@ void QmlBackend::connectToHost(int index, QString nickname)
         else
             createSession(info);
     }
+    return true;
 }
 
 void QmlBackend::stopSession(bool sleep)
@@ -1932,11 +1861,9 @@ void QmlBackend::stopSession(bool sleep)
 
     if (!session_info.nickname.isEmpty())
     {
-        waking_sleeping_nicknames.append(session_info.nickname);
-        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this, nickname = session_info.nickname]{
-            waking_sleeping_nicknames.removeOne(nickname);
-            emit hostsChanged();
-        });
+        for (const RegisteredHost &host : settings->GetRegisteredHosts())
+            if (host.GetRPRegistKey() == session_info.regist_key)
+                waking_consoles.Add(host.GetServerMAC());
     }
 
     if (sleep)
@@ -2023,7 +1950,7 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
     connect(psnId, &PSNAccountID::AccountIDResponse, this, [this, psnId](const QString &accountId) {
         emit psnLoginAccountIdDone(accountId);
     });
-    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::updatePsnHosts);
+    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::accountSignedIn);
     connect(psnId, &PSNAccountID::AccountIDError, [this](const QString &error) {
         qCWarning(chiakiGui) << "Could not retrieve psn token or account Id!" << error;
         emit psnLoginAccountIdError(error);
@@ -2036,11 +1963,11 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
 
 void QmlBackend::stopAutoConnect()
 {
-    auto_connect_mac = {};
-    if(!wakeup_nickname.isEmpty())
+    endWait();
+    if(wakeup_mac.GetValue())
     {
         wakeup_start_timer->stop();
-        wakeup_nickname.clear();
+        wakeup_mac = {};
         if(wakeup_start)
         {
             wakeup_start = false;
@@ -2050,65 +1977,30 @@ void QmlBackend::stopAutoConnect()
     emit autoConnectChanged();
 }
 
-QmlBackend::DisplayServer QmlBackend::displayServerAt(int index) const
+QmlBackend::DisplayServer QmlBackend::displayServer(const QString &id) const
 {
-    if (index < 0)
-        return {};
-    auto discovered = discovery_manager.GetHosts();
-    auto manual = settings->GetManualHosts();
-    if (index < discovered.size()) {
+    const auto discovered = discovery_manager.GetHosts();
+    for (const auto &console : libraryConsoles(discovered)) {
+        if (console.id.compare(id, Qt::CaseInsensitive) != 0)
+            continue;
+        using Place = LibraryConsole::Place;
         DisplayServer server;
         server.valid = true;
-        server.discovered = true;
-        server.discovery_host = discovered.at(index);
-        auto host_mac = server.discovery_host.GetHostMAC();
-        server.registered = settings->GetRegisteredHostRegistered(host_mac);
-        QString duid = "";
-        if(!server.registered)
-        {
-            if(psn_nickname_hosts.contains(server.discovery_host.host_name))
-                duid = psn_nickname_hosts.value(server.discovery_host.host_name).GetDuid();
-            else if(!server.discovery_host.ps5)
-                duid =  psn_nickname_hosts.value(QString("Main PS4 Console")).GetDuid();
+        server.discovered = console.place == Place::Nearby;
+        server.registered = console.registered.has_value() || console.place == Place::Internet;
+        server.registered_host = console.registered.value_or(RegisteredHost());
+        if (server.discovered)
+            server.discovery_host = discovered.at(console.nearby);
+        if (!console.manual.isEmpty())
+            server.manual_host = console.manual.first();
+        else if (console.place == Place::Away)
+            // Not saved as added by address, only tried there
+            server.manual_host = ManualHost(-1, server.registered_host.GetLastAddress(), true, server.registered_host.GetServerMAC());
+        // One that is registered and at home is only played over the internet when asked to
+        if (console.psn_host && (console.place == Place::Internet || !console.registered)) {
+            server.psn_host = *console.psn_host;
+            server.duid = server.psn_host.GetDuid();
         }
-        server.duid = std::move(duid);
-        if (server.registered)
-            server.registered_host = settings->GetRegisteredHost(host_mac);
-        for (int i = 0; i < manual.size(); i++)
-        {
-            const auto &manual_host = manual.at(i);
-            if(manual_host.GetRegistered() && manual_host.GetMAC() == host_mac && server.discovery_host.IsAt(manual_host.GetHost()))
-            {
-                server.manual_host = std::move(manual_host);
-                break;
-            }
-        }
-        return server;
-    }
-    index -= discovered.size();
-    if (index < manual.size()) {
-        DisplayServer server;
-        server.valid = true;
-        server.discovered = false;
-        server.manual_host = manual.at(index);
-        server.registered = false;
-        server.duid = QString();
-        if (server.manual_host.GetRegistered() && settings->GetRegisteredHostRegistered(server.manual_host.GetMAC())) {
-            server.registered = true;
-            server.registered_host = settings->GetRegisteredHost(server.manual_host.GetMAC());
-        }
-        return server;
-    }
-    index -= manual.size();
-    const auto over_internet = visiblePsnHosts();
-    if (index < over_internet.size()) {
-        DisplayServer server;
-        server.valid = true;
-        server.discovered = false;
-        server.psn_host = over_internet.at(index);
-        server.duid = server.psn_host.GetDuid();
-        server.registered = true;
-        server.registered_host = registeredHostOf(server.psn_host).value_or(RegisteredHost());
         return server;
     }
     return {};
@@ -2626,9 +2518,9 @@ void QmlBackend::updateDiscoveryHosts()
             continue;
         auto registered = settings->GetRegisteredHost(host.GetHostMAC());
         if (registered.GetRPRegistKey() == session_info.regist_key) {
-            if(wakeup_start && session && host.host_name == wakeup_nickname && host.state == DiscoveryHostState::Ready)
+            if(wakeup_start && session && host.state == DiscoveryHostState::Ready)
             {
-                wakeup_nickname.clear();
+                wakeup_mac = {};
                 wakeup_start = false;
                 wakeup_start_timer->stop();
                 startSession(true);
@@ -2636,27 +2528,13 @@ void QmlBackend::updateDiscoveryHosts()
             else if(host.state == DiscoveryHostState::Standby && session && session->IsConnecting())
             {
                 sendWakeup(host.host_addr, registered.GetRPRegistKey());
-                QString nickname = host.host_name;
-                wakeup_nickname = nickname;
-                waking_sleeping_nicknames.append(nickname);
-                QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this, nickname]{
-                    waking_sleeping_nicknames.removeOne(nickname);
-                    emit hostsChanged();
-                });
+                wakeup_mac = host.GetHostMAC();
+                waking_consoles.Add(wakeup_mac);
                 break;
             }
         }
     }
-    if (autoConnect()) {
-        const int hosts_count = discovery_manager.GetHosts().count();
-        for (int i = 0; i < hosts_count; ++i) {
-            if (discovery_manager.GetHosts().at(i).GetHostMAC() != auto_connect_mac)
-                continue;
-            psn_auto_connect_timer->stop();
-            connectToHost(i, discovery_manager.GetHosts().at(i).host_name);
-            break;
-        }
-    }
+    connectNearby();
     emit hostsChanged();
 }
 
@@ -2837,7 +2715,7 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
         return;
     }
     PSNAccountID *psnId = new PSNAccountID(settings, this);
-    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::updatePsnHosts);
+    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::accountSignedIn);
     connect(psnId, &PSNAccountID::AccountIDError, this, [cb](const QString &error) {
         if (cb.isCallable())
             cb.call({error, false, true});
@@ -2995,7 +2873,7 @@ void QmlBackend::loadRecentlyPlayed(bool force)
     });
 }
 
-void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString &titleId)
+void QmlBackend::continueTitle(const QString &mac, const QString &titleId, bool over_internet)
 {
     if (title_future.isRunning()) {
         emit titleStartProgress(mac, QStringLiteral("failed"), tr("Wait for the game that is starting."));
@@ -3013,7 +2891,7 @@ void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString 
     }
     emit titleStartProgress(mac, QStringLiteral("starting"), QString());
     title_stop = {};
-    title_future = QtConcurrent::run([this, console, user, title = *title, mac, hostIndex, run = title_run, stop = title_stop.token()] {
+    title_future = QtConcurrent::run([this, console, user, title = *title, mac, over_internet, run = title_run, stop = title_stop.token()] {
         const auto started = console->start(title, *user, nullptr, stop);
         if (stop.stop_requested())
             return;
@@ -3023,7 +2901,7 @@ void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString 
                 ? tr("The console didn't start the game in time.") : tr("PlayStation couldn't start the game.");
         else if (started.value() == consoles::StartState::failed)
             error = tr("The console couldn't start the game.");
-        QMetaObject::invokeMethod(this, [this, mac, hostIndex, run, error] {
+        QMetaObject::invokeMethod(this, [this, mac, over_internet, run, error] {
             if (run != title_run)
                 return;
             if (!error.isEmpty()) {
@@ -3035,16 +2913,8 @@ void QmlBackend::continueTitle(int hostIndex, const QString &mac, const QString 
             if (session)
                 return;
             // The game is running on the console: stream it, the way the card's Play button does
-            const QVariantList hosts = this->hosts();
-            if (hostIndex >= 0 && hostIndex < hosts.size()) {
-                const QVariantMap host = hosts.at(hostIndex).toMap();
-                if (host.value("mac").toString() == mac) {
-                    if (host.value("discovered").toBool())
-                        connectToHost(hostIndex, host.value("name").toString());
-                    else
-                        connectToHost(hostIndex);
-                }
-            }
+            // Looked up again, as the list may have changed meanwhile
+            connectToHost(mac, over_internet);
         }, Qt::QueuedConnection);
     });
 }
@@ -3054,6 +2924,22 @@ namespace
     QVariantMap CountsOf(const libchiaking::trophies::TrophyCounts &counts)
     {
         return {{"platinum", counts.platinum}, {"gold", counts.gold}, {"silver", counts.silver}, {"bronze", counts.bronze}};
+    }
+
+    QStringList PlatformNames(const std::vector<libchiaking::trophies::TrophyPlatform> &platforms)
+    {
+        using libchiaking::trophies::TrophyPlatform;
+        QStringList names;
+        for (const auto platform : platforms) {
+            switch (platform) {
+            case TrophyPlatform::ps3: names.append(QStringLiteral("PS3")); break;
+            case TrophyPlatform::ps4: names.append(QStringLiteral("PS4")); break;
+            case TrophyPlatform::ps5: names.append(QStringLiteral("PS5")); break;
+            case TrophyPlatform::ps_vita: names.append(QStringLiteral("PS Vita")); break;
+            case TrophyPlatform::pc: names.append(QStringLiteral("PC")); break;
+            }
+        }
+        return names;
     }
 
     QString GradeName(libchiaking::trophies::Grade grade)
@@ -3080,22 +2966,15 @@ void QmlBackend::stopInvitationWork()
     invitation_run++;
 }
 
-void QmlBackend::signOut()
+// What was loaded for the account that is leaving, by signing out or as another signs in
+void QmlBackend::forgetAccount()
 {
     stopTitleWork();
     stopTrophyWork();
+    forgetAccountDetails();
     stopInvitationWork();
-    settings->SetPsnRefreshToken(QString());
-    settings->SetPsnAuthToken(QString());
-    settings->SetPsnAuthTokenExpiry(QString());
-    settings->SetPsnAccountId(QString());
-    settings->SetPsnOnlineId(QString());
-    settings->ClearPsnAppAccess();
     stopPsnHostsUpdate();
     psn_hosts.clear();
-    psn_nickname_hosts.clear();
-    emit hostsChanged();
-    core->ReloadSignIn();
     recent_titles.clear();
     recently_played.clear();
     recently_played_at = 0;
@@ -3104,8 +2983,21 @@ void QmlBackend::signOut()
     shown_invitations.clear();
     seen_invitations.clear();
     unread_invitations = 0;
+    emit hostsChanged();
     emit recentlyPlayedChanged();
     emit invitationsChanged();
+}
+
+void QmlBackend::signOut()
+{
+    forgetAccount();
+    settings->SetPsnRefreshToken(QString());
+    settings->SetPsnAuthToken(QString());
+    settings->SetPsnAuthTokenExpiry(QString());
+    settings->SetPsnAccountId(QString());
+    settings->SetPsnOnlineId(QString());
+    settings->ClearPsnAppAccess();
+    core->ReloadSignIn();
     emit settings_qml->psnRefreshTokenChanged();
     emit settings_qml->psnAuthTokenChanged();
     emit settings_qml->psnAuthTokenExpiryChanged();
@@ -3159,8 +3051,15 @@ void QmlBackend::loadInvitations()
         QMetaObject::invokeMethod(this, [this, run, invitations = std::move(invitations), shown] {
             if (run != invitation_run)
                 return;
-            game_invitations = invitations;
-            shown_invitations = shown;
+            std::vector<consoles::GameInvitation> kept;
+            QVariantList kept_shown;
+            // One dismissed while this was on its way stays away
+            for (const auto i : KeptInvitations(invitations, dismissed_notifications)) {
+                kept.push_back(invitations[i]);
+                kept_shown.append(shown[static_cast<qsizetype>(i)]);
+            }
+            game_invitations = std::move(kept);
+            shown_invitations = kept_shown;
             // Unread and not yet seen on the Notifications page
             unread_invitations = 0;
             for (const auto &invitation : game_invitations) {
@@ -3172,12 +3071,20 @@ void QmlBackend::loadInvitations()
     });
 }
 
-void QmlBackend::joinInvitation(int index, const QString &mac)
+// Where an invitation is now, since a poll may have changed the list
+static auto InvitationOf(std::vector<consoles::GameInvitation> &invitations, const QString &key)
 {
-    if (index < 0 || static_cast<size_t>(index) >= game_invitations.size())
+    return std::find_if(invitations.begin(), invitations.end(), [&key](const consoles::GameInvitation &invitation) {
+        return QString::fromStdString(invitation.session_id) == key;
+    });
+}
+
+void QmlBackend::joinInvitation(const QString &key, const QString &mac)
+{
+    const auto found = InvitationOf(game_invitations, key);
+    if (found == game_invitations.end())
         return;
-    const auto invitation = game_invitations[static_cast<size_t>(index)];
-    const QString key = QString::fromStdString(invitation.session_id);
+    const auto invitation = *found;
     const auto console = core->FindConsole(MacFromHex(mac));
     const auto user = core->PsnAppUser();
     if (!console || !user) {
@@ -3221,28 +3128,21 @@ void QmlBackend::joinInvitation(int index, const QString &mac)
             // A game joined on the console is played by streaming it; a party only moves its voice chat there
             if (party || session)
                 return;
-            const QVariantList hosts = this->hosts();
-            for (int i = 0; i < hosts.size(); i++) {
-                const QVariantMap host = hosts.at(i).toMap();
-                if (host.value("mac").toString() != mac || !host.value("registered").toBool())
-                    continue;
-                if (host.value("discovered").toBool())
-                    connectToHost(i, host.value("name").toString());
-                else
-                    connectToHost(i);
-                return;
-            }
+            connectToHost(mac);
         }, Qt::QueuedConnection);
     });
 }
 
-void QmlBackend::dismissInvitation(int index)
+void QmlBackend::dismissInvitation(const QString &key)
 {
     const auto user = core->PsnAppUser();
-    if (!user || index < 0 || static_cast<size_t>(index) >= game_invitations.size())
+    const auto found = InvitationOf(game_invitations, key);
+    if (!user || found == game_invitations.end())
         return;
-    const auto ids = game_invitations[static_cast<size_t>(index)].notification_ids;
-    game_invitations.erase(game_invitations.begin() + index);
+    const auto index = found - game_invitations.begin();
+    const auto ids = found->notification_ids;
+    dismissed_notifications.insert(ids.begin(), ids.end());
+    game_invitations.erase(found);
     if (shown_invitations.value(index).toMap().value("unread").toBool())
         unread_invitations--;
     shown_invitations.removeAt(index);
@@ -3286,12 +3186,16 @@ void QmlBackend::loadTrophies()
             {"level", summary->level}, {"progress", summary->progress}, {"earned", CountsOf(summary->earned)}};
         QVariantList shown_titles;
         for (const auto &title : titles.value()) {
-            shown_titles.append(QVariantMap{
+            QVariantMap item{
                 {"name", QString::fromStdString(title.name)},
                 {"icon", QString::fromStdString(title.icon_url)},
                 {"progress", title.progress},
                 {"earned", CountsOf(title.earned)},
-                {"defined", CountsOf(title.defined)}});
+                {"defined", CountsOf(title.defined)},
+                {"platforms", PlatformNames(title.platforms)}};
+            if (title.last_updated)
+                item.insert("lastUpdated", static_cast<qint64>(title.last_updated->time_since_epoch().count()));
+            shown_titles.append(item);
         }
         QMetaObject::invokeMethod(this, [this, run, list = std::move(titles.value()), shown_summary, shown_titles] {
             if (run != trophy_run)
@@ -3327,9 +3231,18 @@ void QmlBackend::loadTitleTrophies(int index)
                     {"icon", QString::fromStdString(trophy.icon_url)},
                     {"grade", GradeName(trophy.grade)},
                     {"hidden", trophy.hidden},
-                    {"earned", trophy.earned}};
+                    {"earned", trophy.earned},
+                    {"group", QString::fromStdString(trophy.group.text())}};
+                for (const auto &group : loaded->groups) {
+                    if (group.id == trophy.group)
+                        item.insert("groupName", group.id == libchiaking::trophies::TrophyGroupId::base_game() ? tr("Base game") : QString::fromStdString(group.name));
+                }
                 if (trophy.earned_at)
                     item.insert("earnedAt", static_cast<qint64>(trophy.earned_at->time_since_epoch().count()));
+                if (trophy.progress && trophy.progress_target) {
+                    item.insert("progress", static_cast<qint64>(trophy.progress->value));
+                    item.insert("target", static_cast<qint64>(*trophy.progress_target));
+                }
                 if (trophy.earned_rate)
                     item.insert("earnedRate", *trophy.earned_rate);
                 shown.append(item);
@@ -3364,15 +3277,19 @@ void QmlBackend::listAccountConsolesThread(CoreLibrary *library, bool ps5, quint
         QMetaObject::invokeMethod(this, [this, ps5, run, consoles = std::move(consoles), error = std::move(error)] {
             if (run != account_consoles_run)
                 return;
-            // Registered is read here, where Settings lives. PSN names the primary PS4 with a placeholder,
-            // and pairing saves it under its own name, so any registered PS4 counts, as in the host list.
+            // Registered is read here, where Settings lives
+            QList<PsnHost> listed;
+            for (const auto &entry : consoles) {
+                const auto console = entry.toMap();
+                listed.append(PsnHost(console.value("duid").toString(), console.value("name").toString(), ps5));
+            }
+            const auto pairs = PairConsoles(settings->GetRegisteredHosts(), listed);
             QVariantList marked;
-            for (auto entry : consoles) {
+            for (const auto &entry : consoles) {
                 auto console = entry.toMap();
-                const bool registered = console.value("mainPs4").toBool()
-                    ? settings->GetPS4RegisteredHostsRegistered() > 0
-                    : registeredHostOf(PsnHost(console.value("duid").toString(), console.value("name").toString(), ps5)).has_value();
-                console.insert("registered", registered);
+                console.insert("registered", std::any_of(pairs.begin(), pairs.end(), [&console](const ConsolePair &pair) {
+                    return pair.psn_host.GetDuid() == console.value("duid").toString();
+                }));
                 marked.append(console);
             }
             emit accountConsolesListed(ps5, marked, error);
@@ -3436,7 +3353,7 @@ bool QmlBackend::registerAccountConsole(const QString &duid, const QString &name
     connect(regist, &QmlRegist::log, this, [callback](const QString &msg) {
         QJSValue cb = callback;
         if (cb.isCallable())
-            cb.call({QString("[I] %1").arg(msg), true, false});
+            cb.call({msg, true, false});
     });
     connect(regist, &QmlRegist::failed, this, [callback](const QString &reason) {
         QJSValue cb = callback;
@@ -3458,6 +3375,9 @@ void QmlBackend::refreshAuth()
     PSNToken *psnToken = new PSNToken(settings, this);
     connect(psnToken, &PSNToken::PSNTokenError, this, [this](const QString &error) {
         qCWarning(chiakiGui) << "Could not refresh token. Automatic PSN Connection Unavailable!" << error;
+        // Only PlayStation could have found it
+        if (!console_wait.WantsNearby())
+            console_wait.GiveUp();
     });
     connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
     connect(psnToken, &PSNToken::PSNTokenSuccess, this, []() {
@@ -3467,6 +3387,13 @@ void QmlBackend::refreshAuth()
     connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
     QString refresh_token = settings->GetPsnRefreshToken();
     psnToken->RefreshPsnToken(std::move(refresh_token));
+}
+
+// A web browser sign-in is saved
+void QmlBackend::accountSignedIn()
+{
+    forgetAccount();
+    updatePsnHosts();
 }
 
 void QmlBackend::updatePsnHosts()
@@ -3499,12 +3426,14 @@ void QmlBackend::updatePsnHostsThread(CoreLibrary *library, quint64 run, platfor
         return;
 
     std::vector<consoles::AccountConsole> listed;
+    bool complete = false;
     for(int i = 0; i < PSN_DEVICES_TRIES; i++)
     {
         auto answered = library->Chiaki().consoles().consoles_on_account(*user, consoles::Generation::ps5, stop);
         if(answered)
         {
             listed = std::move(answered.value());
+            complete = true;
             break;
         }
         if(stop.stop_requested())
@@ -3517,25 +3446,19 @@ void QmlBackend::updatePsnHostsThread(CoreLibrary *library, quint64 run, platfor
     QList<PsnHost> found;
     for (const auto &console : listed)
     {
-        // skip devices that don't have remote play enabled
-        if(console.remote_play_enabled())
-            found.append(PsnHost(QString::fromStdString(console.device_uid().text()), QString::fromStdString(console.name()), true));
+        // One without remote play can't be played, but may have the name of another that can
+        found.append(PsnHost(QString::fromStdString(console.device_uid().text()), QString::fromStdString(console.name()), true, console.remote_play_enabled()));
     }
     const auto main_ps4 = consoles::AccountConsole::main_ps4();
     found.append(PsnHost(QString::fromStdString(main_ps4.device_uid().text()), QString::fromStdString(main_ps4.name()), false));
 
     // The lists and Settings belong to the main thread
-    QMetaObject::invokeMethod(this, [this, run, found] {
+    QMetaObject::invokeMethod(this, [this, run, found, complete] {
         if(run != psn_hosts_run)
             return;
-        for (const auto &host : found)
-        {
-            if(!psn_nickname_hosts.contains(host.GetName()))
-                psn_nickname_hosts.insert(host.GetName(), host);
-            const bool registered = host.IsPS5() ? registeredHostOf(host).has_value() : settings->GetPS4RegisteredHostsRegistered() > 0;
-            if(registered && !psn_hosts.contains(host.GetDuid()))
-                psn_hosts.insert(host.GetDuid(), host);
-        }
+        // Without an answer, what was listed before still stands
+        if(complete || psn_hosts.isEmpty())
+            psn_hosts = found;
         emit hostsChanged();
         qCInfo(chiakiGui) << "Updated PSN hosts";
     }, Qt::QueuedConnection);

@@ -8,12 +8,14 @@ import org.streetpea.chiaking
 import "controls" as C
 
 // Signs in to PlayStation Network with a QR code scanned on another device, or with a web browser.
-Item {
+FocusScope {
     id: signIn
     // The saved sign-in stopped working and has to be renewed
     property bool expired: false
     readonly property var qr: Chiaki.qrSignIn
-    readonly property bool compact: height < 760
+    readonly property bool compact: height < 900
+    // Every sign-in starts with who it goes through; the code and the browser come after that
+    property bool understood: false
     // Set while the web browser sign-in is open on top
     property bool usedBrowser: false
 
@@ -22,7 +24,32 @@ Item {
         root.closeDialog();
     }
 
+    // Continues once the notice is read
+    function start() {
+        understood = true;
+        mover.forget();
+        browserTile.forceActiveFocus(Qt.TabFocusReason);
+        if (qr.step === "idle" || qr.step === "failed" || qr.step === "signedIn")
+            Chiaki.startQrSignIn();
+    }
+
+    function restoreFocus() {
+        mover.restore(understood ? browserTile : understandButton);
+    }
+
     Keys.onEscapePressed: close()
+    Keys.onPressed: (event) => {
+        if (event.key >= Qt.Key_Left && event.key <= Qt.Key_Down) {
+            mover.move(event.key);
+            event.accepted = true;
+        }
+    }
+
+    C.FocusMover {
+        id: mover
+        area: signIn
+        scope: signIn
+    }
 
     StackView.onActivated: {
         // The browser sign-in sets remotePlayAsk when it opens and clears it once it has signed in
@@ -33,9 +60,10 @@ Item {
                 return;
             }
         }
-        if (qr.step === "idle" || qr.step === "failed" || qr.step === "signedIn")
-            Chiaki.startQrSignIn();
-        browserTile.forceActiveFocus(Qt.TabFocusReason);
+        if (understood)
+            start();
+        else
+            restoreFocus();
     }
 
     Connections {
@@ -43,7 +71,7 @@ Item {
         function onSignedIn(online_id) {
             Chiaki.settings.remotePlayAsk = false;
             root.closeDialog();
-            root.showInfoDialog(qsTr("Signed in"), online_id ? qsTr("Signed in to PlayStation Network as %1.").arg(online_id)
+            root.showInfoDialog(qsTr("Signed in"), online_id && !Chiaki.settings.streamerMode ? qsTr("Signed in to PlayStation Network as %1.").arg(online_id)
                                                              : qsTr("Signed in to PlayStation Network."));
         }
     }
@@ -52,14 +80,74 @@ Item {
         anchors.fill: parent
     }
 
+    // What signing in through this app means, before anything is asked of PlayStation
+    C.GlassPanel {
+        anchors.centerIn: parent
+        visible: !signIn.understood
+        width: Math.min(parent.width - 48, 720)
+        height: notice.implicitHeight + 72
+        radius: Theme.radiusModal
+        color: Theme.panelRaised
+        border.color: Qt.rgba(Theme.warning.r, Theme.warning.g, Theme.warning.b, 0.45)
+        ColumnLayout {
+            id: notice
+            anchors.fill: parent
+            anchors.margins: 36
+            spacing: 18
+            C.Icon {
+                Layout.alignment: Qt.AlignHCenter
+                name: "warning"
+                size: 52
+                color: Theme.warning
+            }
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: qsTr("This application is an independent, unofficial client.")
+                font.pixelSize: Theme.fontHeadline
+                font.weight: Font.DemiBold
+                color: Theme.text
+            }
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                lineHeight: 1.2
+                text: qsTr("chiaki-ng is an independent, unofficial client. Signing in gives it access to your PlayStation account for remote play, your library and notifications. Your sign-in is kept only on this device and is sent only to PlayStation's own servers, never to chiaki-ng's developers or anyone else. The source code is available for you to audit under the terms of the AGPLv3.")
+                font.pixelSize: Theme.fontBody
+                color: Theme.secondaryText
+            }
+            Row {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 8
+                spacing: 14
+                C.GlassButton {
+                    id: understandButton
+                    prominent: true
+                    implicitHeight: 48
+                    iconName: "check"
+                    text: qsTr("I understand, continue to sign in")
+                    onClicked: signIn.start()
+                }
+                C.GlassButton {
+                    implicitHeight: 48
+                    text: qsTr("Back")
+                    onClicked: signIn.close()
+                }
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.centerIn: parent
+        visible: signIn.understood
         width: Math.min(parent.width - 48, 640)
         spacing: signIn.compact ? 14 : 22
 
         Image {
             Layout.alignment: Qt.AlignHCenter
-            source: "qrc:/icons/chiaking-logo.svg"
+            source: "qrc:/icons/chiaking-logo-white.svg"
             sourceSize.height: signIn.compact ? 64 : 96
             fillMode: Image.PreserveAspectFit
         }
@@ -178,14 +266,14 @@ Item {
                 visible: signIn.qr.step === "failed"
                 prominent: true
                 size: signIn.compact ? 92 : 108
-                glyph: "↻"
+                iconName: "refresh"
                 text: qsTr("New code")
                 onClicked: Chiaki.startQrSignIn()
             }
             C.EntryTile {
                 id: browserTile
                 size: signIn.compact ? 92 : 108
-                glyph: "◍"
+                iconName: "globe"
                 text: qsTr("Web browser")
                 onClicked: {
                     signIn.qr.cancel();
@@ -195,7 +283,7 @@ Item {
             }
             C.EntryTile {
                 size: signIn.compact ? 92 : 108
-                glyph: "‹"
+                iconName: "back"
                 text: qsTr("Back")
                 onClicked: signIn.close()
             }

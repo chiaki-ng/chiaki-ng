@@ -11,9 +11,8 @@ import "controls" as C
 // streams with, and forgetting it.
 PageScaffold {
     id: page
-    // The console's entry of Chiaki.hosts and its index there
+    // The console's entry of Chiaki.hosts as it was when the page opened
     required property var host
-    required property int hostIndex
     readonly property string mac: host.mac || ""
     readonly property var takion: Chiaki.takionVersions(host.ps5)
     // Follows renames made here, since host is the entry as it was when the page opened
@@ -22,67 +21,40 @@ PageScaffold {
     subtitle: qsTr("Console settings")
     contentWidth: 860
 
-    StackView.onActivated: nameField.forceActiveFocus(Qt.TabFocusReason)
+    firstFocus: nameField
 
-    component Row_: C.GlassPanel {
-        default property alias content: inner.data
-        property alias title: heading.text
-        property alias note: noteLabel.text
-        Layout.fillWidth: true
-        implicitHeight: column.implicitHeight + 36
-        radius: Theme.radiusMedium
-        ColumnLayout {
-            id: column
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 10
-            Label {
-                id: heading
-                font.pixelSize: Theme.fontCallout
-                font.weight: Font.DemiBold
-                color: Theme.secondaryText
-            }
-            RowLayout {
-                id: inner
-                Layout.fillWidth: true
-                spacing: 12
-            }
-            Label {
-                id: noteLabel
-                Layout.fillWidth: true
-                visible: text.length > 0
-                wrapMode: Text.WordWrap
-                font.pixelSize: Theme.fontCaption
-                color: Theme.tertiaryText
-            }
-        }
-    }
+    // The console as it is now: the list may have changed since
+    readonly property var live: Chiaki.hosts.find(other => other.id === page.host.id) || null
+    readonly property bool pinSaved: !!live && !!live.pinSaved
+    property string address: Chiaki.consoleAddress(mac)
 
-    ScrollView {
+    Flickable {
+        id: scroller
         anchors.fill: parent
-        contentWidth: availableWidth
+        contentHeight: rows.height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: ScrollBar {}
 
         ColumnLayout {
-            width: parent.width
+            id: rows
+            width: scroller.width
             spacing: 14
 
-            Row_ {
+            SettingRow {
                 title: qsTr("Name")
                 C.TextField {
                     id: nameField
                     Layout.fillWidth: true
                     text: page.host.name || ""
-                    KeyNavigation.right: renameButton
-                    KeyNavigation.down: connectAtLaunch
+                    navigate: page.mover.move
                     onAccepted: if (renameButton.enabled) renameButton.clicked()
                 }
                 C.GlassButton {
                     id: renameButton
+                    iconName: "check"
                     text: qsTr("Rename")
                     enabled: nameField.text.trim().length > 0 && nameField.text.trim() !== page.name
-                    KeyNavigation.left: nameField
-                    KeyNavigation.down: connectAtLaunch
-                    Keys.onUpPressed: nameField.forceActiveFocus(Qt.TabFocusReason)
                     onClicked: {
                         if (Chiaki.renameConsole(page.mac, nameField.text))
                             page.name = nameField.text.trim();
@@ -90,7 +62,7 @@ PageScaffold {
                 }
             }
 
-            Row_ {
+            SettingRow {
                 title: qsTr("Connect at launch")
                 note: qsTr("Starts streaming from this console as soon as chiaki-ng opens.")
                 C.CheckBox {
@@ -98,58 +70,78 @@ PageScaffold {
                     text: qsTr("Connect to this console when chiaki-ng starts")
                     checked: Chiaki.settings.autoConnectMac.toLowerCase() === page.mac.toLowerCase()
                     onToggled: Chiaki.settings.autoConnectMac = checked ? page.mac : ""
-                    KeyNavigation.up: nameField
-                    KeyNavigation.down: pinButton
                 }
             }
 
-            Row_ {
-                title: qsTr("Login PIN")
-                note: qsTr("Sent for you when the console asks for its login passcode.")
+            SettingRow {
+                id: addressRow
+                title: qsTr("Local address")
+                note: qsTr("Such as 192.168.1.50 or console.local. Only needed when the console isn't found by itself; leave it empty to look for it.")
+                C.TextField {
+                    id: addressField
+                    Layout.fillWidth: true
+                    text: page.address
+                    echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
+                    navigate: page.mover.move
+                    onTextEdited: addressRow.problem = ""
+                    onAccepted: if (saveAddress.enabled) saveAddress.clicked()
+                }
                 C.GlassButton {
-                    id: pinButton
-                    text: qsTr("Set login PIN")
-                    // Found again by hardware id: the host list may have changed since the page opened
+                    id: saveAddress
+                    iconName: "check"
+                    text: addressField.text.trim().length === 0 && page.address.length > 0 ? qsTr("Remove") : qsTr("Save")
+                    enabled: addressField.text.trim() !== page.address
                     onClicked: {
-                        for (let i = 0; i < Chiaki.hosts.length; i++) {
-                            if (Chiaki.hosts[i].registered && (Chiaki.hosts[i].mac || "").toLowerCase() === page.mac.toLowerCase()) {
-                                root.showConsolePinDialog(i);
-                                return;
-                            }
-                        }
+                        if (Chiaki.setConsoleAddress(page.mac, addressField.text))
+                            page.address = addressField.text.trim();
+                        else
+                            addressRow.problem = qsTr("This can't be an address. Enter an IP address or a host name.");
                     }
-                    KeyNavigation.up: connectAtLaunch
-                    KeyNavigation.down: takionBox
                 }
             }
 
-            Row_ {
+            SettingRow {
+                title: qsTr("Login PIN")
+                note: page.pinSaved ? qsTr("Saved, and sent for you when the console asks for its login passcode.")
+                                    : qsTr("Not saved. Set it to have it sent for you when the console asks for its login passcode.")
+                C.GlassButton {
+                    iconName: "lock"
+                    text: page.pinSaved ? qsTr("Change PIN") : qsTr("Set login PIN")
+                    enabled: !!page.live
+                    onClicked: root.showConsolePinDialog(page.host.id)
+                }
+                C.GlassButton {
+                    visible: page.pinSaved
+                    destructive: true
+                    iconName: "delete"
+                    text: qsTr("Forget PIN")
+                    onClicked: Chiaki.forgetConsolePin(page.mac)
+                }
+            }
+
+            SettingRow {
                 title: qsTr("Takion version")
                 note: qsTr("The stream protocol version. Leave it on Automatic unless a newer firmware stops streams working.")
                 C.ComboBox {
                     id: takionBox
                     Layout.preferredWidth: 360
+                    navigate: page.mover.move
                     readonly property var versions: page.takion.versions || []
                     model: [qsTr("Automatic (%1)").arg(page.takion.built)].concat(versions.map(v => String(v)))
-                    currentIndex: {
-                        const chosen = Chiaki.consoleTakionVersion(page.mac);
-                        const at = versions.indexOf(chosen);
+                    function saved() {
+                        const at = versions.indexOf(Chiaki.consoleTakionVersion(page.mac));
                         return at < 0 ? 0 : at + 1;
                     }
-                    onActivated: (index) => Chiaki.setConsoleTakionVersion(page.mac, index === 0 ? 0 : versions[index - 1])
-                    Keys.onReturnPressed: {
-                        if (popup.visible) {
-                            activated(highlightedIndex);
-                            popup.close();
-                        } else
-                            popup.open();
+                    currentIndex: saved()
+                    onActivated: (index) => {
+                        Chiaki.setConsoleTakionVersion(page.mac, index === 0 ? 0 : versions[index - 1]);
+                        // Choosing sets the box's own index, which would no longer follow what is saved
+                        Qt.callLater(() => currentIndex = Qt.binding(saved));
                     }
-                    KeyNavigation.up: pinButton
-                    KeyNavigation.down: forgetButton
                 }
             }
 
-            Row_ {
+            SettingRow {
                 title: qsTr("Hardware ID")
                 visible: page.mac.length > 0
                 Label {
@@ -160,14 +152,14 @@ PageScaffold {
                 }
             }
 
-            Row_ {
+            SettingRow {
                 title: qsTr("Forget")
                 note: qsTr("Removes the registration. Register the console again to play on it.")
                 C.GlassButton {
                     id: forgetButton
                     destructive: true
+                    iconName: "delete"
                     text: qsTr("Forget this console")
-                    KeyNavigation.up: takionBox
                     onClicked: root.showConfirmDialog(qsTr("Forget Console"), qsTr("Forget %1? You'll need to register it again to play on it.").arg(page.title), () => {
                         const registered = Chiaki.settings.registeredHosts;
                         for (let i = 0; i < registered.length; i++) {

@@ -25,7 +25,29 @@ QImage QmlSvgProvider::requestImage(const QString &id, QSize *size, const QSize 
         return drawButtonImage(":/icons/buttons-ps.svg", element_variant, size, requested_size);
     else if (element_name == "button-deck")
         return drawButtonImage(":/icons/buttons-deck.svg", element_variant, size, requested_size);
+    else if (element_name.startsWith("icon-"))
+        return drawIcon(":/icons/ui/" + element_name.mid(5) + ".svg", QColor("#" + element_variant), size, requested_size);
     return {};
+}
+
+// The line icons are drawn in black and filled with the colour asked for
+QImage QmlSvgProvider::drawIcon(const QString &file_name, const QColor &color, QSize *size, const QSize &requested_size) const
+{
+    QSvgRenderer renderer(file_name);
+    if (!renderer.isValid())
+        return {};
+    const QSize img_size = requested_size.isEmpty() ? renderer.defaultSize() : requested_size;
+    QImage img(img_size, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter painter(&img);
+    painter.setRenderHint(QPainter::Antialiasing);
+    renderer.render(&painter, QRectF(QPointF(), QSizeF(img_size)));
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(img.rect(), color.isValid() ? color : QColor(Qt::white));
+    painter.end();
+    if (size)
+        *size = img_size;
+    return img;
 }
 
 QImage QmlSvgProvider::drawConsoleImage(const QString &file_name, const QString &state, QSize *size, const QSize &requested_size) const

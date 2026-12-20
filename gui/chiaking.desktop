@@ -2,6 +2,7 @@
 Type=Application
 Name=chiaki-ng
 Comment=PlayStation Remote Play Client
-Exec=chiaki
+Exec=chiaki %u
 Icon=chiaking
 Categories=Game;Network;RemoteAccess;
+MimeType=x-scheme-handler/chiaki-ng;

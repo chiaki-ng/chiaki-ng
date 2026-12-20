@@ -30,8 +30,56 @@ PageScaffold {
     StackView.onActivated: {
         Chiaki.loadInvitations();
         Chiaki.markInvitationsSeen();
-        list.forceActiveFocus(Qt.TabFocusReason);
+        enterList(list, message);
     }
+
+    // What is listed, which stays as it is while a check finds nothing new
+    property var shown: []
+    Component.onCompleted: shown = Chiaki.invitations
+    function follow() {
+        if (JSON.stringify(shown) === JSON.stringify(Chiaki.invitations))
+            return;
+        const key = focusedKey;
+        shown = Chiaki.invitations;
+        // New rows take the place of the old: back to the invitation that had the focus, wherever it is now
+        const at = shown.findIndex(invitation => invitation.key === key);
+        if (at < 0)
+            return;
+        list.positionViewAtIndex(at, ListView.Contain);
+        Qt.callLater(() => {
+            const row = list.itemAtIndex(at);
+            if (row)
+                mover.take(mover.enter(row, mover.stops(row), mover.rectOf(row)));
+        });
+    }
+
+    // The console each invitation would be joined on, where another than the first was chosen
+    property var targets: ({})
+    // The invitation with the focus, for the Square button
+    readonly property string focusedKey: {
+        for (let p = mover.focused; p; p = p.parent) {
+            if (p.isInvitation === true)
+                return p.modelData.key;
+        }
+        return "";
+    }
+    Keys.onNoPressed: dismiss(focusedKey)
+    Keys.onDeletePressed: dismiss(focusedKey)
+
+    function dismiss(key) {
+        if (key && joining.length === 0)
+            Chiaki.dismissInvitation(key);
+    }
+
+    actions: [
+        C.GlassButton {
+            visible: Chiaki.invitations.length > 0
+            enabled: page.joining.length === 0
+            iconName: "delete"
+            text: qsTr("Clear all")
+            onClicked: root.showConfirmDialog(qsTr("Clear all invitations?"), qsTr("They are removed from your PlayStation notifications too."), () => Chiaki.dismissAllInvitations())
+        }
+    ]
 
     Connections {
         target: Chiaki
@@ -41,6 +89,7 @@ PageScaffold {
             page.joinError = error;
         }
         function onInvitationsChanged() {
+            page.follow();
             if (page.StackView.status === StackView.Active)
                 Chiaki.markInvitationsSeen();
         }
@@ -59,12 +108,14 @@ PageScaffold {
         return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
 
-    Label {
+    PageMessage {
+        id: message
         anchors.centerIn: parent
         visible: Chiaki.invitations.length === 0
+        iconName: "bell"
         text: Chiaki.psnPagesAvailable ? qsTr("No invitations right now.") : qsTr("Sign in with a QR code to see invitations.")
-        font.pixelSize: Theme.fontBody
-        color: Theme.secondaryText
+        buttonText: Chiaki.psnPagesAvailable ? "" : qsTr("Sign in")
+        onClicked: root.showSignIn(false)
     }
 
     ListView {
@@ -73,12 +124,9 @@ PageScaffold {
         visible: Chiaki.invitations.length > 0
         clip: true
         spacing: 12
-        model: Chiaki.invitations
-        keyNavigationEnabled: true
-        // Return joins on the chosen console and the controller's square (No) dismisses
-        Keys.onReturnPressed: if (currentItem) currentItem.join()
-        Keys.onNoPressed: if (currentItem) Chiaki.dismissInvitation(currentIndex)
-        Keys.onDeletePressed: if (currentItem) Chiaki.dismissInvitation(currentIndex)
+        model: page.shown
+        keyNavigationEnabled: false
+        cacheBuffer: 1000
         delegate: C.GlassPanel {
             id: row
             required property var modelData
@@ -86,12 +134,14 @@ PageScaffold {
             width: ListView.view.width
             height: 112
             radius: Theme.radiusLarge - 4
-            highlighted: ListView.isCurrentItem && list.activeFocus
-            border.color: modelData.unread ? Theme.focusRing : Theme.edge
+            raised: page.focusedKey === modelData.key
+            readonly property bool isInvitation: true
+            readonly property bool focusGroup: true
+            readonly property Item focusEntry: joinButton.visible && joinButton.enabled ? joinButton : dismissButton
             readonly property bool busy: page.joining === modelData.key
             function join() {
                 if (modelData.joinable && page.consoles.length > 0 && page.joining.length === 0)
-                    Chiaki.joinInvitation(index, page.consoles[Math.max(0, target.currentIndex)].mac);
+                    Chiaki.joinInvitation(modelData.key, page.consoles[Math.max(0, target.currentIndex)].mac);
             }
 
             RowLayout {
@@ -104,11 +154,20 @@ PageScaffold {
                     Layout.preferredHeight: 48
                     radius: 24
                     color: row.modelData.party ? Theme.slate : Qt.rgba(0.8, 0.86, 0.16, 0.25)
-                    Text {
+                    C.Icon {
                         anchors.centerIn: parent
-                        text: row.modelData.party ? "♪" : "▶"
-                        font.pixelSize: 20
-                        color: Theme.text
+                        name: row.modelData.party ? "party" : "gamepad"
+                        size: 26
+                    }
+                    // Not seen before
+                    Rectangle {
+                        visible: row.modelData.unread
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        width: 12; height: 12; radius: 6
+                        color: Theme.accent
+                        border.width: 2
+                        border.color: Theme.base
                     }
                 }
                 ColumnLayout {
@@ -116,6 +175,7 @@ PageScaffold {
                     spacing: 3
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: Chiaki.settings.streamerMode ? qsTr("A friend") : row.modelData.inviter
                         font.pixelSize: Theme.fontBody
                         font.weight: Font.DemiBold
@@ -124,6 +184,7 @@ PageScaffold {
                     }
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: row.modelData.party ? qsTr("Invited you to a party") : qsTr("Invited you to play %1").arg(row.modelData.session || qsTr("a game"))
                         font.pixelSize: Theme.fontCallout
                         color: Theme.secondaryText
@@ -131,6 +192,7 @@ PageScaffold {
                     }
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: page.failedKey === row.modelData.key ? page.joinError
                             : [page.sentText(row.modelData.sent), row.modelData.maxPlayers > 0 ? qsTr("%1 of %2 players").arg(row.modelData.players).arg(row.modelData.maxPlayers) : ""].filter(t => t).join(" · ")
                             + (row.modelData.state === "full" ? " · " + qsTr("full") : row.modelData.state === "joined" ? " · " + qsTr("you're in it") : "")
@@ -143,6 +205,17 @@ PageScaffold {
                     id: target
                     visible: row.modelData.joinable && page.consoles.length > 1
                     Layout.preferredWidth: 240
+                    navigate: page.mover.move
+                    function place() {
+                        return Math.max(0, page.consoles.findIndex(c => c.mac === page.targets[row.modelData.key]));
+                    }
+                    currentIndex: place()
+                    onActivated: (index) => {
+                        const key = row.modelData.key;
+                        page.targets = Object.assign({}, page.targets, { [key]: page.consoles[index].mac });
+                        // Choosing sets the box's own index, which would no longer follow the consoles
+                        Qt.callLater(() => currentIndex = Qt.binding(place));
+                    }
                     model: page.consoles.map(c => Chiaki.settings.streamerMode ? qsTr("PlayStation 5") : c.name)
                 }
                 BusyIndicator {
@@ -153,19 +226,20 @@ PageScaffold {
                     Material.accent: Theme.accent
                 }
                 C.GlassButton {
-                    visible: row.modelData.joinable && page.consoles.length > 0 && !row.busy
-                    enabled: page.joining.length === 0
-                    prominent: true
-                    text: page.consoles.length === 1 ? qsTr("Join on %1").arg(Chiaki.settings.streamerMode ? qsTr("PS5") : page.consoles[0].name) : qsTr("Join")
+                    id: joinButton
+                    visible: row.modelData.joinable && page.consoles.length > 0
+                    // Keeps the focus while it runs, so not disabled for a moment either
+                    enabled: page.joining.length === 0 || page.joining === row.modelData.key
+                    prominent: !row.busy
+                    text: row.busy ? qsTr("Joining…") : page.consoles.length === 1 ? qsTr("Join on %1").arg(Chiaki.settings.streamerMode ? qsTr("PS5") : page.consoles[0].name) : qsTr("Join")
                     onClicked: row.join()
                 }
-                C.GlassButton {
-                    implicitWidth: 40; implicitHeight: 40
-                    glyph: "✕"
+                C.IconButton {
+                    id: dismissButton
+                    iconName: "close"
+                    name: qsTr("Dismiss")
                     enabled: page.joining.length === 0
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Dismiss")
-                    onClicked: Chiaki.dismissInvitation(row.index)
+                    onClicked: page.dismiss(row.modelData.key)
                 }
             }
         }

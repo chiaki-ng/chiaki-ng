@@ -9,6 +9,9 @@ AbstractButton {
     property bool prominent: false
     property bool destructive: false
     property string glyph
+    // One of the icons in res/ui, shown in place of the glyph
+    property string iconName
+    readonly property color contentColor: prominent ? Theme.accentText : destructive ? Theme.danger : Theme.text
     property int fontSize: Theme.fontCallout
     implicitHeight: 44
     padding: 0
@@ -37,12 +40,20 @@ AbstractButton {
 
     contentItem: Item {
         implicitWidth: row.implicitWidth
+        opacity: button.enabled ? 1 : 0.45
         Row {
             id: row
             anchors.centerIn: parent
             spacing: 8
+            Icon {
+                visible: button.iconName.length > 0
+                name: button.iconName
+                size: button.fontSize + 4
+                color: button.contentColor
+                anchors.verticalCenter: parent.verticalCenter
+            }
             Text {
-                visible: button.glyph.length > 0
+                visible: button.glyph.length > 0 && button.iconName.length === 0
                 text: button.glyph
                 font.pixelSize: button.fontSize + 2
                 color: button.prominent ? Theme.accentText : button.destructive ? Theme.danger : Theme.text
@@ -51,6 +62,7 @@ AbstractButton {
             Text {
                 visible: button.text.length > 0
                 text: button.text
+                textFormat: Text.PlainText
                 font.pixelSize: button.fontSize
                 font.weight: Font.DemiBold
                 color: button.prominent ? Theme.accentText : button.destructive ? Theme.danger : Theme.text

@@ -378,6 +378,7 @@ void DiscoveryManager::UpdateManualServices()
 		manual_targets = std::move(targets);
 	}
 	manual_addresses = addresses;
+	const auto found_before = manual_hosts.size();
 	for(auto it = manual_hosts.begin(); it != manual_hosts.end();)
 	{
 		if(addresses.contains(it.key()))
@@ -385,4 +386,6 @@ void DiscoveryManager::UpdateManualServices()
 		else
 			it = manual_hosts.erase(it);
 	}
+	if(manual_hosts.size() != found_before)
+		emit HostsUpdated();
 }

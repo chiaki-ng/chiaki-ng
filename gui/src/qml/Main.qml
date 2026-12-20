@@ -5,10 +5,14 @@ import QtQuick.Controls.Material
 
 import org.streetpea.chiaking
 
+import "controls" as C
+
 Item {
     id: root
     property list<Item> restoreFocusItems
     property bool initialAsk: false
+    // When a page or a question last closed: holding Circle repeats it, and must not run on into the next
+    property double lastBack: 0
     readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
     property bool useSeparateStreamSettingsWindows: false
     Material.theme: Material.Dark
@@ -111,6 +115,7 @@ Item {
        }
        else
         stack.pop();
+       lastBack = Date.now();
     }
 
     function showMainView() {
@@ -153,13 +158,37 @@ Item {
         stack.push(manualHostDialogComponent);
     }
 
+    // Gives focus back to the page on top, when what had it is gone
+    function focusScreen() {
+        const page = stack.currentItem;
+        if (!page)
+            return;
+        if (typeof page.restoreFocus === "function")
+            page.restoreFocus();
+        else
+            page.forceActiveFocus(Qt.TabFocusReason);
+    }
+
     function showConfirmDialog(title, text, callback, rejectCallback = null) {
+        confirmDialog.yesText = qsTr("Yes");
+        confirmDialog.noText = qsTr("No");
         confirmDialog.title = title;
         confirmDialog.text = text;
         confirmDialog.callback = callback;
         confirmDialog.rejectCallback = rejectCallback;
         confirmDialog.restoreFocusItem = Window.window.activeFocusItem;
         confirmDialog.open();
+    }
+
+    // A link from outside: nothing starts until the user says so
+    function askAboutLink(name, mac, route) {
+        if (linkDialog.visible)
+            return;
+        linkDialog.title = qsTr("Start streaming?");
+        linkDialog.text = qsTr("A link asks chiaki-ng to stream from %1. Only start it if you opened the link yourself.").arg(name);
+        linkDialog.callback = () => Chiaki.streamConsole(mac, route);
+        linkDialog.restoreFocusItem = Window.window.activeFocusItem;
+        linkDialog.open();
     }
 
     function showInfoDialog(title, text) {
@@ -228,8 +257,8 @@ Item {
         stack.push(profileDialogComponent)
     }
 
-    function showConsolePinDialog(consoleIndex) {
-        stack.push(consolePinDialogComponent, {consoleIndex: consoleIndex});
+    function showConsolePinDialog(consoleId) {
+        stack.push(consolePinDialogComponent, {consoleId: consoleId});
     }
 
     function showSteamShortcutDialog(fromReminder) {
@@ -241,8 +270,8 @@ Item {
     }
 
     // Edits a registered console from the library
-    function showConsoleEditor(host, hostIndex) {
-        stack.push(consoleEditorComponent, {host: host, hostIndex: hostIndex});
+    function showConsoleEditor(host) {
+        stack.push(consoleEditorComponent, {host: host});
     }
 
     // Invitations from friends
@@ -458,100 +487,79 @@ Item {
             horizontalCenter: parent.horizontalCenter
             bottomMargin: 30
         }
-        color: Material.accent
-        width: errorLayout.width + 40
-        height: errorLayout.height + 20
-        radius: 8
-        opacity: errorHideTimer.running ? 0.8 : 0.0
+        z: 1
+        color: Theme.sheet
+        border.width: 1
+        border.color: Theme.danger
+        width: errorLayout.width + 48
+        height: errorLayout.height + 32
+        radius: Theme.radiusMedium
+        visible: opacity > 0
+        opacity: errorHideTimer.running ? 1 : 0
 
         Behavior on opacity { NumberAnimation { duration: 500 } }
 
         ColumnLayout {
             id: errorLayout
+            readonly property int widest: Math.min(root.width - 120, 640)
             anchors.centerIn: parent
+            spacing: 6
 
             Label {
                 id: errorTitleLabel
+                objectName: "ErrorTitle"
                 Layout.alignment: Qt.AlignCenter
-                font.bold: true
-                font.pixelSize: 24
+                Layout.maximumWidth: errorLayout.widest
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                font.weight: Font.DemiBold
+                font.pixelSize: 20
+                color: Theme.danger
             }
 
             Label {
                 id: errorTextLabel
                 Layout.alignment: Qt.AlignCenter
+                Layout.maximumWidth: errorLayout.widest
                 horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 20
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                maximumLineCount: 8
+                elide: Text.ElideRight
+                font.pixelSize: Theme.fontBody
+                color: Theme.text
             }
         }
 
         Timer {
             id: errorHideTimer
-            interval: 2000
+            // Time to notice it, and to read it
+            interval: 4000 + 60 * (errorTitleLabel.text.length + errorTextLabel.text.length)
         }
     }
 
-    Dialog {
+    C.MessageDialog {
         id: infoDialog
-        property alias text: infoDialogLabel.text
-        property Item restoreFocusItem
-        parent: Overlay.overlay
-        x: Math.round((root.width - width) / 2)
-        y: Math.round((root.height - height) / 2)
-        modal: true
-        Material.roundedScale: Material.MediumScale
-        Material.background: "#18222f"
-        onOpened: infoDialogLabel.forceActiveFocus(Qt.TabFocusReason)
-        onClosed: {
-            if (restoreFocusItem)
-                restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-            infoDialogLabel.focus = false;
-        }
+        firstButton: infoButton
 
-        Component.onCompleted: {
-            header.horizontalAlignment = Text.AlignHCenter;
-            header.background = null;
-        }
-
-        ColumnLayout {
-            spacing: 20
-
-            Label {
-                id: infoDialogLabel
-                Keys.onEscapePressed: infoDialog.close()
-                Keys.onReturnPressed: infoDialog.close()
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignCenter
-
-                Button {
-                    text: qsTr("OK")
-                    Material.background: Material.accent
-                    Material.foreground: Theme.accentText
-                    flat: true
-                    leftPadding: 50
-                    onClicked: infoDialog.close()
-                    Material.roundedScale: Material.SmallScale
-
-                    Image {
-                        anchors {
-                            left: parent.left
-                            verticalCenter: parent.verticalCenter
-                            leftMargin: 12
-                        }
-                        width: 28
-                        height: 28
-                        sourceSize: Qt.size(width, height)
-                        source: root.controllerButton("cross")
-                    }
-                }
-            }
+        C.GlassButton {
+            id: infoButton
+            prominent: true
+            text: qsTr("OK")
+            onClicked: infoDialog.close()
         }
     }
 
     ConfirmDialog {
         id: confirmDialog
+    }
+
+    // Asks about a link on its own, so one that arrives can't change a question that is already open
+    ConfirmDialog {
+        id: linkDialog
+        yesText: qsTr("Start")
+        noText: qsTr("Cancel")
     }
 
     RemindDialog {
@@ -578,7 +586,7 @@ Item {
         function onError(title, text) {
             errorTitleLabel.text = title;
             errorTextLabel.text = text;
-            errorHideTimer.start();
+            errorHideTimer.restart();
         }
 
         function onRegistDialogRequested(host, ps5, duid) {
@@ -591,6 +599,10 @@ Item {
                 else
                     root.showConfirmDialog(qsTr("Registration Type"), qsTr("Would you like to use automatic registration (must be main PS4 console registered to your PSN)?"), () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5))
             }
+        }
+
+        function onStreamLinkRequested(name, mac, route) {
+            root.askAboutLink(name, mac, route);
         }
 
         function onWakeupStartInitiated() {

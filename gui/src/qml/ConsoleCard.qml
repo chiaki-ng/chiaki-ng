@@ -1,160 +1,255 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Shapes
 
 import org.streetpea.chiaking
 
 import "controls" as C
 
-// One console on the library: its artwork, what it's doing and how to play on it.
+// One console on the library: its picture, what it's doing and how to play on it.
 C.GlassPanel {
     id: card
-    // An entry of Chiaki.hosts, and its index there, which the backend's calls take
-    required property var host
-    required property int hostIndex
-    property bool current: false
+    // Names the console for as long as the card exists; what is known of it is looked up in the library,
+    // since Chiaki.hosts is made again with every search
+    required property string key
+    required property var page
+    readonly property var entry: page.byKey[key] || ({ host: ({}) })
+    readonly property var host: entry.host
+    readonly property bool current: page.focusedCard === card
+
+    // The arrows move within the card first, and come in on Play
+    readonly property bool focusGroup: true
+    readonly property Item focusEntry: playButton
+
     readonly property bool wide: width >= 900
-    readonly property bool resting: host.discovered && host.state === "standby"
-    readonly property bool overInternet: !!host.duid && !host.discovered
-    readonly property bool canRemove: host.manual || (host.discovered && !host.registered)
-    readonly property bool canWake: host.registered && !host.duid && !host.discovered
+    readonly property bool nearby: !!host.discovered
+    readonly property bool resting: nearby && host.state === "standby"
+    readonly property bool atHome: nearby || !!host.manual || (!!host.away && !!host.address)
+    readonly property bool online: !!host.duid || !!host.internet
+    readonly property bool canChoose: !!host.registered && atHome && online
+    // Where nothing was chosen, home unless the console doesn't answer there
+    readonly property bool overInternet: canChoose ? (page.routes[key] !== undefined ? page.routes[key] : !nearby) : online && !!host.registered
+    readonly property bool needsPairing: nearby && !host.registered
+    readonly property bool canPlay: needsPairing || atHome || online
+    readonly property bool canRemove: !!host.manual || needsPairing
+    readonly property bool canWake: !!host.registered && !host.duid && (resting || (!nearby && !!host.address))
+    // Told to wake from here, until it answers or a while has passed
+    property bool waking: false
+
     // The game last played on this PS5, offered to continue on cards wide enough for it
-    readonly property var recent: host.ps5 && host.registered && host.mac && Chiaki.settings.psnRefreshToken ? (Chiaki.recentlyPlayed[host.mac] || []) : []
-    readonly property var lastPlayed: recent.length > 0 ? recent[0] : null
-    property string titleStep
-    property string titleError
-
-    function relativeDay(ms) {
-        if (!ms)
-            return "";
-        const days = Math.floor((Date.now() - ms) / 86400000);
-        if (days <= 0)
-            return qsTr("Today");
-        if (days === 1)
-            return qsTr("Yesterday");
-        if (days < 30)
-            return qsTr("%1 days ago").arg(days);
-        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
-    }
-
-    Connections {
-        target: Chiaki
-        function onTitleStartProgress(mac, step, error) {
-            if (mac !== card.host.mac)
-                return;
-            card.titleStep = step;
-            card.titleError = error;
-        }
-    }
-
-    radius: Theme.radiusModal
-    raised: hover.hovered
-    highlighted: current
-    implicitHeight: content.implicitHeight + (wide ? 60 : 40)
-    border.color: current ? Theme.focusRing : hover.hovered ? Theme.edgeHover : Theme.edge
+    readonly property var recent: page.recentOn(host)
+    readonly property bool showsContinue: recent.length > 0 && width >= 660
+    readonly property var lastPlayed: showsContinue ? recent[0] : null
+    readonly property string titleStep: lastPlayed ? page.titleStep(host.mac, lastPlayed.titleId) : ""
 
     function play() {
-        if (host.discovered)
-            Chiaki.connectToHost(hostIndex, host.name);
-        else
-            Chiaki.connectToHost(hostIndex);
+        if (!canPlay)
+            return;
+        Chiaki.connectToHost(key, canChoose && overInternet);
     }
 
     function wake() {
-        if (canWake)
-            Chiaki.wakeUpHost(hostIndex);
+        if (!canWake)
+            return;
+        Chiaki.wakeUpHost(key);
+        waking = true;
+        wakingTimer.restart();
     }
 
     function remove() {
+        // The card may be gone by the time the question is answered
+        const id = key;
         if (host.manual)
-            root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => Chiaki.deleteHost(hostIndex));
-        else if (host.discovered && !host.registered)
-            root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("You can show it again from Settings > Consoles > Hidden Consoles."), () => Chiaki.hideHost(host.mac, host.name));
+            root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => Chiaki.deleteHost(id));
+        else if (needsPairing) {
+            const mac = host.mac, name = host.name;
+            root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("You can show it again from Settings > Consoles > Hidden Consoles."), () => Chiaki.hideHost(mac, name));
+        }
     }
 
     function edit() {
         if (host.registered && host.mac)
-            root.showConsoleEditor(host, hostIndex);
+            root.showConsoleEditor(host);
     }
 
     function setPin() {
-        if (host.registered)
-            root.showConsolePinDialog(hostIndex);
+        if (host.registered && host.mac)
+            root.showConsolePinDialog(key);
     }
+
+    onRestingChanged: if (!resting) waking = false
+    Timer {
+        id: wakingTimer
+        interval: 30000
+        onTriggered: card.waking = false
+    }
+
+    radius: Theme.radiusModal
+    raised: hover.hovered || current
+    border.color: current ? Theme.edgeHover : Theme.edge
+    implicitHeight: content.implicitHeight + (wide ? 60 : 44)
+    Behavior on color { ColorAnimation { duration: Theme.motionFast } }
 
     HoverHandler { id: hover }
     // Beneath the content, so the card's own buttons take their clicks first
     MouseArea {
         anchors.fill: parent
+        enabled: card.canPlay
         cursorShape: Qt.PointingHandCursor
         onClicked: card.play()
+    }
+
+    component RouteTag: AbstractButton {
+        id: tag
+        property string iconName
+        property bool selected: false
+        // A label unless there is a choice
+        property bool selectable: false
+        implicitWidth: tagRow.implicitWidth + 22
+        implicitHeight: 30
+        hoverEnabled: selectable
+        focusPolicy: selectable ? Qt.StrongFocus : Qt.NoFocus
+        opacity: selected || !selectable ? 1 : 0.6
+        Accessible.role: selectable ? Accessible.RadioButton : Accessible.StaticText
+        Keys.onReturnPressed: clicked()
+        background: Rectangle {
+            radius: 9
+            color: tag.selected && tag.selectable ? Qt.rgba(1, 1, 1, 0.16) : tag.hovered ? Theme.controlHover : Qt.rgba(1, 1, 1, 0.06)
+            border.width: tag.visualFocus ? 2 : 1
+            border.color: tag.visualFocus ? Theme.accent : tag.selected && tag.selectable ? Qt.rgba(1, 1, 1, 0.28) : Theme.edge
+        }
+        contentItem: Item {
+            Row {
+                id: tagRow
+                anchors.centerIn: parent
+                spacing: 7
+                C.Icon { name: tag.iconName; size: 15; anchors.verticalCenter: parent.verticalCenter }
+                Text {
+                    text: tag.text
+                    font.pixelSize: Theme.fontCaption
+                    font.weight: tag.selected && tag.selectable ? Font.DemiBold : Font.Normal
+                    color: Theme.text
+                }
+            }
+        }
     }
 
     RowLayout {
         id: content
         anchors.fill: parent
-        anchors.leftMargin: card.wide ? 36 : 28
-        anchors.rightMargin: card.wide ? 36 : 28
-        anchors.topMargin: card.wide ? 30 : 20
-        anchors.bottomMargin: card.wide ? 30 : 20
-        spacing: card.wide ? 32 : 24
+        anchors.leftMargin: card.wide ? 36 : 24
+        anchors.rightMargin: card.wide ? 36 : 24
+        anchors.topMargin: card.wide ? 30 : 22
+        anchors.bottomMargin: card.wide ? 30 : 22
+        spacing: card.wide ? 36 : 22
 
-        Image {
-            Layout.preferredWidth: card.wide ? 132 : 90
-            Layout.preferredHeight: card.wide ? 180 : 120
+        Item {
+            Layout.preferredWidth: card.wide ? 140 : 104
+            Layout.preferredHeight: card.wide ? 190 : 146
             Layout.alignment: Qt.AlignVCenter
-            fillMode: Image.PreserveAspectFit
-            source: "image://svg/console-ps" + (card.host.ps5 ? "5" : "4") + (card.resting ? "#light_standby" : "#light_on")
-            sourceSize: card.wide ? Qt.size(264, 360) : Qt.size(180, 240)
-            opacity: card.host.discovered || card.overInternet ? 1 : 0.6
+            // A glow in the colour of what the console is doing, which also lifts the black PS4 off the card
+            Shape {
+                id: glow
+                anchors.centerIn: parent
+                width: parent.height * 1.15
+                height: width
+                opacity: card.nearby ? 1 : 0.4
+                preferredRendererType: Shape.CurveRenderer
+                readonly property color tint: card.resting || card.waking ? Qt.rgba(0.95, 0.72, 0.29, 0.2) : Qt.rgba(0.25, 0.55, 0.8, 0.34)
+                ShapePath {
+                    strokeWidth: -1
+                    fillGradient: RadialGradient {
+                        centerX: glow.width / 2; centerY: glow.height / 2
+                        focalX: centerX; focalY: centerY
+                        centerRadius: glow.width / 2; focalRadius: 0
+                        GradientStop { position: 0; color: glow.tint }
+                        GradientStop { position: 1; color: "transparent" }
+                    }
+                    startX: 0; startY: 0
+                    PathLine { x: glow.width; y: 0 }
+                    PathLine { x: glow.width; y: glow.height }
+                    PathLine { x: 0; y: glow.height }
+                    PathLine { x: 0; y: 0 }
+                }
+            }
+            Image {
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectFit
+                source: card.host.ps5 ? "qrc:/icons/consoles/console-ps5.png" : "qrc:/icons/consoles/console-ps4.png"
+                sourceSize.height: card.wide ? 380 : 292
+                asynchronous: true
+                mipmap: true
+                opacity: card.canPlay && !card.host.away ? 1 : 0.5
+                Behavior on opacity { NumberAnimation { duration: Theme.motion } }
+            }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 10
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 6
 
-            Label {
-                text: card.host.ps5 ? qsTr("PLAYSTATION 5") : qsTr("PLAYSTATION 4")
-                font.pixelSize: Theme.fontCaption
-                font.weight: Font.DemiBold
-                font.letterSpacing: 2.2
-                color: Theme.secondaryText
-            }
-
-            // What the console is doing
-            Rectangle {
-                implicitWidth: statusRow.implicitWidth + 20
-                implicitHeight: 26
-                radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.06)
-                Row {
-                    id: statusRow
-                    anchors.centerIn: parent
-                    spacing: 7
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 8; height: 8; radius: 4
-                        color: card.overInternet ? Theme.slate.lighter(1.6)
-                             : !card.host.discovered ? Theme.away
-                             : card.resting ? Theme.resting : Theme.ready
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                        color: Theme.text
-                        text: card.overInternet ? qsTr("Over the internet")
-                            : !card.host.discovered ? qsTr("Not nearby")
-                            : card.resting ? qsTr("Rest mode")
-                            : !card.host.registered ? qsTr("Not registered")
-                            : qsTr("Ready")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Label {
+                    text: card.host.ps5 ? qsTr("PLAYSTATION 5") : qsTr("PLAYSTATION 4")
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 2
+                    color: Theme.secondaryText
+                }
+                // What the console is doing
+                Rectangle {
+                    implicitWidth: statusRow.implicitWidth + 20
+                    implicitHeight: 26
+                    radius: height / 2
+                    color: Qt.rgba(1, 1, 1, 0.06)
+                    Row {
+                        id: statusRow
+                        anchors.centerIn: parent
+                        spacing: 7
+                        Rectangle {
+                            id: statusDot
+                            readonly property bool pulsing: card.waking || !!card.host.waking
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 8; height: 8; radius: 4
+                            color: pulsing ? Theme.resting
+                                 : card.needsPairing ? Theme.away
+                                 : card.nearby ? (card.resting ? Theme.resting : Theme.ready)
+                                 : card.online ? "#4ea3d9" : Theme.away
+                            SequentialAnimation on opacity {
+                                running: statusDot.pulsing
+                                loops: Animation.Infinite
+                                alwaysRunToEnd: true
+                                NumberAnimation { to: 0.25; duration: 600 }
+                                NumberAnimation { to: 1; duration: 600 }
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: Theme.text
+                            text: card.waking ? qsTr("Waking up")
+                                : card.host.waking ? qsTr("Waiting for the console")
+                                : card.needsPairing ? qsTr("Not registered")
+                                : card.nearby ? (card.resting ? qsTr("Rest mode") : qsTr("Ready"))
+                                : card.online ? qsTr("Over the internet")
+                                : qsTr("Not nearby")
+                        }
                     }
                 }
+                Item { Layout.fillWidth: true }
             }
 
             Label {
                 Layout.fillWidth: true
-                text: card.host.name || (card.host.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
+                // A console added by address only has the address for a name
+                textFormat: Text.PlainText
+                text: Chiaki.settings.streamerMode && card.host.manual && !card.host.registered ? qsTr("Console added by address")
+                    : card.host.name || (card.host.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
                 font.pixelSize: card.wide ? 34 : Theme.fontHeadline
                 font.weight: Font.DemiBold
                 color: Theme.text
@@ -163,135 +258,116 @@ C.GlassPanel {
 
             Label {
                 Layout.fillWidth: true
-                visible: !!card.host.app
-                text: qsTr("Playing %1").arg(card.host.app || "")
-                font.pixelSize: Theme.fontCallout
+                textFormat: Text.PlainText
+                text: card.host.app ? qsTr("Playing %1").arg(card.host.app)
+                    : card.host.away ? (card.host.address ? qsTr("Not found on your home network. Play tries the address it last had.")
+                                                          : qsTr("Not found on your home network. Turn it on, or set its address in its settings."))
+                    : card.host.address && !Chiaki.settings.streamerMode && card.host.address !== card.host.name ? card.host.address
+                    : ""
+                visible: text.length > 0
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                font.pixelSize: Theme.fontCaption + 1
                 color: Theme.secondaryText
                 elide: Text.ElideRight
             }
 
-            Label {
-                Layout.fillWidth: true
-                visible: !!card.host.address && !Chiaki.settings.streamerMode
-                text: card.host.address || ""
-                font.pixelSize: Theme.fontCaption
-                color: Theme.tertiaryText
-                elide: Text.ElideRight
-            }
-
-            // How it can be reached
+            // How it can be reached, and the choice where there is more than one way
             Row {
+                Layout.topMargin: 4
                 spacing: 8
-                Repeater {
-                    model: {
-                        let tags = [];
-                        if (card.host.discovered || card.host.manual)
-                            tags.push(qsTr("Home network"));
-                        if (card.host.duid)
-                            tags.push(qsTr("Internet"));
-                        return tags;
-                    }
-                    delegate: Rectangle {
-                        required property string modelData
-                        implicitWidth: tagText.implicitWidth + 24
-                        implicitHeight: 28
-                        radius: 9
-                        color: Qt.rgba(1, 1, 1, 0.08)
-                        border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.16)
-                        Text {
-                            id: tagText
-                            anchors.centerIn: parent
-                            text: parent.modelData
-                            font.pixelSize: 13
-                            color: Theme.text
-                        }
-                    }
+                visible: showsHome || showsInternet
+                readonly property bool showsHome: card.nearby || !!card.host.manual
+                readonly property bool showsInternet: card.online && !!card.host.registered
+                RouteTag {
+                    id: homeTag
+                    visible: parent.showsHome
+                    iconName: "wifi"
+                    text: qsTr("Home network")
+                    selectable: card.canChoose
+                    selected: !card.overInternet
+                    onClicked: card.page.chooseRoute(card.key, false)
+                }
+                RouteTag {
+                    id: internetTag
+                    visible: parent.showsInternet
+                    iconName: "globe"
+                    text: qsTr("Internet")
+                    selectable: card.canChoose
+                    selected: card.overInternet
+                    onClicked: card.page.chooseRoute(card.key, true)
                 }
             }
 
             RowLayout {
-                Layout.topMargin: 4
+                Layout.topMargin: 8
                 spacing: 10
                 C.GlassButton {
-                    focusPolicy: Qt.NoFocus
+                    id: playButton
                     prominent: true
                     implicitHeight: card.wide ? 48 : 44
                     fontSize: card.wide ? 19 : 17
-                    glyph: card.host.discovered && !card.host.registered ? "＋" : "▶"
-                    text: card.host.discovered && !card.host.registered ? qsTr("Register")
-                        : card.resting ? qsTr("Wake and play")
+                    enabled: card.canPlay
+                    iconName: card.needsPairing ? "plus" : "play"
+                    text: card.needsPairing ? qsTr("Register")
+                        : card.resting && !card.overInternet ? qsTr("Wake and play")
                         : qsTr("Play")
                     onClicked: card.play()
                 }
-                C.GlassButton {
-                    focusPolicy: Qt.NoFocus
+                C.IconButton {
                     visible: card.canWake
-                    implicitWidth: 40; implicitHeight: 40
-                    glyph: "☀"
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Wake up")
+                    iconName: "wake"
+                    name: qsTr("Wake without playing")
                     onClicked: card.wake()
                 }
-                C.GlassButton {
-                    focusPolicy: Qt.NoFocus
-                    visible: card.host.registered && !!card.host.mac
-                    implicitWidth: 40; implicitHeight: 40
-                    glyph: "✎"
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Edit console")
+                C.IconButton {
+                    visible: !!card.host.registered && !!card.host.mac
+                    iconName: "edit"
+                    name: qsTr("Edit console")
                     onClicked: card.edit()
                 }
-                C.GlassButton {
-                    focusPolicy: Qt.NoFocus
+                C.IconButton {
                     visible: card.canRemove
-                    implicitWidth: 40; implicitHeight: 40
                     destructive: true
-                    glyph: card.host.manual ? "✕" : "⊘"
-                    ToolTip.visible: hovered
-                    ToolTip.text: card.host.manual ? qsTr("Delete") : qsTr("Hide")
+                    iconName: card.host.manual ? "delete" : "hide"
+                    name: card.host.manual ? qsTr("Delete") : qsTr("Hide")
                     onClicked: card.remove()
                 }
             }
         }
 
         // Continue: start the last game on the console, then stream it
-        C.GlassPanel {
-            id: continuePanel
-            visible: !!card.lastPlayed && card.width >= 660
+        AbstractButton {
+            id: continueButton
+            visible: card.showsContinue
             Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: card.wide ? 300 : 230
+            Layout.preferredWidth: card.wide ? 320 : 240
             Layout.preferredHeight: card.wide ? 132 : 92
-            radius: card.wide ? 18 : 14
-            raised: continueHover.hovered
-            HoverHandler { id: continueHover }
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                // Always takes the click, so one made while starting doesn't reach the card and play it plain
-                onClicked: {
-                    if (card.titleStep !== "starting")
-                        Chiaki.continueTitle(card.hostIndex, card.host.mac, card.lastPlayed.titleId);
-                }
+            hoverEnabled: true
+            focusPolicy: Qt.StrongFocus
+            text: qsTr("Continue %1").arg(card.lastPlayed ? card.lastPlayed.name : "")
+            Keys.onReturnPressed: clicked()
+            onClicked: card.page.startTitle(card.key, card.lastPlayed.titleId)
+            background: C.GlassPanel {
+                radius: card.wide ? 18 : 14
+                raised: continueButton.hovered || continueButton.visualFocus
+                border.width: continueButton.visualFocus ? 2 : 1
+                border.color: continueButton.visualFocus ? Theme.accent : Theme.edge
             }
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 12
-                Image {
-                    Layout.preferredWidth: card.wide ? 92 : 56
-                    Layout.preferredHeight: card.wide ? 92 : 56
-                    source: card.lastPlayed && !Chiaki.settings.streamerMode ? card.lastPlayed.cover : ""
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    sourceSize: Qt.size(184, 184)
-                    layer.enabled: true
+            contentItem: RowLayout {
+                spacing: 14
+                GameCover {
+                    Layout.leftMargin: 14
+                    Layout.preferredWidth: card.wide ? 96 : 60
+                    Layout.preferredHeight: Layout.preferredWidth
+                    source: card.lastPlayed ? card.lastPlayed.cover : ""
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    Layout.rightMargin: 14
+                    spacing: 3
                     Label {
-                        text: card.titleStep === "starting" ? qsTr("Starting…") : qsTr("CONTINUE")
+                        text: card.titleStep === "starting" ? qsTr("STARTING…") : qsTr("CONTINUE")
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                         font.letterSpacing: 1.6
@@ -299,6 +375,7 @@ C.GlassPanel {
                     }
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: card.lastPlayed ? card.lastPlayed.name : ""
                         font.pixelSize: Theme.fontCallout
                         font.weight: Font.DemiBold
@@ -309,9 +386,13 @@ C.GlassPanel {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: card.titleStep === "failed" ? card.titleError : card.relativeDay(card.lastPlayed ? card.lastPlayed.lastPlayed : 0)
+                        textFormat: Text.PlainText
+                        text: card.titleStep === "failed" ? card.page.titleError : card.lastPlayed ? card.page.relativeDay(card.lastPlayed.lastPlayed) : ""
+                        visible: text.length > 0
                         font.pixelSize: Theme.fontCaption
                         color: card.titleStep === "failed" ? Theme.danger : Theme.secondaryText
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
                         elide: Text.ElideRight
                     }
                 }

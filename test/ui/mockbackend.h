@@ -104,11 +104,13 @@ class MockQrSignIn : public QObject
 
 	public:
 		using QObject::QObject;
-		QString step, url, code, failure;
+		Q_INVOKABLE void cancel() {}
+		QString step = "idle", url, code, failure;
 		QDateTime expires;
 
 	signals:
 		void changed();
+		void signedIn(const QString &online_id, const QString &account_id);
 };
 
 class MockBackend : public QObject
@@ -134,6 +136,7 @@ class MockBackend : public QObject
 	Q_PROPERTY(QVariantMap recentlyPlayed MEMBER recently_played NOTIFY recentlyPlayedChanged)
 	Q_PROPERTY(QVariantList invitations MEMBER invitations NOTIFY invitationsChanged)
 	Q_PROPERTY(int unreadInvitations MEMBER unread NOTIFY invitationsChanged)
+	Q_PROPERTY(QVariantMap accountDetails MEMBER account_details NOTIFY accountDetailsChanged)
 
 	public:
 		enum class PsnConnectState
@@ -152,33 +155,59 @@ class MockBackend : public QObject
     };
 		Q_ENUM(PsnConnectState)
 
-		explicit MockBackend(QmlSettings *settings, QObject *parent = nullptr);
+		explicit MockBackend(QmlSettings *settings, Settings *stored, QObject *parent = nullptr);
 		QObject *windowObject() { return &window; }
 		QObject *sessionObject() { return session; }
 		QObject *qrObject() { return &qr; }
 		// Fills in consoles, a controller, invitations and trophies that exist nowhere
 		void Populate();
 		void StartSession();
+		// Things that happen to the list while a screen is open, for the harness
+		Q_INVOKABLE void loseFirstConsole();
+		Q_INVOKABLE void firstConsoleRests();
+		// Two consoles of one name, a nearby one that was also added by address, and PSN's nameless main PS4
+		Q_INVOKABLE void makeAwkward();
+		// The list made again in another order, as a search does at any moment
+		Q_INVOKABLE void shuffleConsoles();
+		Q_INVOKABLE void finishQrSignIn();
+		// Text from outside that would load something if it were taken for a page
+		Q_INVOKABLE void sendUglyError();
+		Q_INVOKABLE void shareName();
+		Q_INVOKABLE void openStreamLink() { emit streamLinkRequested("Living Room PS5", "aabbccddee01", "local"); }
+		Q_INVOKABLE void signInForTest();
+		Q_INVOKABLE void failTrophies() { trophies_fail = true; }
+		Q_INVOKABLE void showQrCode();
+		Q_INVOKABLE void failSession() { emit sessionError("Session ended", "The console closed the connection."); }
+		Q_INVOKABLE void failRegistration();
+		Q_INVOKABLE void finishRegistration();
 
 		QStringList calls;
 		QmlSettings *settings;
+		Settings *stored;
 		MockWindow window;
 		MockQrSignIn qr;
 		MockSession *session = nullptr;
 		QVariantList controllers, hosts, hidden_hosts, mapping, invitations;
-		QVariantMap recently_played;
+		QVariantMap recently_played, account_details, addresses;
+		QJSValue registration;
 		QString controller_type;
+		bool trophies_fail = false;
 		bool discovery = true, auto_connect = false, mapping_default = true, mapping_running = false, mapping_altered = false, stick_mapping = false, psn_pages = false;
 		int unread = 0;
 		PsnConnectState connect_state{};
 
-		Q_INVOKABLE void deleteHost(int index) { calls << "deleteHost"; }
-		Q_INVOKABLE void wakeUpHost(int index, QString nickname = QString()) { calls << "wakeUpHost"; }
-		Q_INVOKABLE void addManualHost(int index, const QString &address) { calls << "addManualHost"; }
+		Q_INVOKABLE void deleteHost(const QString &id);
+		Q_INVOKABLE void wakeUpHost(const QString &id) { calls << QStringLiteral("wakeUpHost(%1)").arg(id) << "wakeUpHost"; }
+		Q_INVOKABLE void addManualHost(const QString &mac, const QString &address) { calls << QStringLiteral("addManualHost(%1,%2)").arg(mac, address) << "addManualHost"; }
+		Q_INVOKABLE void stopRegistration() { calls << "stopRegistration"; }
 		Q_INVOKABLE void hideHost(const QString &mac_string, const QString &host_nickname) { calls << "hideHost"; }
 		Q_INVOKABLE void unhideHost(const QString &mac_string) { calls << "unhideHost"; }
-		Q_INVOKABLE bool registerHost(const QString &host, const QString &psn_id, const QString &pin, const QString &cpin, bool broadcast, int target, const QJSValue &callback) { calls << "registerHost"; return {}; }
-		Q_INVOKABLE void connectToHost(int index, QString nickname = QString()) { calls << "connectToHost"; }
+		Q_INVOKABLE bool registerHost(const QString &host, const QString &psn_id, const QString &pin, const QString &cpin, bool broadcast, int target, const QJSValue &callback) { calls << QStringLiteral("registerHost(%1)").arg(target) << "registerHost"; registration = callback; return true; }
+		Q_INVOKABLE void connectToHost(const QString &id, bool over_internet = false) { calls << QStringLiteral("connectToHost(%1,%2)").arg(id).arg(over_internet) << "connectToHost"; }
+		Q_INVOKABLE void streamConsole(const QString &mac, const QString &route = QString()) { calls << "streamConsole"; }
+		Q_INVOKABLE void forgetConsolePin(const QString &mac);
+		Q_INVOKABLE QString consoleAddress(const QString &mac) { return addresses.value(mac).toString(); }
+		Q_INVOKABLE bool setConsoleAddress(const QString &mac, const QString &value);
 		Q_INVOKABLE void stopSession(bool sleep) { calls << "stopSession"; }
 		Q_INVOKABLE void sessionGoHome() { calls << "sessionGoHome"; }
 		Q_INVOKABLE void enterPin(const QString &pin) { calls << "enterPin"; }
@@ -186,7 +215,7 @@ class MockBackend : public QObject
 		Q_INVOKABLE bool checkPsnRedirectURL(const QUrl &url) { calls << "checkPsnRedirectURL"; return {}; }
 		Q_INVOKABLE bool handlePsnLoginRedirect(const QUrl &url) { calls << "handlePsnLoginRedirect"; return {}; }
 		Q_INVOKABLE void stopAutoConnect() { calls << "stopAutoConnect"; }
-		Q_INVOKABLE void setConsolePin(int index, QString console_pin) { calls << "setConsolePin"; }
+		Q_INVOKABLE void setConsolePin(const QString &id, const QString &console_pin) { calls << QStringLiteral("setConsolePin(%1)").arg(id) << "setConsolePin"; }
 		Q_INVOKABLE QString openPsnLink() { calls << "openPsnLink"; return {}; }
 		Q_INVOKABLE QString openPlaceboOptionsLink() { calls << "openPlaceboOptionsLink"; return {}; }
 		Q_INVOKABLE void initPsnAuth(const QUrl &url, const QJSValue &callback) { calls << "initPsnAuth"; }
@@ -203,21 +232,23 @@ class MockBackend : public QObject
 		Q_INVOKABLE void autoRegister() { calls << "autoRegister"; }
 		Q_INVOKABLE void startQrSignIn() { calls << "startQrSignIn"; }
 		Q_INVOKABLE void checkNatType() { calls << "checkNatType"; }
-		Q_INVOKABLE QVariantMap takionVersions(bool ps5) { calls << "takionVersions"; return {}; }
+		Q_INVOKABLE QVariantMap takionVersions(bool ps5) { calls << "takionVersions"; return {{"versions", ps5 ? QVariantList{9, 12, 17} : QVariantList{9}}, {"built", ps5 ? 17 : 9}}; }
 		Q_INVOKABLE int consoleTakionVersion(const QString &mac) { calls << "consoleTakionVersion"; return {}; }
 		Q_INVOKABLE void setConsoleTakionVersion(const QString &mac, int version) { calls << "setConsoleTakionVersion"; }
-		Q_INVOKABLE bool renameConsole(const QString &mac, const QString &name) { calls << "renameConsole"; return {}; }
+		Q_INVOKABLE bool renameConsole(const QString &mac, const QString &name);
 		Q_INVOKABLE void loadRecentlyPlayed(bool force = false) { calls << "loadRecentlyPlayed"; }
-		Q_INVOKABLE void continueTitle(int hostIndex, const QString &mac, const QString &titleId) { calls << "continueTitle"; }
+		Q_INVOKABLE void continueTitle(const QString &mac, const QString &titleId, bool over_internet = false) { calls << "continueTitle"; }
 		Q_INVOKABLE void loadInvitations() { calls << "loadInvitations"; }
-		Q_INVOKABLE void joinInvitation(int index, const QString &mac) { calls << "joinInvitation"; }
-		Q_INVOKABLE void dismissInvitation(int index) { calls << "dismissInvitation"; }
+		Q_INVOKABLE void joinInvitation(const QString &key, const QString &mac) { calls << QStringLiteral("joinInvitation(%1,%2)").arg(key, mac) << "joinInvitation"; }
+		Q_INVOKABLE void dismissInvitation(const QString &key);
+		Q_INVOKABLE void dismissAllInvitations();
+		Q_INVOKABLE void loadAccountDetails() { calls << "loadAccountDetails"; }
 		Q_INVOKABLE void markInvitationsSeen() { calls << "markInvitationsSeen"; }
 		Q_INVOKABLE void signOut() { calls << "signOut"; }
-		Q_INVOKABLE void loadTrophies() { calls << "loadTrophies"; }
-		Q_INVOKABLE void loadTitleTrophies(int index) { calls << "loadTitleTrophies"; }
-		Q_INVOKABLE void listAccountConsoles(bool ps5) { calls << "listAccountConsoles"; }
-		Q_INVOKABLE bool registerAccountConsole(const QString &duid, const QString &name, bool ps5, const QJSValue &callback) { calls << "registerAccountConsole"; return {}; }
+		Q_INVOKABLE void loadTrophies();
+		Q_INVOKABLE void loadTitleTrophies(int index);
+		Q_INVOKABLE void listAccountConsoles(bool ps5);
+		Q_INVOKABLE bool registerAccountConsole(const QString &duid, const QString &name, bool ps5, const QJSValue &callback) { calls << "registerAccountConsole"; registration = callback; return true; }
 		Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir) { calls << "createSteamShortcut"; }
 		Q_INVOKABLE void setWebEngineHints(QObject *profile) { calls << "setWebEngineHints"; }
 		Q_INVOKABLE void clearCookies(QObject *profile) { calls << "clearCookies"; }
@@ -252,6 +283,8 @@ class MockBackend : public QObject
 		void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
 		void recentlyPlayedChanged();
 		void invitationsChanged();
+		void accountDetailsChanged();
+		void streamLinkRequested(const QString &name, const QString &mac, const QString &route);
 		void invitationJoinProgress(const QString &key, const QString &step, const QString &error);
 		void trophiesLoaded(const QVariantMap &summary, const QVariantList &titles, const QString &error);
 		void titleTrophiesLoaded(int index, const QVariantList &trophies, const QString &error);

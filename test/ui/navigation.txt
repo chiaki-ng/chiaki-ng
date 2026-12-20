@@ -1,5 +1,80 @@
 # Paths chiaki-ui-harness has to walk without a failure, one per line: options, then steps.
 open:showSettingsDialog r1 r1 r1 r1 "focus:Register New" r1 "focus:Reset All Keys" l1 "focus:Register New"
-open:showSettingsDialog focus:ComboBox circle focus:MainView
-open:showManualHostDialog circle focus:MainView
-open:showProfileDialog circle focus:MainView
+open:showSettingsDialog focus:ComboBox circle focus:Play
+open:showManualHostDialog circle focus:Play
+open:showProfileDialog circle focus:Play
+# The library: every control of a card, the route, and focus kept while consoles come and go
+right focus:Edit right focus:Wake left left focus:Play right*9 down*9 up*9 left*9
+up focus:Home right focus:Internet cross down left focus:Play cross "called:connectToHost(aabbccddee01,1)"
+emit:loseFirstConsole focus:Button circle focus:No circle focus:Button
+emit:firstConsoleRests "focus:Wake and play" circle focus:No circle "focus:Wake and play"
+# Two of one name, several ways to one console, and a list that is made again while a question is open
+emit:makeAwkward right*2 focus:Wake emit:shuffleConsoles focus:Wake cross "called:connectToHost(aabbccddee02,0)"
+emit:makeAwkward right*2 focus:Wake square emit:shuffleConsoles left cross "called:deleteHost(aabbccddee02)"
+emit:makeAwkward right*2 focus:Wake l1 emit:shuffleConsoles cross type:1234 cross right cross "called:setConsolePin(aabbccddee02)"
+emit:makeAwkward right*2 triangle "called:wakeUpHost(aabbccddee02)" emit:shuffleConsoles "is:Chiaki.hosts.filter(h => h.name === 'Living Room PS5').length === 2"
+# Renaming and a new address change the list behind the page
+right cross focus:TextField emit:shuffleConsoles cross type:X cross "called:renameConsole(aabbccddee01,Living Room PS5X)" circle "is:Chiaki.hosts.some(h => h.name === 'Living Room PS5X')"
+emit:makeAwkward audit
+emit:signInForTest open:showNotifications focus:Join emit:shuffleConsoles square "called:dismissInvitation(a)"
+--empty "focus:Add console" audit
+audit
+--size 1920x1080 emit:signInForTest audit
+# A link from outside asks first
+emit:openStreamLink focus:Cancel circle focus:Play emit:openStreamLink left cross called:streamConsole
+# Trophies: filters, a game, its parts and back to the game
+emit:signInForTest open:showTrophies "focus:Sample Game" up focus:Games right*4 focus:SortGames right*3 focus:Reverse cross down focus:ListRow up focus:Games up focus:Back circle focus:Play
+emit:signInForTest open:showTrophies down*4 cross wait:300 "focus:Trophy 1" up focus:Trophies up focus:Groups down*2 focus:ListRow l1 focus:Groups square focus:Trophies circle "focus:Game 5" circle
+# A hidden trophy shows when it is pressed, and only that one
+emit:signInForTest open:showTrophies cross wait:300 down*3 "focus:Hidden trophy" cross "focus:Trophy 4" down*5 "focus:Hidden trophy"
+emit:failTrophies emit:signInForTest open:showTrophies wait:100 "focus:Try again" audit
+# Notifications
+emit:signInForTest open:showNotifications focus:Join left focus:ComboBox right focus:Join cross called:joinInvitation audit
+emit:signInForTest open:showNotifications up "focus:Clear all" cross focus:No left cross called:dismissAllInvitations focus:Back
+emit:signInForTest open:showNotifications square called:dismissInvitation focus:Join square focus:Back
+# Account, adding and editing consoles
+emit:signInForTest open:showAccount focus:Refresh audit right*2 "focus:Sign out" cross focus:No circle "focus:Sign out"
+open:showAccountConsoles wait:200 focus:Generation down focus:Register r1 wait:200 focus:Generation down "focus:Try again" cross wait:200 "focus:Try again" up*2 focus:Back
+open:showAddConsole "focus:On this" cross focus:Field circle "focus:On this" audit
+open:showAddConsole cross audit
+# Registering: a failure goes back to what was entered, and success to the library
+emit:signInForTest open:showAddConsole cross focus:Field cross type:12345678 circle up*9 down "focus:PS5" right cross down*9 focus:Register cross "called:registerHost(1000)" focus:Cancel emit:failRegistration focus:Back cross focus:Register cross emit:finishRegistration focus:Done cross wait:300 "focus:On this"
+right cross focus:TextField audit down*9 "focus:Forget this" up*2 "focus:Change PIN" right "focus:Forget PIN" cross called:forgetConsolePin focus:PIN circle focus:Edit
+right cross down*3 "focus:Change PIN" cross focus:TextField circle "focus:Change PIN"
+open:showManualHostDialog audit
+# Looking up an account goes back to its button
+open:showAddConsole cross left down right*2 "focus:Look up" cross wait:300 circle down focus:Submit circle "focus:Look up"
+# Signing in starts with the notice, and asks nothing of PlayStation before it is read
+emit:psnCredsExpired "focus:I understand" audit right focus:Back left cross called:startQrSignIn emit:showQrCode audit circle focus:Play
+# While connecting
+emit:wakeupStartInitiated wait:1700 focus:Cancel circle wait:2300 called:stopAutoConnect focus:Play
+open:showPsnView wait:1700 focus:Cancel emit:failSession wait:100 focus:OK cross wait:300 focus:Play
+open:showPsnView wait:400 emit:sessionPinDialogRequested wait:300 focus:TextField circle down focus:Cancel circle called:stopSession
+# Registering can be cancelled, which keeps what was entered, and through PlayStation the button keeps the focus
+emit:signInForTest open:showAddConsole cross cross type:12345678 circle options focus:Cancel circle called:stopRegistration focus:Cancel emit:failRegistration wait:300 "is:stack.currentItem.canRegister" circle "focus:On this"
+open:showAccountConsoles wait:200 down focus:Register cross focus:Cancel right l1 focus:Cancel cross called:stopRegistration emit:failRegistration focus:OK cross focus:Register cross emit:finishRegistration focus:OK cross focus:Generation
+emit:signInForTest open:showNotifications focus:Join cross "js:Chiaki.invitationJoinProgress('a','joining','')" focus:Joining "js:Chiaki.invitationJoinProgress('a','failed','Nope')" focus:Join
+# A choice is made with Cross, not by going past it
+emit:signInForTest open:showTrophies up right*2 focus:Completed "is:stack.currentItem.titleFilter === 'all'" cross "is:stack.currentItem.titleFilter === 'completed'" right*2 focus:Recent
+emit:signInForTest open:showTrophies audit
+# A list keeps what was chosen with Cross, and follows what changes elsewhere
+emit:signInForTest open:showNotifications left focus:ComboBox cross down cross "focus:Bedroom" "js:stack.currentItem.targets = {}" "focus:Living Room" cross down cross "focus:Bedroom" right cross "called:joinInvitation(a,aabbccddee02)"
+emit:signInForTest open:showManualHostDialog cross type:10.0.0.7 cross down cross up cross down cross "called:addManualHost(aabbccddee02,10.0.0.7)" focus:Play
+right cross down*4 focus:ComboBox cross down cross focus:9
+open:showProfileDialog focus:ComboBox cross down cross "focus:create new profile" down focus:TextField
+# A question over a page that is still coming or going has the focus
+"js:root.showSignIn(false)" wait:500 emit:finishQrSignIn wait:400 focus:OK cross wait:300 focus:Play "is:!infoDialog.visible"
+"js:(root.showAddConsole(), root.showInfoDialog('A', 'B'))" wait:700 focus:OK circle wait:300 "focus:On this"
+"js:(root.showAddConsole(), Chiaki.openStreamLink())" wait:700 focus:Cancel circle wait:300 "focus:On this"
+open:showAddConsole "js:(root.closeDialog(), root.showInfoDialog('A', 'B'))" wait:700 focus:OK circle wait:300 focus:Play
+emit:wakeupStartInitiated "js:root.showInfoDialog('A', 'B')" wait:1700 focus:OK circle wait:300 focus:Cancel
+--first-run wait:300 focus:Yes right focus:No right "focus:Remind Me" circle wait:300 focus:Yes
+# The rail gets the focus back, and quitting asks
+emit:signInForTest right*9 down*3 "focus:Add console" cross wait:300 circle "focus:Add console" left focus:Edit
+right*9 down*9 focus:Quit cross focus:No circle focus:Quit
+open:showAddConsole quick:circle*12 "is:!confirmDialog.visible" wait:500 circle "is:confirmDialog.visible" quick:circle*12 "is:!confirmDialog.visible"
+# Text from outside is never a page
+emit:sendUglyError "is:errorTextLabel.textFormat === Text.PlainText && errorTextLabel.lineCount > 1"
+emit:shareName "js:root.showInfoDialog('<b>A</b>', '<b>B</b>')" focus:OK
+# Without a QR code sign-in
+--empty "js:Chiaki.invitations = []" open:showNotifications "focus:Sign in"
