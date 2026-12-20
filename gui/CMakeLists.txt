@@ -280,6 +280,7 @@ if(CHIAKI_PARTY_VOICE)
 	install(FILES "${CMAKE_SOURCE_DIR}/LICENSES/party-voice-libraries.txt" DESTINATION share/licenses/chiaki-ng)
 endif()
 install(FILES chiaking.png DESTINATION share/icons/hicolor/512x512/apps)
+install(FILES res/chiaking.svg DESTINATION share/icons/hicolor/scalable/apps)
 install(FILES io.github.streetpea.Chiaki4deck.appdata.xml DESTINATION share/metainfo)
 
 add_subdirectory(translations)

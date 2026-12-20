@@ -130,9 +130,8 @@ int real_main(int argc, char *argv[])
 #endif
 	QApplication app(argc, argv);
 
-#ifdef Q_OS_MACOS
-	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking_macos.svg"));
-#else
+	// macOS shows the bundle's own icon
+#ifndef Q_OS_MACOS
 	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking.svg"));
 #endif
 
