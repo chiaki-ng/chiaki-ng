@@ -17,17 +17,17 @@ enum class MicrophoneChoice
 
 // Who has the microphone in a stream while party voice runs on this computer.
 //
-// With Party the stream's microphone stays silent, and the mute button changes only what the user gets back when
-// the voice chat ends. With Game it is on, and the button mutes and unmutes it as ever.
+// With Party the stream's microphone stays silent, and the mute button is the party's. With Game it is on, and the
+// button mutes and unmutes it as ever. When the voice chat ends the user gets back what was there before.
 //
 // Every call takes what the microphone does now and returns whether it has to be switched: on or off, or nothing.
 class MicrophoneClaim
 {
 	public:
-		// No channel when the voice chat ended. When that came by itself, somebody may still talk to the party: the
-		// stream's microphone then doesn't come on, and one that the game has already stays as it is
-		std::optional<bool> Claim(std::optional<VoiceChannel> channel, MicrophoneChoice now, bool by_itself = false);
-		// The mute button, on the screen or on a controller. Pressed() comes after the switch
+		// No channel when the voice chat is over. Mute also counts when it was over already
+		std::optional<bool> Claim(std::optional<VoiceChannel> channel, MicrophoneChoice now, AfterVoice after = AfterVoice::Restore);
+		// The mute button, which is the party's and doesn't come here while that has the microphone. Pressed() comes
+		// after the switch
 		std::optional<bool> Press(MicrophoneChoice now);
 		void Pressed(MicrophoneChoice now);
 		// The stream can take the microphone from now on, and the settings say whether it starts with it
@@ -42,7 +42,7 @@ class MicrophoneClaim
 
 		std::optional<VoiceChannel> channel;
 		MicrophoneChoice own = MicrophoneChoice::Off;
-		// The party's end by itself came before the stream could start with the microphone
+		// It was to be muted before the stream could start with the microphone
 		bool stays_off = false;
 };
 

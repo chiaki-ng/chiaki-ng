@@ -30,7 +30,8 @@ class PartyVoiceChat : public QObject
 	Q_PROPERTY(QString problem READ Problem NOTIFY Changed)
 	// It ended by itself, and nobody has looked at the reason yet. A stream that starts again still has it to show
 	Q_PROPERTY(bool endedInStream READ EndedInStream NOTIFY Changed)
-	// What is left to say over the picture: how it ended, or that a console has it
+	// What is left to say over the picture: how it ended, or that a console has it. The state of the stream's
+	// microphone belongs beside it
 	Q_PROPERTY(QString streamNotice READ StreamNotice NOTIFY Changed)
 	Q_PROPERTY(QString partyId READ PartyId NOTIFY Changed)
 	// "existing", "new" or "rejoin", of the running one or of the one that ended last
@@ -65,7 +66,7 @@ class PartyVoiceChat : public QObject
 		bool Running() const { return machine.Running(); }
 		QString Problem() const;
 		bool EndedInStream() const { return ended_in_stream; }
-		QString StreamNotice() const;
+		QString StreamNotice() const { return stream_notice; }
 		QString PartyId() const { return QString::fromStdString(machine.PartyId()); }
 		QString Kind() const;
 		bool CanRejoin() const { return !machine.StartedParty().empty(); }
@@ -85,29 +86,39 @@ class PartyVoiceChat : public QObject
 		Q_INVOKABLE void toggleMemberMute(const QString &member);
 		Q_INVOKABLE void dismiss();
 		Q_INVOKABLE void streamNoticeRead();
+		// The user has had the chance to read how it ended: the message was up for its time, the Voice Chat tab was
+		// left or the notifications show it
+		Q_INVOKABLE void reasonSeen() { reason_seen = true; }
 
-		// The user starts a stream, which has nothing to do with how a voice chat ended before. One that starts again
-		// after a lost connection doesn't come here
+		// The user starts a stream, which has nothing to do with a voice chat whose end they have seen. Otherwise it
+		// starts muted and says so. One that starts again after a lost connection doesn't come here
 		void NewStream();
-		// The party had the microphone until the voice chat ended by itself, and somebody may still talk to it. The
-		// stream that runs then and those that follow it stay muted until the user turns the microphone on
+		// The party had the microphone until the voice chat ended by itself, and somebody may still talk to it. Or it
+		// moved to the console, which hears the stream's microphone, and the user was muted in the party. The stream that runs then and those that follow it stay muted until the user turns the microphone on
 		bool KeepsStreamMuted() const { return keeps_stream_muted; }
 		void StreamUnmuted();
-		// Nobody here asked for its end, so the microphone of a stream mustn't come on by it
-		bool EndsByItself() const { return machine.EndsByItself(); }
+		// What a stream does with its microphone once this is over
+		AfterVoice ForStream() const;
 		// What the microphone of a stream follows
 		std::optional<VoiceChannel> StreamChannel() const { return machine.StreamChannel(); }
-		// A console of the account is in that party now, which takes the voice chat over
+		// A console of the account is asked to join that party. Until it has, the voice chat here may end
+		void ConsoleJoins(const QString &party);
+		// It is in that party now, which takes the voice chat over
 		void ConsoleJoined(const QString &party);
 		bool HandsOver(const QString &party) const { return machine.HandsOver(party.toStdString()); }
 		// The account it was joined with, or empty
 		QString JoinedAs() const { return account_id; }
 		// That account signs out: leaves, and forgets the party it started. An empty id means whichever it is
-		void AccountLeaves(const QString &account = QString());
-		// Also while one leaves, of whichever account
-		bool UsesCore() const { return visits.Busy(); }
+		// When nobody asked for that, such as when PlayStation refuses the sign-in, it counts as an end by itself, and
+		// what is said about that stays, as does the rule for the stream's microphone. They also stay when it had ended
+		// by itself before and nobody has seen that yet
+		void AccountLeaves(const QString &account = QString(), bool asked = true);
+		// How long a stream may take to end when the app quits. Less while a voice chat leaves as well, of whichever
+		// account, whose connection can take a few seconds more to close
+		int StreamLeaveWaitMs() const { return visits.Busy() ? 3000 : 5000; }
 		// Leaves, and calls back once nothing uses the core any more: at once when that is so already
-		void Finish(std::function<void()> finished);
+		// asked is as for AccountLeaves(), which can follow
+		void Finish(std::function<void()> finished, bool asked = true);
 		// The same for when there is no time left to come back
 		void FinishNow(std::chrono::milliseconds patience = PartyVisits::patience);
 
@@ -119,6 +130,7 @@ class PartyVoiceChat : public QObject
 
 	private:
 		void Carry(const PartyVoiceMachine::Commands &commands);
+		void EndWithAccount();
 		void Update();
 
 		PartyVoiceMachine machine;
@@ -127,8 +139,16 @@ class PartyVoiceChat : public QObject
 		bool available = false;
 		bool has_microphone = true;
 		bool ended_in_stream = false;
+		bool reason_seen = false;
 		bool keeps_stream_muted = false;
+		// The user's mute in the party, also once that is over
+		bool muted_in_party = false;
+		// The party a console was asked to join while the voice chat ran in it
+		QString moving;
+		bool moved = false;
 		QString stream_notice;
+		// Why it ended, where the machine doesn't know or has forgotten it
+		QString kept_reason;
 		bool ends_by_itself = false;
 		uint64_t next_visit = 0;
 		std::optional<Account> account;

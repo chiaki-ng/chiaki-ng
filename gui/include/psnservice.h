@@ -87,9 +87,12 @@ class PsnPause
 	public:
 		explicit PsnPause(int first_ms = 5 * 60000, int longest_ms = 15 * 60000);
 
-		void SlowDown();
+		// With the time the refused request was asked for. One from before the last answer is out of date.
+		void SlowDown(qint64 asked);
 		// The time to give Worked for what is asked for now
 		qint64 Now() const { return clock.elapsed(); }
+		// The same on a worker, for calls that ask for several things
+		QElapsedTimer Clock() const { return clock; }
 		// Something was answered, so there is nothing to wait for any longer. What was asked before the pause says nothing
 		// about it.
 		void Worked(qint64 asked);
@@ -106,6 +109,8 @@ class PsnPause
 		int next_ms;
 		qint64 began_ms = -1;
 		qint64 until_ms = 0;
+		// When the newest request that was answered was asked for
+		qint64 answered_ms = -1;
 		QElapsedTimer clock;
 		std::vector<std::function<void()>> listeners;
 };

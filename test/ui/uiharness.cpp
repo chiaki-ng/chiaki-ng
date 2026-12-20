@@ -21,8 +21,11 @@
 #include <QKeyEvent>
 #include <QMetaProperty>
 #include <QMouseEvent>
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlNetworkAccessManagerFactory>
 #include <QQmlExpression>
 #include <QQuickGraphicsDevice>
 #include <QQuickItem>
@@ -36,6 +39,7 @@
 #include <QTemporaryDir>
 #include <QTranslator>
 #include <QTextStream>
+#include <QWheelEvent>
 #include <rhi/qrhi.h>
 
 #include <functional>
@@ -60,6 +64,25 @@ static void Message(QtMsgType type, const QMessageLogContext &, const QString &t
 	if(type >= QtCriticalMsg || qEnvironmentVariableIsSet("CHIAKI_UI_VERBOSE"))
 		QTextStream(stderr) << text << "\n";
 }
+
+// Nothing on the network is asked for: every picture from there is the app's own
+class LocalPictures : public QNetworkAccessManager
+{
+	public:
+		using QNetworkAccessManager::QNetworkAccessManager;
+
+	protected:
+		QNetworkReply *createRequest(Operation, const QNetworkRequest &, QIODevice *) override
+		{
+			return QNetworkAccessManager::createRequest(GetOperation, QNetworkRequest(QUrl(QStringLiteral("qrc:/icons/chiaking.svg"))));
+		}
+};
+
+class LocalPicturesFactory : public QQmlNetworkAccessManagerFactory
+{
+	public:
+		QNetworkAccessManager *create(QObject *parent) override { return new LocalPictures(parent); }
+};
 
 struct KeyName
 {
@@ -214,6 +237,21 @@ class Harness
 			Settle(350);
 		}
 
+		quint64 wheel_time = 1000;
+		void Wheel(QPointF at, int steps)
+		{
+			for(int step = 0; step < std::abs(steps); step++)
+			{
+				QWheelEvent event(at, at, {}, {0, steps > 0 ? -120 : 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+				// A view takes steps of the same moment for one
+				wheel_time += 50;
+				event.setTimestamp(wheel_time);
+				QCoreApplication::sendEvent(Front(), &event);
+				Settle(50);
+			}
+			Settle(600);
+		}
+
 		QImage Grab()
 		{
 			Settle(50);
@@ -290,6 +328,16 @@ class Harness
 			for(const QQuickItem *parent = item->parentItem(); parent && inside; parent = parent->parentItem())
 				inside = !parent->clip() || Area(parent).adjusted(-1, -1, 1, 1).contains(area);
 			return inside;
+		}
+
+		// What a text is written on
+		QRectF Panel(const QQuickItem *text) const
+		{
+			for(const QQuickItem *parent = text->parentItem(); parent; parent = parent->parentItem())
+				// A popup's background is beside what it says
+				if(parent->inherits("QQuickRectangle") || parent->inherits("QQuickPopupItem"))
+					return Area(parent);
+			return Area(text);
 		}
 
 		QStringList TooWide() const
@@ -566,6 +614,7 @@ int main(int argc, char **argv)
 		"  press:<input>    presses a button of it by its number, such as press:b4, and lets go\n"
 		"  hold:<input>     presses it and keeps it down, when it isn't one of the keys above\n"
 		"  click:<x>,<y>    clicks there with the mouse\n"
+		"  wheel:<x>,<y>,<n> turns the mouse wheel there n steps down, or up when n is negative\n"
 		"  wait:<ms>        lets time pass\n"
 		"  pace:<ms>        how long each key after this is given, to press one while something still moves; 350 at first\n"
 		"  state            says who holds the input, where the focus is and what was called\n"
@@ -576,6 +625,7 @@ int main(int argc, char **argv)
 		"  shows:<text>     fails unless this text is somewhere on the screen\n"
 		"  hides:<text>     fails if it is\n"
 		"  sees:<text>      fails unless this text is on the screen and not cut off by what scrolls it\n"
+		"  apart:<t>|<t>    fails unless these texts are on the screen and what they are written on doesn't overlap\n"
 		"  fits             fails if a text goes past the side of the window or of its card\n"
 		"  unfocused        fails unless no control has the focus, as while the game has the input\n"
 		"  grabs:<n>        fails unless the app holds the input n times; 0 gives it to the game\n"
@@ -658,7 +708,9 @@ int main(int argc, char **argv)
 			if(path.startsWith(":/qt-project.org/"))
 				continue;
 			// A new engine each time, as what has been loaded before can hide that two files need each other
+			LocalPicturesFactory pictures;
 			QQmlEngine engine;
+			engine.setNetworkAccessManagerFactory(&pictures);
 			QQmlComponent component(&engine, QUrl("qrc" + path));
 			files++;
 			if(!component.isReady())
@@ -673,7 +725,9 @@ int main(int argc, char **argv)
 		return files == 0 || failures || !qml_problems.isEmpty();
 	}
 	{
+		LocalPicturesFactory pictures;
 		QQmlEngine engine;
+		engine.setNetworkAccessManagerFactory(&pictures);
 		engine.addImageProvider(QStringLiteral("svg"), new QmlSvgProvider);
 		engine.addImageProvider(QStringLiteral("qr"), new QmlQrProvider);
 		if(!parser.isSet(empty_option))
@@ -806,6 +860,8 @@ int main(int argc, char **argv)
 			}
 			else if(name == "click")
 				harness.Click({value.section(',', 0, 0).toDouble(), value.section(',', 1).toDouble()});
+			else if(name == "wheel")
+				harness.Wheel({value.section(',', 0, 0).toDouble(), value.section(',', 1, 1).toDouble()}, value.section(',', 2).toInt());
 			else if(name == "wait")
 				harness.Settle(value.toInt());
 			else if(name == "shot")
@@ -821,6 +877,27 @@ int main(int argc, char **argv)
 					fail("the focus is on " + harness.Describe(harness.Focus()) + ", not " + value);
 				else if(const QQuickItem *over = harness.Covering())
 					fail("something covers " + harness.Describe(harness.Focus()) + ": " + harness.Describe(over));
+			}
+			else if(name == "apart")
+			{
+				QList<std::pair<QString, QRectF>> places;
+				for(const QString &text : value.split('|'))
+				{
+					const auto items = harness.AllItems();
+					const auto item = std::find_if(items.cbegin(), items.cend(), [&](const QQuickItem *item) {
+						return item->isVisible() && Harness::Opacity(item) >= 0.05 && item->inherits("QQuickText") && item->property("text").toString().contains(text);
+					});
+					if(item == items.cend())
+					{
+						fail(text + " isn't on the screen");
+						continue;
+					}
+					const QRectF place = harness.Panel(*item);
+					for(const auto &[other, there] : places)
+						if(place.intersects(there))
+							fail(text + " and " + other + " lie over each other");
+					places.append({text, place});
+				}
 			}
 			else if(name == "shows" || name == "hides" || name == "sees")
 			{

@@ -24,7 +24,7 @@ class PsnAlertsTest : public QObject
 			std::shared_ptr<FakePsnService> service = std::make_shared<FakePsnService>();
 			PsnMessages messages{&pool};
 			PsnAlerts alerts;
-			explicit Setup(PsnAlerts::Pace pace = Quick()) : alerts(&messages, pace)
+			explicit Setup(PsnAlerts::Pace pace = Quick(), std::shared_ptr<PsnPause> pause = std::make_shared<PsnPause>()) : alerts(&messages, pace, pause)
 			{
 				messages.SetService(service);
 				alerts.SetService(service);
@@ -369,6 +369,422 @@ class PsnAlertsTest : public QObject
 			setup.alerts.clear();
 			QVERIFY(setup.alerts.Entries().isEmpty());
 			QCOMPARE(setup.alerts.Unseen(), 0);
+		}
+
+		// The row keeps its key as it moves, so that the focus can stay with it
+		void AConversationKeepsItsRow()
+		{
+			Setup setup;
+			setup.service->ArriveMessage("a");
+			setup.service->ArriveMessage("b");
+			QTRY_COMPARE(setup.alerts.Entries().size(), 2);
+			const auto key = setup.Entry(1)["key"];
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 2);
+			QCOMPARE(setup.Entry(0)["key"], key);
+			// Also once the window is over
+			QTest::qWait(350);
+			setup.service->ArriveMessage("b");
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 3);
+			QCOMPARE(setup.Entry(0)["key"], key);
+			QCOMPARE(setup.alerts.Entries().size(), 2);
+		}
+
+		void ConversationsAreApart()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			setup.service->ArriveMessage("a", "g", "one");
+			setup.service->ArriveMessage("a", "g", "two");
+			QTRY_COMPARE(setup.alerts.Entries().size(), 2);
+			QCOMPARE(setup.Entry(1)["thread"].toString(), "one");
+			QCOMPARE(raised.size(), 2);
+			// Nobody is named, and they aren't the same for that
+			setup.service->ArriveMessage("", "h");
+			setup.service->ArriveMessage("", "i");
+			QTRY_COMPARE(setup.alerts.Entries().size(), 4);
+			QCOMPARE(setup.Entry(0)["count"].toInt(), 1);
+			QCOMPARE(raised.size(), 4);
+			QCOMPARE(setup.Entry(0)["others"].toBool(), false);
+			// Several in a group write in one conversation
+			setup.service->ArriveMessage("b", "g", "two");
+			QTRY_COMPARE(setup.Entry(0)["sender"].toString(), "b");
+			QCOMPARE(setup.alerts.Entries().size(), 4);
+			QCOMPARE(setup.Entry(0)["count"].toInt(), 2);
+			QCOMPARE(setup.Entry(0)["others"].toBool(), true);
+		}
+
+		void WhatIsMutedPushesNobodyOut()
+		{
+			Setup setup;
+			setup.alerts.setMuted("muted", true);
+			setup.service->ArriveMessage("muted");
+			for(int i = 0; i < 49; i++)
+				setup.service->ArriveMessage("friend" + std::to_string(i));
+			QTRY_COMPARE(setup.alerts.Entries().size(), 50);
+			const auto has = [&setup](const QString &sender) {
+				return std::ranges::any_of(setup.alerts.Entries(), [&sender](const QVariant &entry) { return entry.toMap()["sender"] == sender; });
+			};
+			// However much is written, it is one row, also long after the last
+			for(int i = 0; i < 60; i++)
+				setup.service->ArriveMessage("muted");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 61);
+			QCOMPARE(setup.alerts.Entries().size(), 50);
+			QVERIFY(has("friend0"));
+			// Newer than all others, and still the first to go
+			setup.service->ArriveMessage("friend49");
+			QTRY_COMPARE(setup.Entry(0)["sender"].toString(), "friend49");
+			QVERIFY(has("friend0") && !has("muted"));
+			setup.service->ArriveMessage("muted");
+			setup.service->ArriveMessage("friend48");
+			QTRY_COMPARE(setup.Entry(0)["sender"].toString(), "friend48");
+			QVERIFY(has("friend0") && !has("muted"));
+			setup.service->ArriveMessage("friend50");
+			QTRY_COMPARE(setup.Entry(0)["sender"].toString(), "friend50");
+			QVERIFY(!has("friend0"));
+		}
+
+		void AnOpenedConversationIsDealtWith()
+		{
+			auto pace = Quick();
+			pace.shown_ms = 60000;
+			Setup setup(pace);
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			setup.service->ArriveMessage("a", "g");
+			setup.service->ArriveMessage("a", "g");
+			setup.service->ArriveMessage("b");
+			setup.service->ArriveMessage("b");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 2);
+			QTRY_COMPARE(setup.alerts.Unseen(), 4);
+			setup.messages.open("g", "t", "a");
+			QCOMPARE(setup.alerts.Unseen(), 2);
+			QCOMPARE(setup.alerts.Shown()["sender"].toString(), "b");
+			setup.messages.close();
+			// Only what b wrote since is told
+			QTest::qWait(450);
+			QCOMPARE(raised.size(), 3);
+			QCOMPARE(setup.alerts.Entries().size(), 2);
+			setup.service->ArriveMessage("a", "g");
+			QTRY_COMPARE(setup.Entry(0)["sender"].toString(), "a");
+			QCOMPARE(setup.Entry(0)["count"].toInt(), 1);
+			QCOMPARE(setup.alerts.Unseen(), 3);
+		}
+
+		// Those that were read aren't told again with the next one
+		void AfterReadingTheNextIsOne()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			for(int i = 0; i < 3; i++)
+				setup.service->ArriveMessage("a", "g");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 3);
+			setup.messages.open("g", "t", "a");
+			setup.messages.close();
+			setup.service->ArriveMessage("a", "g");
+			QTRY_COMPARE(raised.size(), 2);
+			QCOMPARE(setup.alerts.Shown()["count"].toInt(), 1);
+		}
+
+		void NobodySeesAMinimizedWindow()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			setup.messages.open("g", "t", "x");
+			setup.alerts.SetAway(true);
+			setup.service->ArriveMessage("a", "g");
+			QTRY_COMPARE(raised.size(), 1);
+			QCOMPARE(setup.alerts.Unseen(), 1);
+			setup.alerts.SetAway(false);
+			QCOMPARE(setup.alerts.Unseen(), 0);
+			QVERIFY(setup.alerts.Shown().isEmpty());
+			setup.messages.close();
+			setup.alerts.setListShown(true);
+			setup.alerts.SetAway(true);
+			setup.service->ArriveMessage("b");
+			QTRY_COMPARE(setup.alerts.Unseen(), 1);
+			setup.alerts.SetAway(false);
+			QCOMPARE(setup.alerts.Unseen(), 0);
+		}
+
+		void ClearingCountsAnew()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			for(int i = 0; i < 3; i++)
+				setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 3);
+			setup.alerts.clear();
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 1);
+			QCOMPARE(raised.size(), 1);
+			QTRY_COMPARE(raised.size(), 2);
+			QCOMPARE(setup.alerts.Shown()["count"].toInt(), 1);
+		}
+
+		void ClearingForgetsWhatWaits()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			setup.service->ArriveMessage("a");
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 2);
+			setup.alerts.clear();
+			QTest::qWait(450);
+			QCOMPARE(raised.size(), 1);
+		}
+
+		void WhatArrivesInTheOpenListIsSeen()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			setup.alerts.setListShown(true);
+			setup.service->ArriveMessage("a");
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 2);
+			QCOMPARE(setup.alerts.Unseen(), 0);
+			QTest::qWait(450);
+			QCOMPARE(raised.size(), 1);
+		}
+
+		void AnotherAccountIsToldOfTheSameParty()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			setup.service->ArriveParty("a", "p1");
+			QTRY_COMPARE(raised.size(), 1);
+			const auto other = std::make_shared<FakePsnService>();
+			setup.alerts.SetService(other);
+			other->ArriveParty("a", "p1");
+			QTRY_COMPARE(raised.size(), 2);
+		}
+
+		void ARenewedSignInWaitsShortAgain()
+		{
+			auto pace = Quick();
+			pace.again_ms = 100;
+			pace.longest_ms = 100000;
+			Setup setup(pace);
+			setup.service->FailWatch(FakePsnService::Reason::unavailable);
+			setup.service->EndWatch();
+			QTRY_COMPARE(setup.service->Count("watch"), 4);
+			// The next wait would be 800 ms or more
+			const auto renewed = std::make_shared<FakePsnService>();
+			renewed->FailWatch(FakePsnService::Reason::unavailable);
+			setup.alerts.RenewService(renewed);
+			QTRY_VERIFY_WITH_TIMEOUT(renewed->Count("watch") >= 2, 500);
+		}
+
+		void WaitsShortAgainOnceItWorked()
+		{
+			auto pace = Quick();
+			pace.again_ms = 100;
+			pace.longest_ms = 100000;
+			pace.worked_ms = 300;
+			Setup setup(pace);
+			setup.service->FailWatch(FakePsnService::Reason::unavailable);
+			setup.service->EndWatch();
+			QTRY_COMPARE(setup.service->Count("watch"), 4);
+			setup.service->FailWatch({});
+			QTRY_COMPARE(setup.service->Count("watch"), 5);
+			QTest::qWait(400);
+			setup.service->EndWatch();
+			QTRY_COMPARE_WITH_TIMEOUT(setup.service->Count("watch"), 6, 700);
+		}
+
+		void AnExpiredSignInIsTriedOnce()
+		{
+			auto service = std::make_shared<FakePsnService>();
+			service->watch_fails = FakePsnService::Reason::sign_in_expired;
+			PsnMessages messages(QThreadPool::globalInstance());
+			PsnAlerts alerts(&messages, Quick());
+			alerts.SetService(service);
+			QTRY_VERIFY(!alerts.IsListening());
+			alerts.setListShown(true);
+			QTest::qWait(400);
+			QCOMPARE(service->Count("watch"), 1);
+		}
+
+		// Opening the list listens at once, but not each time it is opened
+		void LookingAgainAndAgainTriesOnce()
+		{
+			auto pace = Quick();
+			pace.again_ms = pace.longest_ms = 100000;
+			auto service = std::make_shared<FakePsnService>();
+			service->watch_fails = FakePsnService::Reason::unavailable;
+			PsnMessages messages(QThreadPool::globalInstance());
+			PsnAlerts alerts(&messages, pace);
+			alerts.SetService(service);
+			QTRY_VERIFY(!alerts.IsListening());
+			for(int i = 0; i < 5; i++)
+			{
+				alerts.setListShown(true);
+				QTRY_VERIFY(!alerts.IsListening());
+				alerts.setListShown(false);
+			}
+			QCOMPARE(service->Count("watch"), 2);
+		}
+
+		void NothingIsAskedForAfterSlowDown()
+		{
+			const auto pause = std::make_shared<PsnPause>(600, 600);
+			auto service = std::make_shared<FakePsnService>();
+			service->watch_fails = FakePsnService::Reason::rate_limited;
+			PsnMessages messages(QThreadPool::globalInstance());
+			PsnAlerts alerts(&messages, Quick(), pause);
+			QSignalSpy wanted(&alerts, &PsnAlerts::invitationsWanted);
+			alerts.SetService(service);
+			QTRY_VERIFY(pause->IsOn());
+			service->FailWatch({});
+			QTRY_COMPARE(wanted.size(), 1);
+			for(int i = 0; i < 5; i++)
+			{
+				alerts.setListShown(true);
+				QVERIFY(!alerts.BeginListing());
+				QTest::qWait(40);
+				alerts.setListShown(false);
+			}
+			QVERIFY(pause->IsOn());
+			QCOMPARE(service->Count("watch"), 1);
+			QCOMPARE(wanted.size(), 1);
+			// Both by themselves once it is over
+			QTRY_COMPARE(service->Count("watch"), 2);
+			QTRY_COMPARE(wanted.size(), 2);
+			QVERIFY(alerts.BeginListing());
+			// And asked for too much there, everything waits again
+			alerts.Listed(pause->Now(), PsnTrouble::SlowDown);
+			QVERIFY(pause->IsOn());
+			alerts.RenewService(service);
+			QTest::qWait(100);
+			QCOMPARE(service->Count("watch"), 2);
+			// Until something is answered
+			pause->Worked(pause->Now());
+			QTRY_COMPARE_WITH_TIMEOUT(service->Count("watch"), 3, 300);
+			QTRY_COMPARE_WITH_TIMEOUT(wanted.size(), 3, 300);
+		}
+
+		void AListingThatFailedIsTriedAgain()
+		{
+			auto pace = Quick();
+			pace.longest_ms = 400;
+			Setup setup(pace);
+			QElapsedTimer clock;
+			clock.start();
+			QList<qint64> asked;
+			auto trouble = PsnTrouble::Unavailable;
+			connect(&setup.alerts, &PsnAlerts::invitationsWanted, this, [&] {
+				asked.append(clock.elapsed());
+				QVERIFY(setup.alerts.BeginListing());
+				setup.alerts.Listed(setup.alerts.Pause().Now(), trouble);
+			});
+			QTRY_COMPARE(asked.size(), 5);
+			const int waits[] = {100, 200, 400, 400};
+			for(int i = 0; i < 4; i++)
+				QVERIFY2(asked[i + 1] - asked[i] >= waits[i] * 9 / 10, qPrintable(QString::number(asked[i + 1] - asked[i])));
+			trouble = PsnTrouble::None;
+			QTRY_COMPARE(asked.size(), 6);
+			QTest::qWait(500);
+			QCOMPARE(asked.size(), 6);
+			disconnect(&setup.alerts, &PsnAlerts::invitationsWanted, this, nullptr);
+		}
+
+		void AnInvitationDoesntWaitAfterAFailure()
+		{
+			auto pace = Quick();
+			pace.list_ms = 100000;
+			pace.longest_ms = 1000000;
+			const auto pause = std::make_shared<PsnPause>(100000, 100000);
+			Setup setup(pace, pause);
+			QSignalSpy wanted(&setup.alerts, &PsnAlerts::invitationsWanted);
+			QTRY_COMPARE(wanted.size(), 1);
+			QVERIFY(setup.alerts.BeginListing());
+			setup.alerts.Listed(pause->Now(), PsnTrouble::Unavailable);
+			setup.service->ArriveInvitation("a", "s1");
+			QTRY_COMPARE(wanted.size(), 2);
+			// Without a failure soon after the last time is soon enough
+			QVERIFY(setup.alerts.BeginListing());
+			setup.alerts.Listed(pause->Now(), PsnTrouble::None);
+			setup.service->ArriveInvitation("a", "s2");
+			setup.service->ArriveMessage("b");
+			QTRY_COMPARE(setup.alerts.Entries().size(), 1);
+			QCoreApplication::processEvents();
+			QCOMPARE(wanted.size(), 2);
+			setup.alerts.Listed(pause->Now(), PsnTrouble::SlowDown);
+			setup.service->ArriveInvitation("a", "s3");
+			setup.service->ArriveMessage("c");
+			QTRY_COMPARE(setup.alerts.Entries().size(), 2);
+			QCoreApplication::processEvents();
+			QCOMPARE(wanted.size(), 2);
+		}
+
+		void AnotherAccountIsListedSoonAgain()
+		{
+			auto pace = Quick();
+			pace.longest_ms = 1000000;
+			Setup setup(pace);
+			QSignalSpy wanted(&setup.alerts, &PsnAlerts::invitationsWanted);
+			for(int i = 0; i < 10; i++)
+				setup.alerts.Listed(setup.alerts.Pause().Now(), PsnTrouble::Unavailable);
+			// It would be 100 seconds by now
+			setup.alerts.SetService(std::make_shared<FakePsnService>());
+			QTRY_VERIFY(!wanted.isEmpty());
+			wanted.clear();
+			setup.alerts.Listed(setup.alerts.Pause().Now(), PsnTrouble::Unavailable);
+			QTRY_COMPARE(wanted.size(), 1);
+		}
+
+		// Left or dismissed while more from the same friend would be told later
+		void WhatWasSeenInTheListIsntToldAfterIt_data()
+		{
+			QTest::addColumn<bool>("dismissed");
+			QTest::addColumn<bool>("away");
+			QTest::newRow("left") << false << false;
+			QTest::newRow("dismissed") << true << false;
+			QTest::newRow("minimized") << false << true;
+		}
+		void WhatWasSeenInTheListIsntToldAfterIt()
+		{
+			QFETCH(bool, dismissed);
+			QFETCH(bool, away);
+			auto pace = Quick();
+			pace.shown_ms = 60000;
+			// Three seconds for a sender's messages
+			pace.speed = 10;
+			Setup setup(pace);
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			if(!dismissed)
+				setup.alerts.setListShown(true);
+			setup.service->ArriveMessage("a");
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 2);
+			QCOMPARE(raised.size(), 1);
+			if(dismissed)
+				setup.alerts.remove(setup.Entry(0)["key"].toString());
+			else if(away)
+				setup.alerts.SetAway(true);
+			else
+				setup.alerts.setListShown(false);
+			QVERIFY(setup.alerts.Shown().isEmpty());
+			QTest::qWait(3200);
+			QCOMPARE(raised.size(), 1);
+			// The next one is one
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(raised.size(), 2);
+			QCOMPARE(setup.alerts.Shown()["count"].toInt(), 1);
+		}
+
+		void AfterTheListTheNextCountsAlone()
+		{
+			Setup setup;
+			QSignalSpy raised(&setup.alerts, &PsnAlerts::raised);
+			setup.alerts.setListShown(true);
+			for(int i = 0; i < 3; i++)
+				setup.service->ArriveMessage("a");
+			QTRY_COMPARE(setup.Entry(0)["count"].toInt(), 3);
+			setup.alerts.setListShown(false);
+			setup.service->ArriveMessage("a");
+			QTRY_COMPARE(raised.size(), 2);
+			QCOMPARE(setup.alerts.Shown()["count"].toInt(), 1);
 		}
 
 		void EndsWhileItListens()

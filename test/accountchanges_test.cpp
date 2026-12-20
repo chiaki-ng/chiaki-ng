@@ -47,7 +47,8 @@ namespace
 				[note] { note("forget"); },
 				[note] { note("reload"); },
 				[this, note](quint64 account) { settings.RemoveAccount(account); note("sign out"); },
-				[note] { note("refresh"); }});
+				[note] { note("refresh"); },
+				[note] { note("expired"); }});
 			QObject::connect(&*changes, &AccountChanges::changed, [note] { note("changed"); });
 			QObject::connect(&*changes, &AccountChanges::signInNeeded, [note] { note("ask"); });
 			QObject::connect(&*changes, &AccountChanges::refused, [this](const QString &title) { done.append(title); });
@@ -182,13 +183,94 @@ class AccountChangesTest : public QObject
 			app.changes->Use(anna);
 			app.Done();
 			app.changes->Refused(anna, "anna-refresh");
-			QCOMPARE(app.Done(), (QStringList{"forget anna", "reload anna", "changed anna", "ask anna"}));
+			QCOMPARE(app.Done(), (QStringList{"forget anna", "expired anna", "reload anna", "changed anna", "ask anna"}));
 			QCOMPARE(app.settings.Accounts().KindOf(anna), AccountKind::Expired);
 
 			app.settings.RemoveAccount(ben);
 			app.settings.SignedIn(Account(anna, "anna"));
 			app.changes->Refused(anna, "anna-refresh");
-			QCOMPARE(app.Done(), (QStringList{"forget anna", "reload nobody", "changed nobody", "ask nobody"}));
+			QCOMPARE(app.Done(), (QStringList{"forget anna", "expired anna", "reload nobody", "changed nobody", "ask nobody"}));
+		}
+
+		void KnowsWhatNobodyAskedFor()
+		{
+			App app;
+			QList<bool> asked;
+			app.changes->wait_before = [&](const AccountChanges::GoOn &go_on) {
+				asked.append(app.changes->IsAskedFor());
+				go_on();
+			};
+			app.changes->Use(ben);
+			app.changes->Refused(ben, "ben-refresh");
+			app.changes->Use(anna);
+			QCOMPARE(asked, (QList<bool>{true, false, true}));
+			// Signed out by another copy of the app
+			app.settings.RemoveAccount(anna);
+			QTRY_COMPARE(asked.size(), 4);
+			QVERIFY(!asked.last());
+			app.changes->SignOut(0);
+			QCOMPARE(asked.size(), 5);
+			QVERIFY(asked.last());
+		}
+
+		void TheLastChoiceCounts()
+		{
+			App app;
+			QList<AccountChanges::GoOn> waits;
+			app.changes->wait_before = [&](const AccountChanges::GoOn &go_on) { waits.append(go_on); };
+			int used = 0;
+			QVERIFY(app.changes->Use(ben));
+			QVERIFY(app.changes->Use(anna, [&used] { used++; }));
+			QCOMPARE(used, 0);
+			while(!waits.isEmpty())
+				waits.takeFirst()();
+			QCOMPARE(app.settings.Accounts().InUse(), anna);
+			QCOMPARE(used, 1);
+		}
+
+		// Two links for the same account: the first one's stream doesn't make the second fail
+		void ASecondStartForTheSameAccountIsNotRefused()
+		{
+			App app;
+			QList<AccountChanges::GoOn> waits;
+			app.changes->wait_before = [&](const AccountChanges::GoOn &go_on) { waits.append(go_on); };
+			int started = 0;
+			const auto start = [&] {
+				started++;
+				app.busy.streaming = true;
+			};
+			QVERIFY(app.changes->UseHere(ben, start));
+			QVERIFY(app.changes->UseHere(ben, start));
+			while(!waits.isEmpty())
+				waits.takeFirst()();
+			QCOMPARE(started, 2);
+			QVERIFY(!app.Done().contains("Couldn't change accounts"));
+		}
+
+		// The question named anna, and ben came into use before it was answered
+		void SigningOutMeansWhoWasAskedAbout()
+		{
+			App app;
+			QVERIFY(app.changes->Use(ben));
+			QVERIFY(app.changes->SignOut(anna));
+			QVERIFY(app.settings.Accounts().Holds(ben) && !app.settings.Accounts().Holds(anna));
+			QVERIFY(!app.changes->SignOut(anna));
+			QVERIFY(app.settings.Accounts().Holds(ben));
+		}
+
+		// Who signs out and quits asked for it, also while a refused sign-in waits its turn
+		void SigningOutBeforeTheEndIsAskedFor()
+		{
+			App app;
+			QList<AccountChanges::GoOn> waits;
+			app.changes->wait_before = [&](const AccountChanges::GoOn &go_on) { waits.append(go_on); };
+			app.changes->Refused(anna, "anna-refresh");
+			QVERIFY(!app.changes->IsAskedFor());
+			QVERIFY(app.changes->SignOut(0));
+			QVERIFY(!app.changes->IsAskedFor());
+			app.changes->FinishSignOuts();
+			QVERIFY(app.changes->IsAskedFor());
+			QVERIFY(!app.settings.Accounts().Holds(anna));
 		}
 
 		void EachChangeWaitsForWhatHasToEndFirst()

@@ -19,6 +19,7 @@
 #include <QUrl>
 #include <QVariant>
 #include <QWindow>
+#include <utility>
 
 #include <atomic>
 
@@ -84,7 +85,7 @@ class MockSession : public QObject
 	Q_PROPERTY(bool connected MEMBER connected NOTIFY ConnectedChanged)
 	Q_PROPERTY(double measuredBitrate MEMBER bitrate NOTIFY changed)
 	Q_PROPERTY(double averagePacketLoss MEMBER loss NOTIFY changed)
-	Q_PROPERTY(bool muted MEMBER muted NOTIFY changed)
+	Q_PROPERTY(bool muted READ GetMuted WRITE SetMuted NOTIFY changed)
 	Q_PROPERTY(bool cantDisplay MEMBER cant_display NOTIFY changed)
 	Q_PROPERTY(int framesLost MEMBER frames_lost NOTIFY changed)
 	Q_PROPERTY(QString connectionNotice MEMBER notice NOTIFY changed)
@@ -105,6 +106,16 @@ class MockSession : public QObject
 		Q_INVOKABLE void finishConsoleKeyboard(const QString &text, bool accept) { if(calls) *calls << QStringLiteral("finishConsoleKeyboard(%1,%2)").arg(text).arg(accept); }
 		QStringList *calls = nullptr;
 
+		bool GetMuted() const { return muted; }
+		// As the real one's
+		void SetMuted(bool mute)
+		{
+			if(voice_channel == "party")
+				emit PartyMutePressed();
+			else if(std::exchange(muted, mute) != mute)
+				emit changed();
+		}
+
 		QString host = "192.168.1.20", notice;
 		bool connected = true, muted = true, cant_display = false;
 		double bitrate = 14.6, loss = 0.01, loss_warning = -1;
@@ -117,6 +128,7 @@ class MockSession : public QObject
 		void changed();
 		// Capitalised as the real one's
 		void ConnectedChanged();
+		void PartyMutePressed();
 		void consoleKeyboardOpened(const QString &text);
 		void consoleKeyboardTextChanged(const QString &text);
 		void consoleKeyboardClosed();
@@ -306,6 +318,11 @@ class MockBackend : public QObject
 		Q_INVOKABLE void voiceMemberLeaves() { voice.Say(libchiaking::party::VoiceChatStage::live, 1); }
 		Q_INVOKABLE void voiceLost() { voice.Fail(libchiaking::party::VoiceChatProblem::connection_lost); }
 		Q_INVOKABLE void voiceMoves() { voice.voice.ConsoleJoined(voice.voice.PartyId()); }
+		Q_INVOKABLE void refuseVoice() { voice.Fail(libchiaking::party::VoiceChatProblem::join_refused); }
+		// As Play does, without a console
+		Q_INVOKABLE void playNow() { StartSession(true); lifecycle.Started(); }
+		// As when PlayStation refuses the sign-in
+		Q_INVOKABLE void accountEnds() { voice.voice.Finish([this] { voice.voice.AccountLeaves(QString(), false); }, false); }
 		Q_INVOKABLE void voiceWithoutMicrophone() { voice.voice.SetHasMicrophone(false); }
 		Q_INVOKABLE void movePartyVoice(const QString &mac) { calls << QStringLiteral("movePartyVoice(%1)").arg(mac); }
 		MockVoice voice;
@@ -332,7 +349,7 @@ class MockBackend : public QObject
 		int grown = 0;
 		std::atomic_int psn_refuses = -1;
 		// Last, so it stops before what its calls use goes
-		PsnSocial social;
+		PsnSocial social{nullptr, {.settle_ms = 300}};
 		QVariantMap recently_played, account_details, addresses;
 		QJSValue registration, browser_sign_in, steam;
 		bool steam_waits = false;
@@ -397,7 +414,7 @@ class MockBackend : public QObject
 		Q_INVOKABLE void dismissAllInvitations();
 		Q_INVOKABLE void loadAccountDetails() { calls << "loadAccountDetails"; }
 		Q_INVOKABLE void markInvitationsSeen() { calls << "markInvitationsSeen"; }
-		Q_INVOKABLE void signOut();
+		Q_INVOKABLE void signOut(const QString &id);
 		QVariantList accounts() const;
 		Q_INVOKABLE bool useAccount(const QString &id);
 		Q_INVOKABLE void playWithAccount(const QString &id, const QString &console) { calls << QStringLiteral("playWithAccount(%1,%2)").arg(id, console) << "playWithAccount"; }

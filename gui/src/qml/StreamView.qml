@@ -20,12 +20,21 @@ Item {
     readonly property int streamMenuHeight: Math.min(560, view.height)
     property bool menuOpen: false
     property real lastMenuToggle: 0
-    onMenuOpenChanged: if (!menuOpen) (useSeparateMenuWindow ? menuWindow.menuItem : inlineMenuContent.item)?.closed()
+    // Closed with everything else, as when the stream ends, nobody has had the time to read what it showed
+    property bool everythingCloses: false
+    onMenuOpenChanged: if (!menuOpen && !everythingCloses) (useSeparateMenuWindow ? menuWindow.menuItem : inlineMenuContent.item)?.closed()
     readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !layers.top && !menuSlides && !(Chiaki.settings.audioVideoDisabled & 0x02)
     readonly property bool menuSlides: menuWindow.visible || menuView.visible
-    // Where messages of the app go during a stream, clear of the menu
     // Where a friend's alert of this height goes
-    function alertTop(height) { return players.roomFor(Math.max(24, messageTop), height); }
+    function alertTop(height) { return players.roomFor(Math.max(24, messageTop, clearTop(width - 24 - Math.min(360, width - 48))), height); }
+    // How far down something at the right that begins here has to be, to cover none of the messages in the middle
+    function clearTop(left) {
+        const error = root.errorPlace;
+        const widest = Array.from(notices.children).reduce((most, notice) => notice.visible ? Math.max(most, notice.width) : most, 0);
+        return Math.max(widest > 0 && (width + widest) / 2 + 10 > left ? messageTop : 0,
+            error.height > 0 && error.x + error.width + 10 > left ? error.y + error.height + 10 : 0);
+    }
+    // Where messages of the app go during a stream, clear of the menu
     readonly property real messageTop: notices.y + notices.height + (notices.height > 0 ? 10 : 0)
     property int separateMenuX: 0
     property int separateMenuY: 0
@@ -64,6 +73,15 @@ Item {
         focusInitial: () => (useSeparateMenuWindow ? menuWindow : inlineMenuContent.item).focusInitialItem()
     }
 
+    // A question of the app, which lies in its window and brings its own focus. The menu in a window of its own
+    // makes way for it; in the picture it stays behind. Dialogs of the stream are answered first.
+    StreamLayer {
+        name: "asked"
+        layers: view.layers
+        open: root.openQuestions > 0 && (useSeparateMenuWindow || !view.menuOpen)
+        rank: 2.5
+    }
+
     // Covers everything, and everything else has closed by then
     StreamLayer {
         name: "failure"
@@ -92,6 +110,11 @@ Item {
         menuOpen = false;
     }
 
+    // After a question of the app, for which whatever is on top has to find its place again
+    function restoreFocus() {
+        layers.focusTop();
+    }
+
     function questionOpen() {
         return sessionStopDialog.shown || reconnectDialog.shown || sessionPinDialog.shown || consoleKeyboardDialog.shown || players.asking;
     }
@@ -110,7 +133,9 @@ Item {
         sessionPinDialog.close();
         consoleKeyboardDialog.asking = false;
         consoleKeyboardDialog.close();
+        everythingCloses = true;
         closeMenu();
+        everythingCloses = false;
     }
 
     function updateSeparateMenuGeometry() {
@@ -283,15 +308,16 @@ Item {
         // How a party voice chat ended that nobody here left, or that the PS5 has now
         Notice {
             id: voiceNotice
-            text: Chiaki.partyVoice.streamNotice
+            text: !Chiaki.session || !Chiaki.partyVoice.streamNotice ? "" : Chiaki.partyVoice.streamNotice + " "
+                + (Chiaki.session.muted ? qsTr("The stream's microphone is muted.") : qsTr("The stream's microphone is on."))
             // Starts by itself once it can be read
             onTextChanged: if (voiceNoticeTimer.running) voiceNoticeTimer.restart()
 
-            // Counts only while it can be read, and again from the start after a reconnect
+            // Counts only while nothing covers it and the window is there, and again from the start after a reconnect
             Timer {
                 id: voiceNoticeTimer
                 interval: 8000
-                running: voiceNotice.visible
+                running: voiceNotice.visible && layers.top === null && Chiaki.window.visibility !== Window.Minimized
                 onTriggered: Chiaki.partyVoice.streamNoticeRead()
             }
         }

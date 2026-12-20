@@ -41,8 +41,10 @@ PageScaffold {
             : qsTr("Sign out %1?").arg(root.accountName(account, accounts.findIndex(one => one.inUse)));
         const text = last ? qsTr("Your consoles stay registered. Playing away from home and registering without a PIN need you to sign in again.")
             : qsTr("It is taken off this device, and another of your accounts is used. Your consoles stay registered.");
+        // Another account can come into use while it is asked
+        const id = account ? account.id : "";
         root.showConfirmDialog(question, text, () => {
-            Chiaki.signOut();
+            Chiaki.signOut(id);
             if (last)
                 root.closePage(page);
         }, null, null, {yes: signOutButton.text, destructive: true});

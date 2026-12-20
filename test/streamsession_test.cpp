@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "corelibrary.h"
+#include "partyvoice.h"
+#include "partyvoicestream.h"
 #include "settings.h"
 #include "streamsession.h"
 #include "virtualpad.h"
@@ -93,6 +95,81 @@ namespace
 	}
 
 	// One session on a scripted link, as the backend would run it
+	// The app's own voice chat with a party that exists nowhere, without any sound
+	struct Voice
+	{
+		using Stage = libchiaking::party::VoiceChatStage;
+		struct World
+		{
+			std::mutex mutex;
+			libchiaking::party::VoiceChatListener *listener = nullptr;
+			bool muted = false;
+			void Say(Stage stage, std::optional<libchiaking::party::VoiceChatProblem> problem = {})
+			{
+				const std::lock_guard lock(mutex);
+				libchiaking::party::VoiceChatStatus status;
+				status.stage = stage;
+				status.party_id = "p-1";
+				status.problem = problem;
+				status.microphone_muted = muted;
+				if(listener)
+					listener->on_status(status);
+			}
+		};
+		struct Connection final : VoiceConnection
+		{
+			explicit Connection(World &world) : world(world) {}
+			~Connection() override
+			{
+				const std::lock_guard lock(world.mutex);
+				world.listener = nullptr;
+			}
+			void Leave() override { world.Say(Stage::left); }
+			void SetMuted(bool muted) override
+			{
+				{
+					const std::lock_guard lock(world.mutex);
+					world.muted = muted;
+				}
+				world.Say(Stage::live);
+			}
+			void SetMemberMuted(uint64_t, bool) override {}
+			void SendMicrophone(std::span<const int16_t, VoiceAudio::frame_samples>) override {}
+			World &world;
+		};
+		struct Silence final : VoiceSound
+		{
+			void Start(VoiceAudio::Recorded) override {}
+			void Stop() override {}
+			void Play(std::span<const int16_t>) override {}
+		};
+
+		World world;
+		PartyVoiceChat chat{std::make_shared<Silence>(), [this] {
+			return PartyVoiceChat::Account{"a", [this](const std::string &) -> PartyVisits::Open {
+				return [this](libchiaking::party::VoiceChatListener &listener) -> PartyVisits::Opened {
+					const std::lock_guard lock(world.mutex);
+					world.listener = &listener;
+					world.muted = false;
+					return std::make_unique<Connection>(world);
+				};
+			}};
+		}, [](std::function<void(bool)> answer) { answer(true); }};
+
+		void GoLive()
+		{
+			chat.join("p-1");
+			QTRY_VERIFY([this] { const std::lock_guard lock(world.mutex); return world.listener != nullptr; }());
+			world.Say(Stage::live);
+			QTRY_COMPARE(chat.Phase(), "live");
+		}
+		void Lose()
+		{
+			world.Say(Stage::failed, libchiaking::party::VoiceChatProblem::connection_lost);
+			QTRY_COMPARE(chat.Phase(), "ended");
+		}
+	};
+
 	struct Fixture
 	{
 		QTemporaryDir directory;
@@ -153,6 +230,35 @@ class StreamSessionTest : public QObject
 				return false;
 			f.link->then([number = *controllers::SeatNumber::create(static_cast<uint8_t>(seat))](ScriptedLink &link) { link.feed_back({number, controllers::SeatConfirmed{{0xff, 0, 0}}}); });
 			return QTest::qWaitFor([&] { return state() == "ready"; }, wait_ms);
+		}
+
+		static bool Holds(StreamSession &session, const VirtualPad &pad) { return session.controllers[pad.Id()]->GetState().state().buttons != 0; }
+
+		// All at the same time
+		static bool Tap(StreamSession &session, std::initializer_list<VirtualPad *> pads, int button)
+		{
+			for(const bool down : {true, false})
+			{
+				for(VirtualPad *pad : pads)
+					pad->SetButton(button, down);
+				if(!QTest::qWaitFor([&] { return std::ranges::all_of(pads, [&](VirtualPad *pad) { return Holds(session, *pad) == down; }); }, wait_ms))
+					return false;
+			}
+			return true;
+		}
+
+		// How often the game got it from player one
+		static int Presses(Fixture &f, uint32_t button)
+		{
+			int count = 0;
+			bool down = false;
+			for(const auto &sample : f.link->controller_samples(controllers::SeatNumber::first()))
+			{
+				const bool now = sample.buttons & button;
+				count += now && !down;
+				down = now;
+			}
+			return count;
 		}
 
 	private slots:
@@ -1324,20 +1430,132 @@ class StreamSessionTest : public QObject
 			session.SetVoiceChannel(VoiceChannel::Party);
 			QVERIFY(session.GetMuted());
 			QCOMPARE(session.GetMutedAfterVoice(), "on");
-			session.SetVoiceChannel(std::nullopt, false, true);
+			session.SetVoiceChannel(std::nullopt, false, AfterVoice::Mute);
 			QVERIFY(session.GetMuted());
 			session.ToggleMute();
 			QVERIFY(!session.GetMuted());
 
 			session.SetVoiceChannel(VoiceChannel::Party);
 			session.SetVoiceChannel(VoiceChannel::Game);
-			session.SetVoiceChannel(std::nullopt, false, true);
+			session.SetVoiceChannel(std::nullopt, false, AfterVoice::Stay);
 			QVERIFY(!session.GetMuted());
 
 			// Left by the user it comes back as it was
 			session.SetVoiceChannel(VoiceChannel::Party);
 			session.SetVoiceChannel(std::nullopt);
 			QVERIFY(!session.GetMuted());
+
+			// The console has the voice chat only then, and the user was muted in it
+			session.SetVoiceChannel(std::nullopt, true, AfterVoice::Mute);
+			QVERIFY(session.GetMuted());
+		}
+
+		void AStreamThatStartsAgainAfterItStaysMuted()
+		{
+			Fixture f;
+			f.info.start_mic_unmuted = true;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			StreamSession session(f.info);
+#ifdef Q_OS_MACOS
+			session.mic_authorization = true;
+#endif
+			session.SetVoiceChannel(std::nullopt, false, AfterVoice::Mute);
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.audio_ready, wait_ms);
+			QCoreApplication::processEvents();
+			QVERIFY(session.GetMuted());
+			QCOMPARE(f.link->count("microphone_connect"), size_t(0));
+			session.ToggleMute();
+			QVERIFY(!session.GetMuted());
+		}
+
+		void StreamsFollowTheVoiceChatAndHowItEnded()
+		{
+			Voice voice;
+			// What a stream that starts with the microphone does with it
+			const auto stream = [&voice](auto &&during) {
+				Fixture f;
+				f.info.start_mic_unmuted = true;
+				f.link->then([](ScriptedLink &link) {
+					link.connect();
+					link.describe(Description());
+				});
+				StreamSession session(f.info);
+#ifdef Q_OS_MACOS
+				session.mic_authorization = true;
+#endif
+				FollowPartyVoice(&session, &voice.chat);
+				session.Start();
+				QTRY_VERIFY_WITH_TIMEOUT(session.audio_ready, wait_ms);
+				QCoreApplication::processEvents();
+				during(session, f.link->count("microphone_connect"));
+			};
+			const auto muted = [](StreamSession &session, size_t opened) {
+				QVERIFY(session.GetMuted());
+				QCOMPARE(opened, size_t(0));
+			};
+			const auto on = [](StreamSession &session, size_t) { QVERIFY(!session.GetMuted()); };
+
+			stream([&voice](StreamSession &session, size_t) {
+				QVERIFY(!session.GetMuted());
+				voice.GoLive();
+				QVERIFY(session.GetMuted());
+				// Its mute button is the party's
+				session.ToggleMute();
+				QVERIFY(voice.chat.Muted() && session.party_muted);
+				session.ToggleMute();
+				QTRY_VERIFY(!voice.chat.Muted() && !session.party_muted);
+				voice.Lose();
+				QVERIFY(session.GetMuted());
+			});
+			// It starts again by itself, then the user starts one, and neither has shown it for its time
+			stream(muted);
+			voice.chat.NewStream();
+			stream(muted);
+			voice.chat.NewStream();
+			stream([](StreamSession &session, size_t) {
+				QVERIFY(session.GetMuted());
+				QSignalSpy told(&session, &StreamSession::MutedChanged);
+				session.ToggleMute();
+				QVERIFY(!session.GetMuted());
+				QCOMPARE(told.size(), 1);
+			});
+			QVERIFY(!voice.chat.KeepsStreamMuted());
+			stream(on);
+
+			// The account ends without anybody asking
+			stream([&voice](StreamSession &session, size_t) {
+				QVERIFY(!session.GetMuted());
+				voice.GoLive();
+				bool finished = false;
+				voice.chat.Finish([&voice, &finished] {
+					voice.chat.AccountLeaves("a", false);
+					finished = true;
+				}, false);
+				QVERIFY(session.GetMuted());
+				QTRY_VERIFY(finished);
+				QVERIFY(session.GetMuted() && session.GetVoiceChannel().isEmpty());
+			});
+			voice.chat.NewStream();
+			stream(muted);
+
+			// Without a stream, and once it was seen
+			voice.GoLive();
+			voice.Lose();
+			voice.chat.NewStream();
+			stream(muted);
+			voice.chat.streamNoticeRead();
+			stream(muted);
+			voice.chat.NewStream();
+			stream(on);
+			voice.GoLive();
+			voice.Lose();
+			voice.chat.reasonSeen();
+			voice.chat.NewStream();
+			stream(on);
 		}
 
 #ifdef Q_OS_MACOS
@@ -1367,7 +1585,9 @@ class StreamSessionTest : public QObject
 		void TheStreamAndThePartyHearWhatTheOtherPlays()
 		{
 			Fixture f;
+#if CHIAKI_GUI_ENABLE_SPEEX
 			f.info.speech_processing_enabled = true;
+#endif
 			f.info.audio_volume = AUDIO_VOLUME_MAX;
 			f.link->then([](ScriptedLink &link) {
 				link.connect();
@@ -1735,25 +1955,33 @@ class StreamSessionTest : public QObject
 				emit session.controllers[dualsense.Id()]->MicButtonPush();
 				QCOMPARE(session.GetMuted(), !muted);
 
-				// A party voice chat on this computer has the microphone, and the button changes what comes back
+				// The button is the party's while a voice chat on this computer has the microphone
 				if(session.GetMuted())
 					emit session.controllers[dualsense.Id()]->MicButtonPush();
 				QVERIFY(!session.GetMuted());
+				QSignalSpy party_mutes(&session, &StreamSession::PartyMutePressed);
 				session.SetVoiceChannel(VoiceChannel::Party);
 				QVERIFY(session.GetMuted());
 				QCOMPARE(session.GetVoiceChannel(), "party");
-				QCOMPARE(session.GetMutedAfterVoice(), "on");
+				emit session.controllers[edge.Id()]->MicButtonPush();
+				QCOMPARE(party_mutes.size(), 0);
 				emit session.controllers[dualsense.Id()]->MicButtonPush();
+				QCOMPARE(party_mutes.size(), 1);
+				// The shortcut and the stream menu, also while the stream itself can't have the microphone
+				session.allow_unmute = false;
+				session.ToggleMute();
+				session.SetMuted(false);
+				session.allow_unmute = true;
+				QCOMPARE(party_mutes.size(), 3);
 				QVERIFY(session.GetMuted());
-				QCOMPARE(session.GetMutedAfterVoice(), "muted");
+				QCOMPARE(session.GetMutedAfterVoice(), "on");
 				session.SetVoiceChannel(VoiceChannel::Game);
 				QVERIFY(!session.GetMuted());
-				session.SetVoiceChannel(VoiceChannel::Party);
-				session.SetVoiceChannel(std::nullopt);
-				QVERIFY(session.GetMuted());
-				session.SetVoiceChannel(VoiceChannel::Party);
 				emit session.controllers[dualsense.Id()]->MicButtonPush();
+				QCOMPARE(party_mutes.size(), 3);
 				QVERIFY(session.GetMuted());
+				emit session.controllers[dualsense.Id()]->MicButtonPush();
+				session.SetVoiceChannel(VoiceChannel::Party);
 				session.SetVoiceChannel(std::nullopt);
 				QVERIFY(!session.GetMuted());
 				QVERIFY(session.GetVoiceChannel().isEmpty());
@@ -2242,9 +2470,10 @@ class StreamSessionTest : public QObject
 			QVERIFY(!players->claims.Waiting());
 			one.SetButton(6, false);
 			QTRY_VERIFY(!holds(one));
-			QTest::qWait(MirroredClaims::window_us / 1000 + 20);
 			QCOMPARE(players->GetPicking(), 1);
 
+			// Sooner it would count as the same press
+			QTest::qWait(MirroredClaims::window_us / 1000 + 20);
 			two.SetButton(6, true);
 			QTRY_COMPARE_WITH_TIMEOUT(players->GetChoosingSeat(), 1, wait_ms);
 			QCOMPARE(players->GetPicking(), -1);
@@ -2260,7 +2489,226 @@ class StreamSessionTest : public QObject
 			players->SetPicking(2);
 			two.SetButton(6, true);
 			QTRY_VERIFY(holds(two));
-			QVERIFY(!players->claims.Waiting());
+			QTRY_VERIFY(!players->claims.Waiting());
+			QCOMPARE(players->GetPicking(), 2);
+			players->leave(1);
+
+			// Nor from the list of someone who plays and could trade
+			QVERIFY(Join(f, session, 1, two.Id(), "9") && Join(f, session, 2, three.Id(), "8"));
+			two.SetButton(6, false);
+			QTRY_VERIFY(!holds(two));
+			players->SetPicking(2);
+			QCOMPARE(players->GetPicking(), 2);
+			QTest::qWait(MirroredClaims::window_us / 1000 + 20);
+			two.SetButton(6, true);
+			QTRY_VERIFY(holds(two));
+			QTRY_VERIFY(!players->claims.Waiting());
+			QCOMPARE(players->GetPicking(), 2);
+			QCOMPARE(players->couch.Routed(1), two.Id());
+		}
+
+		// Two of a kind that press the same at the same time, until one of them doesn't
+		void PlayerOnesOnlyControllerIsHardlyACopy_data()
+		{
+			QTest::addColumn<bool>("held");
+			QTest::newRow("tapped") << false;
+			QTest::newRow("held") << true;
+		}
+
+		void PlayerOnesOnlyControllerIsHardlyACopy()
+		{
+			QFETCH(bool, held);
+			Fixture f;
+			VirtualPad one(0x054c, 0x09cc), two(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			const auto tap = [&](std::initializer_list<VirtualPad *> pads, int button) { return Tap(session, pads, button); };
+			const auto presses = [&](uint32_t button) { return Presses(f, button); };
+			for(int i = 0; i < ControllerTwins::needed_for_only; i++)
+			{
+				QCOMPARE(session.playing, QSet<int>({one.Id()}));
+				QVERIFY(tap({&one, &two}, 0));
+			}
+			QCOMPARE(session.playing, QSet<int>());
+			// It is player one's again, and the press isn't lost
+			if(held)
+				one.SetButton(1, true);
+			else
+				QVERIFY(tap({&one}, 1));
+			QTRY_COMPARE_WITH_TIMEOUT(session.playing, QSet<int>({one.Id()}), wait_ms);
+			QTRY_COMPARE_WITH_TIMEOUT(presses(CHIAKI_CONTROLLER_BUTTON_MOON), 1, wait_ms);
+			QTRY_COMPARE_WITH_TIMEOUT(session.late_buttons, 0u, wait_ms);
+			if(held)
+			{
+				// What is sent next still has it
+				one.SetAxis(0, 20000);
+				QTRY_VERIFY_WITH_TIMEOUT(Last(f, 0).left_x > 8000, wait_ms);
+				QCOMPARE(Last(f, 0).buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_MOON));
+				QCOMPARE(presses(CHIAKI_CONTROLLER_BUTTON_MOON), 1);
+				one.SetButton(1, false);
+			}
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, 0u, wait_ms);
+			QVERIFY(tap({&one}, 1));
+			QTRY_COMPARE_WITH_TIMEOUT(presses(CHIAKI_CONTROLLER_BUTTON_MOON), 2, wait_ms);
+			QCOMPARE(Last(f, 1).buttons, 0u);
+
+			// A new one like a player's, until they are told apart
+			VirtualPad three(0x054c, 0x09cc);
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetNewController(), three.Id(), wait_ms);
+			QVERIFY(players->IsNewControllerUnsure());
+			players->SetQuestionOpen(true);
+			QVERIFY(tap({&three}, 14));
+			QTRY_VERIFY_WITH_TIMEOUT(!players->IsNewControllerUnsure(), wait_ms);
+			players->newControllerNotNow();
+			VirtualPad other(0x045e, 0x0b13);
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetNewController(), other.Id(), wait_ms);
+			QVERIFY(!players->IsNewControllerUnsure());
+		}
+
+		// Both of player one's are like the other player's: the last one stays longer
+		void PlayerOnesTwoControllersDontGoTogether()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x09cc), more(0x054c, 0x09cc), two(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &more, &two}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			for(int i = 0; i < ControllerTwins::needed_for_only; i++)
+			{
+				QCOMPARE(session.playing.size(), i < ControllerTwins::needed ? 2 : 1);
+				QVERIFY(Tap(session, {&one, &more, &two}, 0));
+			}
+			QCOMPARE(session.playing, QSet<int>());
+		}
+
+		// The same DualSense a second time: the microphone isn't that player's
+		void ACopyHasNoMuteLight()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x0ce6), copy(0x054c, 0x0ce6);
+			if(!copy.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two, &copy}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.allow_unmute = session.mic_connected = true;
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			if(!session.GetMuted())
+				session.ToggleMute();
+			QTRY_COMPARE(copy.mic_light, 1);
+			for(int i = 0; i < ControllerTwins::needed; i++)
+				QVERIFY(Tap(session, {&two, &copy}, 0));
+			QVERIFY(session.GetPlayers()->IsSeated(copy.Id()));
+			QCOMPARE(copy.mic_light, 0);
+			session.ToggleMute();
+			session.ToggleMute();
+			QVERIFY(session.GetMuted());
+			QCOMPARE(copy.mic_light, 0);
+			QCOMPARE(two.mic_light, 0);
+			// Player one's after all, with the microphone as it is now
+			QVERIFY(Tap(session, {&copy}, 1));
+			QTRY_VERIFY_WITH_TIMEOUT(session.playing.contains(copy.Id()), wait_ms);
+			QCOMPARE(copy.mic_light, 1);
+
+			// A question for another player lies under something else
+			StreamPlayers *players = session.GetPlayers();
+			players->chooseController(2, copy.Id());
+			QVERIFY(players->MayNavigate(copy.Id()) && !players->MayNavigate(one.Id()));
+			QSignalSpy changed(players, &StreamPlayers::NavigatorsChanged);
+			players->SetCovered(true);
+			QVERIFY(!players->MayNavigate(copy.Id()) && players->MayNavigate(one.Id()));
+			players->SetCovered(false);
+			QVERIFY(players->MayNavigate(copy.Id()) && !players->MayNavigate(one.Id()));
+			QCOMPARE(changed.size(), 2);
+		}
+
+		// One that was taken while there was another is player one's only one now
+		void ACopyIsPlayerOnesAgainWhenTheOtherLeaves()
+		{
+			Fixture f;
+			auto xbox = std::make_unique<VirtualPad>(0x045e, 0x0b13);
+			VirtualPad one(0x054c, 0x09cc), two(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({xbox.get(), &one, &two}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			for(int i = 0; i <= ControllerTwins::needed; i++)
+				QVERIFY(Tap(session, {&one, &two}, 0));
+			QCOMPARE(session.playing, QSet<int>({xbox->Id()}));
+			xbox.reset();
+			QTRY_COMPARE(session.controllers.size(), 2);
+			QTRY_COMPARE(session.playing, QSet<int>({one.Id()}));
+		}
+
+		void ThePressThatClosesTheMenuStaysThere()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x09cc), two(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			QCOMPARE(session.unblocked_at, 0u);
+			for(int i = 0; i < ControllerTwins::needed_for_only; i++)
+				QVERIFY(Tap(session, {&one, &two}, 0));
+			QCOMPARE(session.playing, QSet<int>());
+			session.BlockInput(true);
+			one.SetButton(1, true);
+			QTRY_VERIFY(Holds(session, one));
+			session.BlockInput(false);
+			QTRY_COMPARE_WITH_TIMEOUT(session.playing, QSet<int>({one.Id()}), wait_ms);
+			one.SetButton(1, false);
+			QTRY_VERIFY(!Holds(session, one));
+			// The next ones arrive once each, after anything that was sent before
+			QVERIFY(Tap(session, {&one}, 3));
+			QTRY_COMPARE_WITH_TIMEOUT(Presses(f, CHIAKI_CONTROLLER_BUTTON_PYRAMID), 1, wait_ms);
+			QCOMPARE(Presses(f, CHIAKI_CONTROLLER_BUTTON_MOON), 0);
+			QVERIFY(Tap(session, {&one}, 1));
+			QTRY_COMPARE_WITH_TIMEOUT(Presses(f, CHIAKI_CONTROLLER_BUTTON_MOON), 1, wait_ms);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, 0u, wait_ms);
+			QCOMPARE(Presses(f, CHIAKI_CONTROLLER_BUTTON_MOON), 1);
+		}
+
+		void ASecondLatePressLastsAsLong()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.GetPlayers()->IsAvailable(), wait_ms);
+			// Long enough for a busy computer
+			session.late_timer->setInterval(2000);
+			session.PressLate(1, CHIAKI_CONTROLLER_BUTTON_MOON);
+			QTRY_VERIFY(session.late_timer->remainingTime() < 1000);
+			session.PressLate(1, CHIAKI_CONTROLLER_BUTTON_BOX);
+			QVERIFY(session.late_timer->remainingTime() > 1000);
+			QCOMPARE(session.late_buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_MOON | CHIAKI_CONTROLLER_BUTTON_BOX));
+			session.late_timer->start(0);
+			QTRY_COMPARE(session.late_buttons, 0u);
+			QTRY_VERIFY_WITH_TIMEOUT(Presses(f, CHIAKI_CONTROLLER_BUTTON_BOX) == 1 && !Last(f, 0).buttons, wait_ms);
+			QCOMPARE(Presses(f, CHIAKI_CONTROLLER_BUTTON_MOON), 1);
+			// The stream ends while one is pressed
+			session.PressLate(1, CHIAKI_CONTROLLER_BUTTON_MOON);
+			session.Stop();
+			QTRY_COMPARE(session.late_buttons, 0u);
+			session.PressLate(1, CHIAKI_CONTROLLER_BUTTON_MOON);
 		}
 
 		// Nor the one that opened it a second time
@@ -2287,17 +2735,17 @@ class StreamSessionTest : public QObject
 				return QTest::qWaitFor([&] { return holds(one) == down && holds(copy) == down; }, wait_ms);
 			};
 			QVERIFY(both(0, true) && both(0, false) && both(6, true));
-			QTest::qWait(MirroredClaims::window_us / 1000 + 20);
+			QTRY_VERIFY(!players->claims.Waiting());
 			QCOMPARE(players->GetPicking(), 1);
 		}
 
 		void SettingsApplyDuringTheStream()
 		{
 			Fixture f;
-			VirtualPad one(0x054c, 0x0ce6), two(0x054c, 0x0ce6);
-			if(!two.IsValid())
+			VirtualPad one(0x054c, 0x0ce6), two(0x054c, 0x0ce6), edge(0x054c, 0x0df2);
+			if(!edge.IsValid())
 				QSKIP("This SDL can't make up controllers");
-			QTRY_VERIFY(Here({&one, &two}));
+			QTRY_VERIFY(Here({&one, &two, &edge}));
 			const auto first = controllers::SeatNumber::first(), seat = *controllers::SeatNumber::create(1);
 			f.link->then([](ScriptedLink &link) { link.connect(); });
 			StreamSession session(f.info);
@@ -2321,9 +2769,16 @@ class StreamSessionTest : public QObject
 			QVERIFY(effect(1));
 			QTRY_COMPARE(one.trigger, 0x21);
 			QCOMPARE(two.trigger, 0x21);
+			QCOMPARE(edge.trigger, 0x21);
 			save("trigger_strength", static_cast<int>(TriggerStrength::Off));
 			QCOMPARE(one.trigger, 0x05);
 			QCOMPARE(two.trigger, 0x05);
+			// Another kind has its own strength
+			QCOMPARE(edge.trigger, 0x21);
+			// Nothing is released again for another setting
+			one.trigger = -1;
+			save("nickname", "Blue");
+			QCOMPARE(one.trigger, -1);
 			QVERIFY(effect(2));
 			QCOMPARE(two.trigger, 0x05);
 			// The same as the console has it
@@ -2364,8 +2819,16 @@ class StreamSessionTest : public QObject
 			QVERIFY(before->CorrectsTilt());
 		}
 
+		void OneControllerTwiceAsksForOneSeat_data()
+		{
+			QTest::addColumn<bool>("question");
+			QTest::newRow("pressed at once") << false;
+			QTest::newRow("while it is asked about") << true;
+		}
+
 		void OneControllerTwiceAsksForOneSeat()
 		{
+			QFETCH(const bool, question);
 			Fixture f;
 			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x0ce6);
 			if(!two.IsValid())
@@ -2378,16 +2841,53 @@ class StreamSessionTest : public QObject
 			QVERIFY(Join(f, session, 1, two.Id(), "9"));
 			VirtualPad three(0x054c, 0x09cc), copy(0x054c, 0x09cc);
 			QTRY_COMPARE(session.controllers.size(), 4);
+			if(question)
+				QTRY_VERIFY(players->GetNewController() >= 0);
 			// Options
-			int asked = -1;
-			connect(players, &StreamPlayers::Changed, this, [&] { asked = players->GetNewController(); });
 			three.SetButton(6, true);
 			copy.SetButton(6, true);
 			QTRY_COMPARE_WITH_TIMEOUT(players->GetChoosingSeat(), 2, wait_ms);
 			QCOMPARE(players->GetSeats()[3].toMap()["state"].toString(), "open");
 			QCOMPARE(session.playing, QSet<int>({one.Id()}));
-			QCOMPARE(players->GetNewController(), -1);
-			QCOMPARE(asked, -1);
+			// Nor is anyone asked about the second one a moment later
+			QCOMPARE(players->couch.Asking(), -1);
+			QVERIFY(!players->ask_timer.isActive());
+		}
+
+		// On a PS4 nobody is asked for an account, so nothing is in front after the first seat is taken
+		void OneControllerTwiceTakesOneSeatOnAPs4()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x0ce6);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			f.info.target = CHIAKI_TARGET_PS4_10;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			const auto open = [&](int seat) { return players->GetSeats()[seat].toMap()["state"].toString() == "open"; };
+			players->chooseController(1, two.Id());
+			QVERIFY(!open(1));
+			// Their presses come some milliseconds apart
+			for(int round = 0; round < 10; round++)
+			{
+				{
+					VirtualPad three(0x054c, 0x09cc), copy(0x054c, 0x09cc);
+					QTRY_COMPARE(session.controllers.size(), 4);
+					three.SetButton(6, true);
+					QTest::qWait(8);
+					copy.SetButton(6, true);
+					QTRY_VERIFY_WITH_TIMEOUT(!open(2), wait_ms);
+					QTest::qWait(250);
+					QVERIFY2(open(3), qPrintable(QString("round %1").arg(round)));
+					players->leave(2);
+					QTRY_VERIFY_WITH_TIMEOUT(open(2), wait_ms);
+				}
+				QTRY_COMPARE(session.controllers.size(), 2);
+			}
 		}
 
 		// The right stick stands in for a gyro and a touchpad for every player, also while it is held still

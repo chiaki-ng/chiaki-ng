@@ -103,8 +103,10 @@ std::unique_ptr<PartyVoiceChat> MakePartyVoice(std::function<CoreLibrary *()> co
 			VoiceAudio::Options options;
 			options.output = current->GetAudioOutDevice();
 			options.input = current->GetAudioInDevice();
+#if CHIAKI_GUI_ENABLE_SPEEX
 			options.noise_suppress_db = current->GetNoiseSuppressLevel();
 			options.echo_suppress_db = current->GetEchoSuppressLevel();
+#endif
 			sound->Choose(options);
 			const party::VoiceChatOptions how{.bridge_only = current->GetPartyVoiceHidesAddress()};
 			return [library, user, id, how](party::VoiceChatListener &listener) -> PartyVisits::Opened {

@@ -38,7 +38,7 @@ void AccountChanges::SetSettings(Settings *settings)
 			Do([this] {
 				if(this->settings->Accounts().InUse() != known)
 					Change({});
-			});
+			}, false);
 	}, Qt::QueuedConnection);
 }
 
@@ -63,9 +63,9 @@ bool AccountChanges::MayChange(const QString &why)
 	return why.isEmpty();
 }
 
-void AccountChanges::Do(const std::function<void()> &change)
+void AccountChanges::Do(const std::function<void()> &change, bool asked)
 {
-	changes.append(change);
+	changes.append({change, asked});
 	Next();
 }
 
@@ -74,7 +74,9 @@ void AccountChanges::Next()
 	if(changing || changes.isEmpty())
 		return;
 	changing = true;
-	const auto go_on = [self = QPointer(this), run = run, change = changes.takeFirst(), done = std::make_shared<bool>(false)] {
+	const Waiting next = changes.takeFirst();
+	asked_for = next.asked;
+	const auto go_on = [self = QPointer(this), run = run, change = next.change, done = std::make_shared<bool>(false)] {
 		if(!self || run != self->run || std::exchange(*done, true))
 			return;
 		change();
@@ -105,18 +107,29 @@ bool AccountChanges::Use(quint64 account, const std::function<void()> &then)
 {
 	if(!settings->Accounts().Holds(account))
 		return false;
-	if(account == settings->Accounts().InUse())
-	{
+	const auto stay = [this, account, then] {
 		// It can have been in use only until the app is closed, and now somebody chose it
 		settings->UseAccount(account);
 		if(then)
 			then();
+	};
+	// Unless another comes into use before, as the last choice counts
+	if(account == settings->Accounts().InUse() && !changing)
+	{
+		stay();
 		return true;
 	}
 	if(!MayChange(WhyItStays()))
 		return false;
-	Do([this, account, then] {
-		if(!settings->Accounts().Holds(account) || !MayChange(WhyItStays()))
+	Do([this, account, then, stay] {
+		if(!settings->Accounts().Holds(account))
+			return;
+		if(account == settings->Accounts().InUse())
+		{
+			stay();
+			return;
+		}
+		if(!MayChange(WhyItStays()))
 			return;
 		Change([this, account] { settings->UseAccount(account); });
 		if(settings->Accounts().KindOf(account) == AccountKind::Expired)
@@ -131,7 +144,7 @@ bool AccountChanges::UseHere(quint64 account, const std::function<void()> &then)
 {
 	if(!settings->Accounts().Holds(account))
 		return false;
-	if(account == settings->Accounts().InUse())
+	if(account == settings->Accounts().InUse() && !changing)
 	{
 		if(then)
 			then();
@@ -147,7 +160,16 @@ bool AccountChanges::UseHere(quint64 account, const std::function<void()> &then)
 	if(!MayChange(why()))
 		return false;
 	Do([this, account, then, why] {
-		if(!settings->Accounts().Holds(account) || !MayChange(why()))
+		if(!settings->Accounts().Holds(account))
+			return;
+		// The one before it was for the same account, and can have started its stream
+		if(account == settings->Accounts().InUse())
+		{
+			if(then)
+				then();
+			return;
+		}
+		if(!MayChange(why()))
 			return;
 		Change([this, account] { settings->UseAccountHere(account); });
 		if(then)
@@ -205,6 +227,7 @@ bool AccountChanges::SignOut(quint64 account)
 
 void AccountChanges::FinishSignOuts()
 {
+	asked_for = true;
 	for(const quint64 account : std::exchange(leaving, {}))
 	{
 		if(account && !settings->Accounts().Holds(account))
@@ -264,10 +287,16 @@ void AccountChanges::Refused(quint64 account, const QString &refresh_token)
 		// Another copy of the app can have renewed it while this one was refused with the old one
 		bool expired = settings->HasSignIn(account, refresh_token);
 		if(expired)
-			Change([&] { expired = settings->ExpireAccount(account, refresh_token); }, false);
+			Change([&] {
+				// First, as an only account is gone after that. When another copy renews it in this moment, the same
+				// account stays and has it all back
+				if(parts.expired)
+					parts.expired();
+				expired = settings->ExpireAccount(account, refresh_token);
+			}, false);
 		if(expired)
 			emit signInNeeded();
 		else
 			parts.refresh();
-	});
+	}, false);
 }

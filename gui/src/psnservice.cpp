@@ -127,9 +127,9 @@ PsnPause::PsnPause(int first_ms, int longest_ms) : first_ms(first_ms), longest_m
 	clock.start();
 }
 
-void PsnPause::SlowDown()
+void PsnPause::SlowDown(qint64 asked)
 {
-	if(IsOn())
+	if(IsOn() || asked < answered_ms)
 		return;
 	began_ms = clock.elapsed();
 	until_ms = began_ms + next_ms;
@@ -138,6 +138,7 @@ void PsnPause::SlowDown()
 
 void PsnPause::Worked(qint64 asked)
 {
+	answered_ms = std::max(answered_ms, asked);
 	if(asked < began_ms)
 		return;
 	const bool was_on = IsOn();

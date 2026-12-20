@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QTest>
 
+#include <iterator>
 #include <map>
 #include <random>
 
@@ -25,9 +26,11 @@ namespace
 class BadNetwork : public FakePsnService
 {
 	public:
-		BadNetwork(unsigned int seed, size_t page, bool mostly_fails) : calls{std::mt19937(seed), std::mt19937(seed + 1000003), std::mt19937(seed + 2000003), std::mt19937(seed + 3000017)}, page(page), mostly_fails(mostly_fails) {}
+		BadNetwork(unsigned int seed, size_t page, bool mostly_fails, int latest_ms) : latest_ms(latest_ms), calls{std::mt19937(seed), std::mt19937(seed + 1000003), std::mt19937(seed + 2000003), std::mt19937(seed + 3000017)}, page(page), mostly_fails(mostly_fails) { clock.start(); }
 
 		QMutex mutex;
+		// The longest time before one of the person's own messages is seen
+		const int latest_ms;
 		bool works = false;
 		std::map<std::string, std::vector<ChatMessage>> all;
 		// How often each text arrived
@@ -46,7 +49,16 @@ class BadNetwork : public FakePsnService
 			now += static_cast<int>(calls[WRITING]() % 3);
 			// As long as each other, as ids say the order of messages from the same moment
 			all[thread].push_back(Message("m" + std::to_string(100000 + ++count), text, now, from_user));
+			if(from_user && latest_ms > 0)
+				seen_ms[all[thread].back().id] = clock.elapsed() + Random(WRITING, latest_ms + 1);
 			return all[thread].back();
+		}
+
+		// Whether no message is held back any more
+		bool ShowsAll()
+		{
+			QMutexLocker lock(&mutex);
+			return std::ranges::all_of(seen_ms, [this](const auto &one) { return one.second <= clock.elapsed(); });
 		}
 
 		Answer<std::vector<Conversation>> Conversations(const StopToken &) override
@@ -66,7 +78,12 @@ class BadNetwork : public FakePsnService
 				return Refuse(Reason::cancelled);
 			if(!works && (Random(READING, 4) == 0) != mostly_fails)
 				return Refuse(Random(READING, 2) ? Reason::unavailable : Reason::rate_limited);
-			const auto &messages = all[thread];
+			// Without the person's own that are held back
+			std::vector<ChatMessage> messages;
+			std::ranges::copy_if(all[thread], std::back_inserter(messages), [this](const auto &message) {
+				const auto held = seen_ms.find(message.id);
+				return held == seen_ms.end() || held->second <= clock.elapsed();
+			});
 			const auto end = before.empty() ? messages.end() : std::ranges::find(messages, before, &ChatMessage::id);
 			const auto begin = end - std::min<ptrdiff_t>(static_cast<ptrdiff_t>(page), end - messages.begin());
 			log.push_back("read " + thread + " from " + std::to_string(begin - messages.begin()) + " to " + std::to_string(end - messages.begin()));
@@ -116,6 +133,9 @@ class BadNetwork : public FakePsnService
 		std::mt19937 calls[4];
 		const size_t page;
 		const bool mostly_fails;
+		// When each of the person's own messages is seen
+		std::map<std::string, qint64> seen_ms;
+		QElapsedTimer clock;
 		qint64 now = 1000;
 		int count = 0;
 };
@@ -146,32 +166,38 @@ class PsnMessagesWalkTest : public QObject
 			QTest::addColumn<unsigned int>("first_seed");
 			QTest::addColumn<int>("page");
 			QTest::addColumn<bool>("mostly_fails");
-			QTest::newRow("some calls fail") << 20000u << 1000 << false;
-			QTest::newRow("small pages") << 9000u << 4 << false;
-			QTest::newRow("small pages, most reads fail") << 5000u << 4 << true;
+			QTest::addColumn<int>("latest_ms");
+			QTest::newRow("some calls fail") << 20000u << 1000 << false << 0;
+			QTest::newRow("small pages") << 9000u << 4 << false << 0;
+			QTest::newRow("small pages, most reads fail") << 5000u << 4 << true << 0;
+			QTest::newRow("seen late") << 30000u << 1000 << false << 10;
+			QTest::newRow("small pages, seen late") << 40000u << 4 << false << 10;
+			QTest::newRow("small pages, most reads fail, seen late") << 50000u << 4 << true << 10;
 		}
 		void EveryReplyArrivesOnceOrIsStillShown()
 		{
 			QFETCH(unsigned int, first_seed);
 			QFETCH(int, page);
 			QFETCH(bool, mostly_fails);
+			QFETCH(int, latest_ms);
 			for(unsigned int seed = first_seed; seed < first_seed + 60; seed++)
 			{
-				const QString wrong = Walk(seed, static_cast<size_t>(page), mostly_fails);
+				const QString wrong = Walk(seed, static_cast<size_t>(page), mostly_fails, latest_ms);
 				QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("seed %1: %2").arg(seed).arg(wrong)));
 			}
 		}
 
 	private:
-		static QString Walk(unsigned int seed, size_t page, bool mostly_fails)
+		static QString Walk(unsigned int seed, size_t page, bool mostly_fails, int latest_ms)
 		{
 			QThreadPool pool;
-			const auto network = std::make_shared<BadNetwork>(seed, page, mostly_fails);
+			const auto network = std::make_shared<BadNetwork>(seed, page, mostly_fails, latest_ms);
 			std::mt19937 rng(seed * 7919 + 1);
 			QString wrong;
 			{
+				// Time enough for what is seen late, which both measure from when it arrived or later
 				PsnMessages messages(&pool, nullptr, PsnMessages::Pace{.apart_ms = 1, .burst = 1000, .refill_ms = 1, .pause_ms = 3,
-					.longest_pause_ms = 6, .trust_ms = seed % 3 == 0 ? -1 : seed % 3 == 1 ? 4 : 1000000});
+					.longest_pause_ms = 6, .trust_ms = seed % 3 == 0 ? -1 : seed % 3 == 1 ? 4 : 1000000, .settle_ms = latest_ms > 0 ? latest_ms + 2 : 0});
 				messages.SetService(network);
 				messages.SetListShown(true);
 				std::map<std::pair<std::string, std::string>, int> wanted;
@@ -264,7 +290,12 @@ class PsnMessagesWalkTest : public QObject
 		static QString Finish(PsnMessages &messages, BadNetwork &network, const std::string &thread,
 				const std::map<std::pair<std::string, std::string>, int> &wanted)
 		{
-			const auto ready = [&messages] { return Until([&messages] { return messages.IsReady() && !messages.IsReading(); }); };
+			const auto ready = [&messages] {
+				return Until([&messages] {
+					return messages.IsReady() && !messages.IsReading()
+						&& std::ranges::none_of(messages.Unsent(), [](const auto &reply) { return reply.toMap()["sending"].toBool(); });
+				});
+			};
 			for(int tries = 0; tries < 40; tries++)
 			{
 				if(!ready())
@@ -304,7 +335,12 @@ class PsnMessagesWalkTest : public QObject
 			}
 			if(!messages.Unsent().isEmpty())
 				return QStringLiteral("a reply is stuck");
-			messages.refreshOpen();
+			Until([&network] { return network.ShowsAll(); });
+			// What is seen only once newer messages are there is read when the conversation is opened again
+			if(network.latest_ms > 0)
+				messages.open("g", QString::fromStdString(thread), {});
+			else
+				messages.refreshOpen();
 			ready();
 			while(!messages.IsComplete())
 			{

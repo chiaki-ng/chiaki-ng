@@ -253,6 +253,29 @@ class CouchSeatsTest : public QObject
 			QVERIFY(!couch.CanPick(2));
 		}
 
+		// Someone else's question or settings wait while something lies over them
+		void playerOneAnswersWhatIsOnTop()
+		{
+			CouchSeats couch = Couch(true, 3);
+			couch.Choose(1, 2);
+			QCOMPARE(couch.Navigators(false), QSet<int>({2}));
+			QCOMPARE(couch.Navigators(false, CouchSeats::nobody, true), QSet<int>({1, 3}));
+			couch.ChooseAccount(1, "b");
+			couch.PasscodeNeeded(1, false);
+			QCOMPARE(couch.Navigators(false), QSet<int>({2}));
+			QCOMPARE(couch.Navigators(false, CouchSeats::nobody, true), QSet<int>({1, 3}));
+			couch.Confirmed(1, 0);
+			QCOMPARE(couch.Navigators(false, 1), QSet<int>({2}));
+			QCOMPARE(couch.Navigators(false, 1, true), QSet<int>({1, 3}));
+			couch.SetPads({Pad(1), Pad(2), Pad(3), Pad(4)});
+			QCOMPARE(couch.Navigators(true), QSet<int>({4}));
+			QCOMPARE(couch.Navigators(true, CouchSeats::nobody, true), QSet<int>({1, 3}));
+			// Someone has to
+			CouchSeats alone = Couch(true, 1);
+			Seat(alone, 1, 1, "a");
+			QCOMPARE(alone.Navigators(false, CouchSeats::nobody, true), QSet<int>({1}));
+		}
+
 		void aSeatTakesPlayerOnesOnlyController()
 		{
 			CouchSeats couch = Couch(true, 1);
@@ -1016,8 +1039,11 @@ class CouchSeatsTest : public QObject
 			press(1, 8, now);
 			twins.Tick(now + w);
 			QVERIFY(twins.Twins(1, 2) && twins.Waiting());
+			QVERIFY(!twins.Distinct(1, 2) && twins.TakeLone().isEmpty());
 			twins.Tick(now + w + 1);
-			QVERIFY(!twins.Alike(1, 2) && !twins.Waiting());
+			QVERIFY(!twins.Alike(1, 2) && !twins.Waiting() && twins.Distinct(2, 1));
+			QCOMPARE(twins.TakeLone(), (QHash<int, uint32_t>{{1, 8}}));
+			QVERIFY(twins.TakeLone().isEmpty());
 			for(int i = 0; i < 9; i++)
 				for(const int id : {1, 2})
 					press(id, 1, now + 1000000 * (i + 1));

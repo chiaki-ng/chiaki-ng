@@ -32,7 +32,7 @@ struct PsnAlertSettings
 };
 
 // Which alerts are shown, so that one friend or many at once don't cover the game: one of a kind from a sender
-// in a while, and only a few in a minute.
+// in a while, messages in each conversation apart, and only a few in a minute.
 class PsnAlertGate
 {
 	public:
@@ -40,7 +40,7 @@ class PsnAlertGate
 		struct Decision
 		{
 			Answer answer;
-			// How many came from the sender since one was shown, with it
+			// How many came from the sender since one was shown, with it unless that one is dealt with
 			int count = 1;
 		};
 		static constexpr qint64 InvitationWindowMs = 120000;
@@ -48,16 +48,21 @@ class PsnAlertGate
 		static constexpr qint64 AllWindowMs = 60000;
 		static constexpr int AllLimit = 4;
 
-		Decision Admit(const QString &sender, bool invitation, const PsnAlertSettings &settings, qint64 now_ms);
+		Decision Admit(const QString &sender, bool invitation, const PsnAlertSettings &settings, qint64 now_ms, const QString &conversation = {});
 		// For one that sums up the messages that came while the sender's window was closed
-		bool AdmitSummary(const QString &sender, const PsnAlertSettings &settings, qint64 now_ms);
+		bool AdmitSummary(const QString &sender, const PsnAlertSettings &settings, qint64 now_ms, const QString &conversation = {});
 		// Until the sender's next message would be shown
-		qint64 Remaining(const QString &sender, qint64 now_ms) const;
+		qint64 Remaining(const QString &sender, qint64 now_ms, const QString &conversation = {}) const;
+		// The messages so far were seen, in one conversation or in all. The windows stay.
+		void CountAnew(const QString &conversation = {});
 
 	private:
-		struct Recent { qint64 shown_ms; int count; };
+		struct Recent { qint64 shown_ms; int count; QString conversation; };
 		bool HasRoom(qint64 now_ms);
-		static QString KeyOf(const QString &sender, bool invitation) { return (invitation ? QLatin1Char('i') : QLatin1Char('m')) + sender; }
+		static QString KeyOf(const QString &sender, bool invitation, const QString &conversation = {})
+		{
+			return invitation ? QLatin1Char('i') + sender : QLatin1Char('m') + sender + QLatin1Char('\n') + conversation;
+		}
 		QHash<QString, Recent> recent;
 		QList<qint64> shown;
 };
@@ -67,9 +72,10 @@ class PsnAlertGate
 class PsnAlerts : public QObject
 {
 	Q_OBJECT
-	// The messages that arrived, newest first: {key, sender, group, thread, sent, count}
+	// The conversations in which messages arrived, newest first: {key, sender, others, group, thread, sent, count}.
+	// Others says that more than the sender wrote.
 	Q_PROPERTY(QVariantList entries READ Entries NOTIFY entriesChanged)
-	// How many messages arrived since the list was last on the screen
+	// How many messages arrived since the list or their conversation was last on the screen
 	Q_PROPERTY(int unseen READ Unseen NOTIFY entriesChanged)
 	// What is shown for a moment, empty for nothing: {kind: game, party or message, sender, session, count}
 	Q_PROPERTY(QVariantMap shown READ Shown NOTIFY shownChanged)
@@ -86,34 +92,41 @@ class PsnAlerts : public QObject
 			// A watch that lasted this long worked
 			int worked_ms = 3 * 60000;
 			int shown_ms = 6000;
-			// Between two times the invitations are listed again
+			// Between two times the invitations are listed again, twice as long each time that fails
 			int list_ms = 10000;
 			// Divides the gate's windows, for tests
 			int speed = 1;
 		};
 		static constexpr int EntryLimit = 50;
 
-		explicit PsnAlerts(PsnMessages *conversations, Pace pace, QObject *parent = nullptr);
-		explicit PsnAlerts(PsnMessages *conversations, QObject *parent = nullptr) : PsnAlerts(conversations, Pace(), parent) {}
+		explicit PsnAlerts(PsnMessages *conversations, Pace pace, std::shared_ptr<PsnPause> pause = std::make_shared<PsnPause>(), QObject *parent = nullptr);
+		explicit PsnAlerts(PsnMessages *conversations, std::shared_ptr<PsnPause> pause) : PsnAlerts(conversations, Pace(), std::move(pause)) {}
 		~PsnAlerts();
 
 		// The same as for the messages: another account starts with nothing, a renewed sign-in listens again at once
 		void SetService(std::shared_ptr<PsnService> service);
 		void RenewService(std::shared_ptr<PsnService> service);
 		void SetStreaming(bool streaming);
+		// Nobody sees the app's window, as it is minimized
+		void SetAway(bool away);
 		// Waits until nothing listens any more, after SetService(nullptr)
 		void WaitForDone() { pool.waitForDone(); }
 
 		void SetSettings(const PsnAlertSettings &settings);
 		const PsnAlertSettings &Settings() const { return settings; }
 		bool IsListening() const { return call.IsRunning(); }
-		// Whether the page with the list is open
-		bool IsListShown() const { return list_shown && !streaming; }
+		// Whether the page with the list can be seen
+		bool IsListShown() const { return list_shown && !streaming && !away; }
+		// Before the invitations are listed. No while nothing may be asked for; invitationsWanted comes after that.
+		bool BeginListing();
+		// How that went, with the pause's time as it began. After a failure invitationsWanted comes again, later each time.
+		void Listed(qint64 asked, PsnTrouble trouble);
+		const PsnPause &Pause() const { return *pause; }
 		// An invitation that was dismissed may come again
 		void Forget(const QString &session) { known.remove(session); }
 
 		QVariantList Entries() const;
-		int Unseen() const { return unseen; }
+		int Unseen() const;
 		QVariantMap Shown() const { return queue.isEmpty() ? QVariantMap() : queue.first(); }
 		bool WantsInvitations() const { return settings.invitations; }
 		bool WantsMessages() const { return settings.messages; }
@@ -150,22 +163,36 @@ class PsnAlerts : public QObject
 		struct Entry
 		{
 			QString key, sender, group, thread;
-			qint64 sent;
-			int count;
+			// All who wrote since it was last dealt with
+			QStringList senders;
+			qint64 sent = 0;
+			int count = 0;
+			int unseen = 0;
+			// Its conversation was opened since, so the next message counts from one
+			bool read = false;
 		};
 		class Watcher;
 
 		void Listen();
 		void Ended(const libchiaking::users::Unanswered *why);
 		void Arrived(const Arrival &arrival);
-		void Raise(const QString &kind, const QString &sender, const QString &session, int count);
-		void Hold(const QString &sender);
+		void Keep(const QString &key, const QString &sender, const QString &group, const QString &thread, bool wanted);
+		void Raise(const QString &kind, const QString &sender, const QString &session, int count, const QString &conversation = {});
+		void Hold(const QString &sender, const QString &conversation, int count);
+		// Takes back what is shown or about to be
+		void Withdraw(const std::function<bool(const QVariantMap &alert)> &unwanted);
+		// Somebody sees the list or a conversation now, if that is what is on the screen
+		void Look();
+		void SeeConversation(const QString &key);
+		// What is held or shown about a conversation isn't told any more
+		void DropTold(const QString &key);
 		void ForgetHeld();
 		void WantInvitations();
 		void Change(const PsnAlertSettings &changed);
 		qint64 Now() const { return clock.elapsed() * pace.speed; }
 
 		const Pace pace;
+		const std::shared_ptr<PsnPause> pause;
 		PsnMessages *conversations;
 		QThreadPool pool;
 		PsnCall call;
@@ -174,18 +201,25 @@ class PsnAlerts : public QObject
 		PsnAlertGate gate;
 		QElapsedTimer clock;
 		qint64 began_ms = 0;
+		// When listening began, in the pause's time
+		qint64 asked_ms = 0;
 		int again_ms;
+		int list_again_ms;
+		// The list waits longer, as the last time failed
+		bool list_failed = false;
 		QTimer again_timer, shown_timer, list_timer;
 		QList<Entry> entries;
 		QList<QVariantMap> queue;
 		// Messages that came in a sender's window, for one alert about all of them
-		struct Held { int count = 0; QTimer *timer = nullptr; };
+		struct Held { int count = 0; QTimer *timer = nullptr; QString conversation; };
 		QHash<QString, Held> held;
 		QSet<QString> known;
-		int unseen = 0;
 		quint64 last_key = 0;
 		bool list_shown = false;
 		bool streaming = false;
+		bool away = false;
+		// The list's page cut a wait short, which it does once
+		bool hurried = false;
 		bool list_wanted = false;
 };
 

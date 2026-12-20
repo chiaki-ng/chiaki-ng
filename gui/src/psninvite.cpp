@@ -101,8 +101,9 @@ void PsnInvite::invite()
 	failure.clear();
 	invited = 0;
 	maybe_invited = 0;
-	invite_call.Start([service = service, target = *target, accounts, check = BeforeInviting()](const auto &stop) {
+	invite_call.Start([service = service, target = *target, accounts, check = BeforeInviting(), clock = pause->Clock()](const auto &stop) {
 		Sent sent;
+		sent.asked = clock.elapsed();
 		if(check)
 		{
 			const auto now = check(*service, stop);
@@ -122,6 +123,7 @@ void PsnInvite::invite()
 		while(sent.accepted < all.size())
 		{
 			const auto group = all.subspan(sent.accepted, std::min(MOST_AT_ONCE, all.size() - sent.accepted));
+			sent.asked = clock.elapsed();
 			if(const auto answer = service->Invite(target, group, stop); !answer)
 			{
 				sent.error = answer.error();
@@ -130,11 +132,11 @@ void PsnInvite::invite()
 			sent.accepted += group.size();
 		}
 		return sent;
-	}, [this, accounts, session = target->session_id, asked = pause->Now()](const Sent &sent) { Finish(accounts, session, sent, asked); });
+	}, [this, accounts, session = target->session_id](const Sent &sent) { Finish(accounts, session, sent); });
 	emit inviteChanged();
 }
 
-void PsnInvite::Finish(const std::vector<libchiaking::AccountId> &accounts, const std::string &session, const Sent &sent, qint64 asked)
+void PsnInvite::Finish(const std::vector<libchiaking::AccountId> &accounts, const std::string &session, const Sent &sent)
 {
 	const auto unselect = [&](size_t from, size_t count) {
 		for(size_t i = from; i < from + count; i++)
@@ -148,7 +150,7 @@ void PsnInvite::Finish(const std::vector<libchiaking::AccountId> &accounts, cons
 	{
 		const auto trouble = PsnTroubleOf(*sent.error);
 		if(trouble == PsnTrouble::SlowDown)
-			pause->SlowDown();
+			pause->SlowDown(sent.asked);
 		failure = NameOf(trouble);
 		if(sent.tried && trouble == PsnTrouble::Unavailable)
 		{
@@ -157,7 +159,7 @@ void PsnInvite::Finish(const std::vector<libchiaking::AccountId> &accounts, cons
 		}
 	}
 	else
-		pause->Worked(asked);
+		pause->Worked(sent.asked);
 	if(sent.checked)
 	{
 		if(!sent.session)
@@ -353,8 +355,9 @@ void PsnGameInvite::Look()
 		return;
 	}
 	// One game at a time, so looking for several asks for no more
-	look_call.Start([service = service, game = *game, played = played, turn = looks](const auto &stop) -> Found {
+	look_call.Start([service = service, game = *game, played = played, turn = looks, clock = pause->Clock()](const auto &stop) -> Found {
 		auto running = game.running(stop);
+		qint64 asked = clock.elapsed();
 		if(!running && game.console)
 		{
 			{
@@ -365,7 +368,7 @@ void PsnGameInvite::Look()
 			{
 				auto last = service->Played(*game.console, stop);
 				if(!last)
-					return {libchiaking::unexpected(last.error()), {}};
+					return {libchiaking::unexpected(last.error()), {}, asked};
 				if(last->size() > MOST_TITLES)
 					last->resize(MOST_TITLES);
 				running = std::move(*last);
@@ -380,15 +383,16 @@ void PsnGameInvite::Look()
 				titles.push_back(*id);
 		}
 		if(titles.empty())
-			return {OwnSession(), {}};
+			return {OwnSession(), {}, asked};
 		const auto &title = titles[static_cast<size_t>(turn) % titles.size()];
-		return {service->OwnSession(title, game.platform, stop), title};
-	}, [this, asked = pause->Now()](const Found &found) {
+		asked = clock.elapsed();
+		return {service->OwnSession(title, game.platform, stop), title, asked};
+	}, [this](const Found &found) {
 		const auto trouble = found.answer ? PsnTrouble::None : PsnTroubleOf(found.answer.error());
 		session_failure = NameOf(trouble);
 		if(found.answer)
 		{
-			pause->Worked(asked);
+			pause->Worked(found.asked);
 			title = found.title;
 			SetSession(*found.answer);
 			if(session)
@@ -398,7 +402,7 @@ void PsnGameInvite::Look()
 			}
 		}
 		else if(trouble == PsnTrouble::SlowDown)
-			pause->SlowDown();
+			pause->SlowDown(found.asked);
 		// The game may go online while this is open, and a lost connection come back
 		if(!session && trouble != PsnTrouble::SignIn && trouble != PsnTrouble::Refused)
 			LookLater();
@@ -431,15 +435,19 @@ void PsnGameInvite::share()
 	if(!CanShare() || !check || link_call.IsRunning())
 		return;
 	share_failure.clear();
-	link_call.Start([service = service, check, id = session->session_id](const auto &stop) -> Shared {
-		Shared shared{check(*service, stop), libchiaking::unexpected(NOT_ASKED)};
+	link_call.Start([service = service, check, id = session->session_id, clock = pause->Clock()](const auto &stop) -> Shared {
+		const qint64 asked = clock.elapsed();
+		Shared shared{check(*service, stop), libchiaking::unexpected(NOT_ASKED), asked};
 		if(shared.session && *shared.session && (*shared.session)->session_id == id && (*shared.session)->open_to_anyone)
+		{
+			shared.asked = clock.elapsed();
 			shared.link = service->Share(id, stop);
+		}
 		return shared;
 	}, [this, id = session->session_id](const Shared &shared) {
-		const auto failed = [this](const auto &error) {
+		const auto failed = [this, &shared](const auto &error) {
 			if(PsnTroubleOf(error) == PsnTrouble::SlowDown)
-				pause->SlowDown();
+				pause->SlowDown(shared.asked);
 			share_failure = NameOf(PsnTroubleOf(error));
 		};
 		if(!shared.session)

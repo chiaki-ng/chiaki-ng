@@ -285,6 +285,7 @@ static bool isLocalAddress(QString host)
     return false;
 }
 
+// How strongly haptics play on motors that stand in for them
 static float RumbleGain(RumbleHapticsIntensity intensity)
 {
 	switch(intensity)
@@ -717,6 +718,13 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	stick_timer->setTimerType(Qt::PreciseTimer);
 	stick_timer->setInterval(STICK_INPUT_INTERVAL_MS);
 	connect(stick_timer, &QTimer::timeout, this, &StreamSession::SendFeedbackState);
+	late_timer = new QTimer(this);
+	late_timer->setSingleShot(true);
+	late_timer->setInterval(50);
+	connect(late_timer, &QTimer::timeout, this, [this] {
+		late_buttons = 0;
+		SendFeedbackState();
+	});
 	host = connect_info.host;
 	dpad_touch_shortcut1 = connect_info.dpad_touch_shortcut1;
 	dpad_touch_shortcut2 = connect_info.dpad_touch_shortcut2;
@@ -889,6 +897,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}, this);
 	connect(players, &StreamPlayers::RoutingChanged, this, &StreamSession::UpdatePlaying);
 	connect(players, &StreamPlayers::Released, this, &StreamSession::TakeBack);
+	connect(players, &StreamPlayers::PressedLate, this, &StreamSession::PressLate);
 	UpdateGamepads();
 	QTimer *packet_loss_timer = new QTimer(this);
 	packet_loss_timer->setInterval(200);
@@ -1140,12 +1149,15 @@ void StreamSession::StopForSleep(bool rest_console)
 
 void StreamSession::ToggleMute()
 {
+	if(microphone_claim.Channel() == VoiceChannel::Party)
+	{
+		emit PartyMutePressed();
+		return;
+	}
 	if(!allow_unmute)
 		return;
 	if(const auto on = microphone_claim.Press(MicrophoneNow()))
 		SwitchMicrophone(*on);
-	else // Only what comes back after the voice chat
-		emit MutedChanged();
 	microphone_claim.Pressed(MicrophoneNow());
 }
 
@@ -1179,16 +1191,16 @@ void StreamSession::FitEchoState()
 }
 #endif
 
-void StreamSession::SetVoiceChannel(std::optional<VoiceChannel> channel, bool party_muted, bool by_itself)
+void StreamSession::SetVoiceChannel(std::optional<VoiceChannel> channel, bool party_muted, AfterVoice after)
 {
 	const bool lamp_changes = std::exchange(this->party_muted, party_muted) != party_muted;
-	if(channel == microphone_claim.Channel())
+	if(channel == microphone_claim.Channel() && (channel || after != AfterVoice::Mute))
 	{
 		if(channel && lamp_changes)
 			ShowMute();
 		return;
 	}
-	const auto on = microphone_claim.Claim(channel, MicrophoneNow(), by_itself);
+	const auto on = microphone_claim.Claim(channel, MicrophoneNow(), after);
 #if CHIAKI_GUI_ENABLE_SPEEX
 	if(speech_processing_enabled)
 		FitEchoState();
@@ -1481,6 +1493,18 @@ void StreamSession::TakeBack(int controller_id)
 		ShowMute(controller);
 }
 
+void StreamSession::PressLate(int controller_id, uint32_t buttons)
+{
+	// It was for the menu, and may have closed it
+	if(input_block == 1 || chiaki_time_now_monotonic_us() < unblocked_at + 2 * ControllerTwins::window_us)
+		return;
+	// It may be held still
+	held_controllers.remove(controller_id);
+	late_buttons |= buttons;
+	SendFeedbackState();
+	late_timer->start();
+}
+
 bool StreamSession::DualSensePlays() const
 {
 	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
@@ -1561,6 +1585,8 @@ void StreamSession::BlockInput(bool block)
 		// Fingers are lifted unseen meanwhile
 		ReleaseTouches();
 	}
+	else
+		unblocked_at = chiaki_time_now_monotonic_us();
 	players->BlockInput(block);
 	SendFeedbackState();
 }
@@ -2014,6 +2040,7 @@ ChiakiControllerState StreamSession::ControllersState()
 {
 	ChiakiControllerState merged;
 	merged.set_idle();
+	merged.state().buttons = late_buttons;
 	const uint64_t now = chiaki_time_now_monotonic_us();
 	bool tick = false;
 	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
@@ -3113,7 +3140,6 @@ void StreamSession::SetMicAuthorization(Authorization authorization)
 }
 #endif
 
-// How strongly haptics play on motors that stand in for them
 void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 {
 	if(stopped.load())

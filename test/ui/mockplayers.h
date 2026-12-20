@@ -24,12 +24,14 @@ class MockPlayers : public QObject
 	Q_PROPERTY(int passcodeSeat READ PasscodeSeat NOTIFY Changed)
 	Q_PROPERTY(bool passcodeRetry READ PasscodeRetry NOTIFY Changed)
 	Q_PROPERTY(int newController READ NewController NOTIFY Changed)
+	Q_PROPERTY(bool newControllerUnsure READ NewControllerUnsure NOTIFY Changed)
 	Q_PROPERTY(QString newControllerName READ NewControllerName NOTIFY Changed)
 	Q_PROPERTY(int nextSeat READ NextSeat NOTIFY Changed)
 	Q_PROPERTY(QVariantList notices MEMBER notices NOTIFY NoticesChanged)
 	Q_PROPERTY(int picking MEMBER picking WRITE SetPicking NOTIFY Changed)
 	Q_PROPERTY(int settingsSeat MEMBER settings_seat NOTIFY Changed)
 	Q_PROPERTY(bool questionOpen MEMBER question_open NOTIFY NavigatorsChanged)
+	Q_PROPERTY(bool covered MEMBER covered NOTIFY NavigatorsChanged)
 
 	public:
 		explicit MockPlayers(QStringList *calls, bool ps5, QObject *parent = nullptr);
@@ -45,6 +47,8 @@ class MockPlayers : public QObject
 		Q_INVOKABLE void newControllerNotNow() { Apply(couch->AnswerNotNow()); }
 		Q_INVOKABLE void dismissNotice(int id);
 
+		// Which of them may use the menus, with commas between
+		Q_INVOKABLE QString navigators() const;
 		// What happens outside: controllers, as names with commas between, and the console
 		Q_INVOKABLE void usePs4();
 		Q_INVOKABLE void connectPads(const QString &names);
@@ -66,6 +70,7 @@ class MockPlayers : public QObject
 		int PasscodeSeat() const { return Waiting(CouchSeat::State::Passcode); }
 		bool PasscodeRetry() const { return couch->Seat(PasscodeSeat()).retry; }
 		int NewController() const { return picking < 0 ? couch->Asking() : -1; }
+		bool NewControllerUnsure() const;
 		QString NewControllerName() const { return couch->Name(NewController()); }
 		int NextSeat() const { return qMax(0, couch->LowestOpen()); }
 		void SetPicking(int seat);
@@ -80,6 +85,7 @@ class MockPlayers : public QObject
 		bool available = true;
 		bool ps5 = true;
 		bool question_open = false;
+		bool covered = false;
 		int picking = -1;
 		int settings_seat = -1;
 };

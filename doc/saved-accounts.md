@@ -62,13 +62,17 @@ On systems where each value is written by itself (the Windows registry), the app
 
 1. the account in use is written beside, its refresh token last, which is what makes it an account;
 2. `psn_refresh_token`, `psn_auth_token` and then `psn_account_id` are emptied, so that no token is ever there without
-   an account, and the new values are written with the ID before the tokens and the refresh token last;
+   an account. The name, the device and the app tokens of the account before go next, and only then the new ones are
+   written, with the ID before the tokens and the refresh token last. `psn_accounts/in_use` says the account before
+   until its values are gone and the new one from then on, so that nobody gets them when a released version signs in
+   somebody in between;
 3. the account now in use is removed from beside, its refresh token first.
 
 A start in between finds an account twice, or none in use, or one half written, and puts that right. No token is ever
 read together with another account's ID.
 
-Pairings go to `account_hosts` first, each whole or not at all. While `writing` is `true`, they count and the rows
+What a released version registered or deleted is only in the rows, so that goes to `account_hosts` before `writing` is
+set. Pairings go to `account_hosts` first, each whole or not at all. While `writing` is `true`, they count and the rows
 don't. Without `writing`, the rows alone count. Rows are written over those that are there and the ones too many are
 removed last, so that no console is missing in between, also with one account.
 
@@ -76,6 +80,21 @@ Every version takes the last row that has a console's address. When consoles mov
 new address is written first: the row is then ignored until it is whole, as the next one still has that console. When
 they move down, because one was added, the address is written last: until then the row is still ignored for the console
 it had, which is whole in the row after it. A save that deletes and adds does the one and then the other.
+
+Registering a console again for the same account writes over its key in place. Stopped in between, half of each key is
+left, and the console has to be registered once more.
+
+While a released version writes the rows, `registered_hosts/size` is gone. Rows without it were not finished, so then too
+only `account_hosts` counts, and consoles come back if somebody takes all rows out of the file by hand. A size of zero means
+that every console was deleted. With one account there is no `account_hosts`, and consoles whose rows a released version
+didn't finish are gone, as they always were.
+
+What a released version registers after this one was stopped in the middle of writing has to be registered again, as the
+rows don't count then.
+
+A released version moves consoles to other rows and leaves `device_uid` and `last_address` behind. `device_of` beside them
+is the address of the console they belong to, and they are ignored for any other. Rows without it are read as they are.
+While a row gets another console, `device_of` is `-`, so a stop in between leaves the two ignored.
 
 A stream that is started by the command line, a shortcut, a link or at launch takes the account its console is paired
 for into use until the app is closed, and writes nothing. Only a choice made in the app is saved.

@@ -54,6 +54,7 @@ set(SOURCE_FILES
 	src/sessionlog.cpp
 	include/settings.h
 	src/settings.cpp
+	include/settingswrite.h
 	include/savedaccounts.h
 	src/savedaccounts.cpp
 	include/accountchanges.h
@@ -141,17 +142,23 @@ set(SOURCE_FILES
 	include/stickinput.h
 	src/stickinput.cpp
 	src/playfailure.cpp
+	include/partyvoicemachine.h
 	src/partyvoicemachine.cpp
+	include/microphoneclaim.h
 	src/microphoneclaim.cpp
 	src/partyvisits.cpp
 	src/partyvoice.cpp
 	src/partyvoicecore.cpp
+	include/partyvoicestream.h
+	src/partyvoicestream.cpp
 	include/partyvoicecore.h
 	src/voiceaudio.cpp
+	include/echocanceller.h
 	src/echocanceller.cpp
 	include/partyvisits.h
 	include/partyvoice.h
 	include/voiceaudio.h
+	include/sharedsound.h
 	src/streamhistory.cpp
 	src/statspanel.cpp
 	include/systemdinhibit.h

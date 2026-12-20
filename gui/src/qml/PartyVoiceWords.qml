@@ -59,9 +59,9 @@ Item {
             return session.muted ? "" : qsTr("Your voice is reaching the game. The party can't hear you.");
         if (session.voiceChannel !== "party")
             return "";
-        return qsTr("Party voice has the microphone, so the game hears nothing. Choose Game chat under Voice Chat to talk in the game.") + " "
-            + (session.afterVoice === "on" ? qsTr("It turns on when you leave party voice.")
-                : session.afterVoice === "muted" ? qsTr("It comes back muted when you leave party voice.")
-                : qsTr("It stays off after you leave party voice."));
+        return qsTr("Party voice has the microphone, and this mutes and unmutes you there. The game hears nothing until you choose Game chat under Voice Chat.") + " "
+            + (session.afterVoice === "on" ? qsTr("The stream's microphone turns on when you leave party voice.")
+                : session.afterVoice === "muted" ? qsTr("The stream's microphone comes back muted when you leave party voice.")
+                : qsTr("The stream's microphone stays off after you leave party voice."));
     }
 }

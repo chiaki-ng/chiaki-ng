@@ -30,7 +30,11 @@ SettingsTab {
             detail: qsTr("Takes the sign-in off this device")
             text: qsTr("Sign Out")
             button.destructive: true
-            onClicked: root.showConfirmDialog(qsTr("Sign out of PlayStation?"), qsTr("Your consoles stay registered. Playing away from home and registering without a PIN need you to sign in again."), () => Chiaki.signOut(), null, null, {yes: qsTr("Sign Out"), destructive: true})
+            onClicked: {
+                const inUse = Chiaki.accounts.find(one => one.inUse);
+                const id = inUse ? inUse.id : "";
+                root.showConfirmDialog(qsTr("Sign out of PlayStation?"), qsTr("Your consoles stay registered. Playing away from home and registering without a PIN need you to sign in again."), () => Chiaki.signOut(id), null, null, {yes: qsTr("Sign Out"), destructive: true});
+            }
         }
     }
 

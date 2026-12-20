@@ -18,7 +18,8 @@ SettingRow {
             id: box
             required property int index
             readonly property string key: row.setting + (row.buttonCount > 1 ? index + 1 : "")
-            width: row.buttonCount > 1 ? 172 : 320
+            // All in one line, also in a small window
+            width: row.buttonCount > 1 ? Math.min(172, Math.floor((row.width - 12 * (row.buttonCount - 1)) / row.buttonCount)) : 320
             Accessible.name: row.title
             firstInFocusChain: true
             lastInFocusChain: true

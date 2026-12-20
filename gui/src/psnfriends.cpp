@@ -59,7 +59,7 @@ void PsnFriends::load()
 		{
 			const auto trouble = PsnTroubleOf(answer.error());
 			if(trouble == PsnTrouble::SlowDown)
-				pause->SlowDown();
+				pause->SlowDown(asked);
 			failure = NameOf(trouble);
 			emit loadingChanged();
 			return;

@@ -135,6 +135,26 @@ void MockPlayers::dismissNotice(int id)
 	emit NoticesChanged();
 }
 
+// Nobody presses anything here that would tell two of a kind apart
+bool MockPlayers::NewControllerUnsure() const
+{
+	const CouchPad *pad = couch->Pad(NewController());
+	for(int seat = 1; pad && seat < CouchSeats::count; seat++)
+		if(const CouchPad *taken = couch->Pad(couch->Seat(seat).device); taken && couch->Seat(seat).state != State::Open && taken->key == pad->key)
+			return true;
+	return false;
+}
+
+QString MockPlayers::navigators() const
+{
+	QList<int> ids = couch->Navigators(question_open, settings_seat, covered).values();
+	std::ranges::sort(ids);
+	QStringList names;
+	for(const int id : std::as_const(ids))
+		names.append(QString::number(id));
+	return names.join(',');
+}
+
 void MockPlayers::SetPicking(int seat)
 {
 	picking = seat;

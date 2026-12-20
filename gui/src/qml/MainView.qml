@@ -289,6 +289,14 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         ScrollBar.vertical: C.ScrollBar {}
+        // What has the focus at the start can move out of sight while the page is still laid out. Whoever scrolls
+        // with the mouse or a finger looks somewhere else
+        property bool scrolled: false
+        readonly property bool dragged: ScrollBar.vertical.pressed
+        onMovementStarted: scrolled = true
+        onDraggedChanged: scrolled = true
+        onContentHeightChanged: if (!library.touched && !scrolled) Qt.callLater(mover.revealFocused)
+        onHeightChanged: if (!library.touched && !scrolled) Qt.callLater(mover.revealFocused)
 
         ColumnLayout {
             id: column

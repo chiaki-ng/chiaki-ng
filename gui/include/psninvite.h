@@ -79,10 +79,12 @@ class PsnInvite : public QObject
 			bool checked = false;
 			OwnSession session;
 			bool tried = false;
+			// By the pause's clock, when the last request was made
+			qint64 asked = 0;
 			size_t accepted = 0;
 			std::optional<libchiaking::users::Unanswered> error;
 		};
-		void Finish(const std::vector<libchiaking::AccountId> &accounts, const std::string &session, const Sent &sent, qint64 asked);
+		void Finish(const std::vector<libchiaking::AccountId> &accounts, const std::string &session, const Sent &sent);
 		void KeepListed();
 
 		PsnFriends *friends;
@@ -175,11 +177,13 @@ class PsnGameInvite : public PsnInvite
 		{
 			PsnService::Answer<OwnSession> answer;
 			std::optional<libchiaking::NpTitleId> title;
+			qint64 asked = 0;
 		};
 		struct Shared
 		{
 			PsnService::Answer<OwnSession> session;
 			PsnService::Answer<libchiaking::consoles::SessionLink> link;
+			qint64 asked = 0;
 		};
 
 		void Look();

@@ -107,6 +107,47 @@ class SettingsTest : public QObject
 			QCOMPARE(settings.GetRegisteredHosts().first().GetServerNickname(), QString("Exported"));
 		}
 
+		// The profile stays open for a moment while a voice chat leaves, and saves what it holds
+		void importingAnotherProfileLeavesNothingOfItInThisOne()
+		{
+			const QString file = folder->filePath("export.ini");
+			{
+				Settings tv("TV");
+				tv.AddRegisteredHost(Console(9, "Theirs"));
+				tv.SetManualHost(ManualHost(-1, "10.0.0.9", false, HostMAC()));
+				tv.SetControllerMapping("theirs", "mapping");
+				tv.SetCurrentProfile("TV");
+				QVERIFY(tv.ExportSettings(file));
+				tv.SetCurrentProfile(QString());
+			}
+			{
+				Settings settings{QString()};
+				settings.AddRegisteredHost(Console(1, "Ours"));
+				settings.SetManualHost(ManualHost(-1, "10.0.0.1", false, HostMAC()));
+				settings.SetControllerMapping("ours", "mapping");
+				QVERIFY(settings.ImportSettings(file));
+				QCOMPARE(settings.GetCurrentProfile(), "TV");
+				QVERIFY(settings.IsConsoleKnown(Mac(1)) && !settings.IsConsoleKnown(Mac(9)));
+				settings.SetManualHost(ManualHost(-1, "10.0.0.2", false, HostMAC()));
+				settings.SetControllerMapping("new", "mapping");
+				settings.AddRegisteredHost(Console(2, "Second"));
+			}
+			const auto addresses = [](const Settings &settings) {
+				QStringList out;
+				for(const ManualHost &host : settings.GetManualHosts())
+					out.append(host.GetHost());
+				out.sort();
+				return out;
+			};
+			Settings settings{QString()};
+			QCOMPARE(settings.GetRegisteredHosts().size(), 2);
+			QCOMPARE(addresses(settings), (QStringList{"10.0.0.1", "10.0.0.2"}));
+			QCOMPARE(settings.GetControllerMappings().keys(), (QStringList{"new", "ours"}));
+			Settings tv("TV");
+			QCOMPARE(tv.GetRegisteredHosts().size(), 1);
+			QCOMPARE(addresses(tv), QStringList{"10.0.0.9"});
+		}
+
 		void aFileThatIsNoExportChangesNothing()
 		{
 			const QString other = folder->filePath("other.ini");

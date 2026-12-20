@@ -69,6 +69,8 @@ class PartyVisits : public QObject
 		// asked to leave is let go of without
 		static constexpr std::chrono::milliseconds patience{2000};
 		void Finish(std::chrono::milliseconds patience = PartyVisits::patience);
+		// The same without waiting here: Idle() says when
+		void FinishSoon(std::chrono::milliseconds patience = PartyVisits::patience);
 
 	signals:
 		void Reported(quint64 visit, const libchiaking::party::VoiceChatStatus &status);

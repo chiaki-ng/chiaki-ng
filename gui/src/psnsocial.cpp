@@ -2,13 +2,13 @@
 
 #include "psnsocial.h"
 
-PsnSocial::PsnSocial(QObject *parent)
+PsnSocial::PsnSocial(QObject *parent, PsnMessages::Pace pace)
 	: QObject(parent),
-	messages(&pool, nullptr, PsnMessages::Pace(), pause),
+	messages(&pool, nullptr, pace, pause),
 	friends(&pool, pause),
 	game(&friends, &pool, pause),
 	party(&friends, &pool, pause),
-	alerts(&messages)
+	alerts(&messages, pause)
 {
 	pool.setMaxThreadCount(6);
 }
@@ -40,8 +40,12 @@ void PsnSocial::Use(std::optional<libchiaking::AccountId> account, std::shared_p
 	const bool same = account && this->account == account;
 	if(!service && (!same || expired))
 	{
-		if(!same)
-			SignOut();
+		if(same)
+			return;
+		// Nobody after nobody is still the one whose sign-in ran out
+		if(this->account || (account && account != aside))
+			ForgetAside();
+		Leave();
 		return;
 	}
 	expired = !service;
@@ -58,13 +62,38 @@ void PsnSocial::Use(std::optional<libchiaking::AccountId> account, std::shared_p
 	}
 	this->account = account;
 	messages.SetService(service);
+	if(aside == account)
+		messages.TakeBack();
+	ForgetAside();
 	friends.SetService(service);
 	game.SetService(service);
 	party.SetService(service);
 	alerts.SetService(service);
 }
 
+void PsnSocial::ForgetAside()
+{
+	aside.reset();
+	messages.ForgetAside();
+}
+
 void PsnSocial::SignOut()
+{
+	ForgetAside();
+	Leave();
+}
+
+void PsnSocial::Expire()
+{
+	if(account)
+	{
+		messages.SetAside();
+		aside = account;
+	}
+	Leave();
+}
+
+void PsnSocial::Leave()
 {
 	sign_in.reset();
 	account.reset();

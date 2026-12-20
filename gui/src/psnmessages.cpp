@@ -170,6 +170,8 @@ PsnMessages::PsnMessages(QThreadPool *pool, QObject *parent, Pace pace, std::sha
 		arrival_timer.stop();
 		ScheduleArrivals();
 	});
+	again_timer.setSingleShot(true);
+	connect(&again_timer, &QTimer::timeout, this, &PsnMessages::SendWaiting);
 	connect(&arrival_timer, &QTimer::timeout, this, &PsnMessages::ReadArrivals);
 	for(const auto changed : {&PsnMessages::draftChanged, &PsnMessages::unsentChanged, &PsnMessages::readingChanged, &PsnMessages::openChanged})
 		connect(this, changed, this, &PsnMessages::readyChanged);
@@ -196,11 +198,40 @@ void PsnMessages::SetService(std::shared_ptr<PsnService> service)
 	emit listingChanged();
 }
 
-QString PsnMessages::Failed(const libchiaking::users::Unanswered &why)
+void PsnMessages::SetAside()
+{
+	for(auto &[key, talk] : talks)
+	{
+		const auto reply = std::ranges::find(talk->unsent, talk->sending, &Outgoing::id);
+		int looking = 0;
+		if(talk->sending && reply != talk->unsent.end())
+		{
+			// Nobody hears any more what becomes of one that went out
+			if(!talk->stage->compare_exchange_strong(looking, 2))
+			{
+				reply->unsure = true;
+				reply->tried_ms = clock.elapsed();
+			}
+			reply->failure = reply->failed_before.isEmpty() ? NameOf(PsnTrouble::Unavailable) : reply->failed_before;
+		}
+		talk->sending = 0;
+		talk->send.Cancel();
+		talk->mark.Cancel();
+	}
+	aside = std::exchange(talks, {});
+}
+
+void PsnMessages::TakeBack()
+{
+	talks = std::exchange(aside, {});
+	emit conversationsChanged();
+}
+
+QString PsnMessages::Failed(const libchiaking::users::Unanswered &why, qint64 asked)
 {
 	const auto trouble = PsnTroubleOf(why);
 	if(trouble == PsnTrouble::SlowDown)
-		pause->SlowDown();
+		pause->SlowDown(asked);
 	return NameOf(trouble);
 }
 
@@ -283,7 +314,7 @@ void PsnMessages::refresh()
 		}
 		else
 		{
-			list_failure = Failed(answer.error());
+			list_failure = Failed(answer.error(), asked);
 			// Read by itself once the pause has passed
 			if(PsnTroubleOf(answer.error()) == PsnTrouble::SlowDown)
 				list_arrived = true;
@@ -349,8 +380,8 @@ void PsnMessages::close()
 	chat.Clear();
 	only_here.clear();
 	read_first = false;
-	again = 0;
-	again_anyway = false;
+	again.clear();
+	again_timer.stop();
 	loaded = false;
 	complete = false;
 	read_failure.clear();
@@ -394,13 +425,20 @@ void PsnMessages::Read()
 			SendWaiting();
 			return;
 		}
-		read_failure = Failed(answer.error());
+		read_failure = Failed(answer.error(), asked);
 		if(auto *talk = OpenTalk())
 		{
-			if(const auto reply = std::ranges::find(talk->unsent, std::exchange(again, 0), &Outgoing::id); reply != talk->unsent.end())
-				reply->failure = read_failure;
+			// Those that wait for time to pass don't need this one
+			std::erase_if(again, [&](const Wanted &wanted) {
+				const auto reply = std::ranges::find(talk->unsent, wanted.id, &Outgoing::id);
+				if(reply != talk->unsent.end() && WaitFor(wanted, *reply) > 0)
+					return false;
+				if(reply != talk->unsent.end())
+					reply->failure = read_failure;
+				return true;
+			});
+			SendWaiting();
 		}
-		again_anyway = false;
 		emit unsentChanged();
 		// Read by itself once the pause has passed
 		if(PsnTroubleOf(answer.error()) == PsnTrouble::SlowDown)
@@ -589,7 +627,7 @@ void PsnMessages::loadOlder()
 			NameWriters();
 		}
 		else
-			older_failure = Failed(answer.error());
+			older_failure = Failed(answer.error(), asked);
 		emit readingChanged();
 	});
 	emit readingChanged();
@@ -607,12 +645,12 @@ void PsnMessages::MarkRead()
 	talk.marking = newest->id;
 	talk.mark.Start([service = service, group = open_group, thread = open_thread, id = newest->id](const auto &stop) {
 		return service->MarkRead(group, thread, id, stop);
-	}, [this, key = open_key, id = newest->id](const auto &answer) {
+	}, [this, key = open_key, id = newest->id, asked = pause->Now()](const auto &answer) {
 		if(!answer)
 		{
 			// The list says what PlayStation Network knows again
 			seen.remove(key);
-			Failed(answer.error());
+			Failed(answer.error(), asked);
 		}
 		else if(key == open_key)
 			marked_read = id;
@@ -656,7 +694,9 @@ void PsnMessages::DropEmptyTalks()
 {
 	std::erase_if(talks, [this](const auto &entry) {
 		const Talk &talk = *entry.second;
-		return entry.first != open_key && talk.draft.trimmed().isEmpty() && talk.unsent.empty() && !talk.mark.IsRunning();
+		return entry.first != open_key && talk.draft.trimmed().isEmpty() && talk.unsent.empty() && !talk.mark.IsRunning()
+			// A later reply could be taken for one that isn't seen yet
+			&& talk.loose.empty() && talk.claimed.isEmpty();
 	});
 }
 
@@ -680,8 +720,8 @@ QVariantList PsnMessages::Unsent() const
 	if(const auto *talk = OpenTalk())
 	{
 		for(const auto &reply : talk->unsent)
-			shown.append(QVariantMap{{"id", reply.id}, {"text", reply.text}, {"sending", reply.id == talk->sending || reply.id == again},
-				{"failure", reply.id == again ? QString() : reply.failure}});
+			shown.append(QVariantMap{{"id", reply.id}, {"text", reply.text}, {"sending", reply.id == talk->sending || IsWanted(reply.id)},
+				{"failure", IsWanted(reply.id) ? QString() : reply.failure}});
 	}
 	return shown;
 }
@@ -733,9 +773,10 @@ void PsnMessages::SendOnceMore(int id, bool anyway)
 	auto *talk = OpenTalk();
 	if(!service || !talk || talk->sending == id || !std::ranges::contains(talk->unsent, id, &Outgoing::id))
 		return;
-	// The one before it and the conversation have to be through before it goes out
-	again = id;
-	again_anyway = anyway;
+	if(const auto wanted = std::ranges::find(again, id, &Wanted::id); wanted != again.end())
+		wanted->anyway = anyway;
+	else
+		again.push_back({id, anyway});
 	SendWaiting();
 	emit unsentChanged();
 }
@@ -745,29 +786,57 @@ void PsnMessages::sendAnyway(int id)
 	SendOnceMore(id, true);
 }
 
+qint64 PsnMessages::WaitFor(const Wanted &wanted, const Outgoing &reply) const
+{
+	return wanted.anyway || !reply.unsure ? 0 : reply.tried_ms + pace.settle_ms - clock.elapsed();
+}
+
 void PsnMessages::SendWaiting()
 {
+	again_timer.stop();
 	auto *talk = OpenTalk();
-	if(!talk || !again || IsSending())
+	if(!talk || IsSending())
 		return;
-	if(!IsReady())
+	qint64 shortest = -1;
+	for(auto it = again.begin(); it != again.end();)
 	{
-		if(!read_call.IsRunning())
-			Read();
+		const auto reply = std::ranges::find(talk->unsent, it->id, &Outgoing::id);
+		if(reply == talk->unsent.end())
+		{
+			it = again.erase(it);
+			continue;
+		}
+		if(const qint64 wait = WaitFor(*it, *reply); wait > 0)
+		{
+			shortest = shortest < 0 ? wait : std::min(shortest, wait);
+			++it;
+			continue;
+		}
+		if(!IsReady())
+		{
+			if(!read_call.IsRunning())
+				Read();
+			return;
+		}
+		const bool anyway = it->anyway;
+		again.erase(it);
+		SendNow(*talk, *reply, anyway);
 		return;
 	}
-	const bool anyway = std::exchange(again_anyway, false);
-	const auto reply = std::ranges::find(talk->unsent, std::exchange(again, 0), &Outgoing::id);
-	if(reply == talk->unsent.end())
-		return;
-	if(anyway && reply->unsure)
+	if(shortest >= 0)
+		again_timer.start(static_cast<int>(shortest));
+}
+
+void PsnMessages::SendNow(Talk &talk, Outgoing &reply, bool anyway)
+{
+	if(anyway && reply.unsure)
 	{
 		// From here on it is a message like a new one, and the one from before may still be there
-		talk->loose.push_back(*reply);
-		talk->loose.back().id = ++last_id;
-		reply->unsure = false;
+		talk.loose.push_back(reply);
+		talk.loose.back().id = ++last_id;
+		reply.unsure = false;
 	}
-	StartSending(*reply);
+	StartSending(reply);
 }
 
 // Somebody leaves while a reply is looked for: as long as it hasn't gone out again, it doesn't. A new one does.
@@ -790,8 +859,7 @@ void PsnMessages::discard(int id)
 	auto *talk = OpenTalk();
 	if(!talk || talk->sending == id)
 		return;
-	if(again == id)
-		again = 0;
+	std::erase_if(again, [id](const Wanted &wanted) { return wanted.id == id; });
 	const auto reply = std::ranges::find(talk->unsent, id, &Outgoing::id);
 	if(reply == talk->unsent.end())
 		return;
@@ -818,10 +886,11 @@ void PsnMessages::StartSending(Outgoing &reply)
 	// The same words sent from a phone since the last read would later pass for a reply that never arrived. What
 	// remains of that is what is sent elsewhere between a read and this reply.
 	const bool stale = !reply.unsure && clock.elapsed() - thread_read_ms > pace.trust_ms;
-	talk.send.Start([service = service, group = open_group, thread = open_thread, text = reply.text, unsure = reply.unsure, stale,
+	talk.send.Start([service = service, group = open_group, thread = open_thread, text = reply.text, unsure = reply.unsure, stale, clock = pause->Clock(),
 			stage = talk.stage, rivals = Rivals(talk, reply),
 			before = reply.before, known = reply.known | talk.claimed](const auto &stop) mutable -> Sent {
 		Sent result{.answer = libchiaking::unexpected(libchiaking::users::Unanswered{})};
+		result.asked = clock.elapsed();
 		if(stale)
 		{
 			auto newest = service->Thread(group, thread, {}, stop);
@@ -845,6 +914,7 @@ void PsnMessages::StartSending(Outgoing &reply)
 			for(int older = 0; verdict.fate == Fate::OutOfReach && older <= MOST_OLDER; older++)
 			{
 				const std::string page = read.messages.empty() ? std::string() : read.messages.front().id;
+				result.asked = clock.elapsed();
 				auto earlier = service->Thread(group, thread, page, stop);
 				if(!earlier)
 				{
@@ -870,6 +940,8 @@ void PsnMessages::StartSending(Outgoing &reply)
 		// Nobody left meanwhile
 		if(int looking = 0; stop.stop_requested() || !stage->compare_exchange_strong(looking, 1))
 			return result;
+		result.tried = true;
+		result.asked = clock.elapsed();
 		result.answer = service->Send(group, thread, text.toStdString(), stop);
 		if(!result.answer && PsnTroubleOf(result.answer.error()) == PsnTrouble::Unavailable && !stop.stop_requested())
 		{
@@ -879,9 +951,8 @@ void PsnMessages::StartSending(Outgoing &reply)
 				result.answer = *arrived;
 		}
 		return result;
-	}, [this, key = open_key, asked_ms = clock.elapsed(), asked = pause->Now()](Sent sent) {
+	}, [this, key = open_key, asked_ms = clock.elapsed()](Sent sent) {
 		sent.read_ms = asked_ms;
-		sent.asked = asked;
 		FinishSending(key, std::move(sent));
 	});
 	emit unsentChanged();
@@ -913,9 +984,17 @@ void PsnMessages::FinishSending(const QString &key, Sent sent)
 	}
 	else
 	{
-		reply->failure = sent.unknown ? QStringLiteral("unknown") : Failed(sent.answer.error());
+		reply->failure = sent.unknown ? QStringLiteral("unknown") : Failed(sent.answer.error(), sent.asked);
 		// One that was sent before without an answer stays unsure, whatever came of looking for it
-		reply->unsure = reply->unsure || (!sent.held_back && PsnTroubleOf(sent.answer.error()) == PsnTrouble::Unavailable);
+		const auto trouble = PsnTroubleOf(sent.answer.error());
+		if(sent.tried && trouble == PsnTrouble::Unavailable)
+		{
+			reply->unsure = true;
+			reply->tried_ms = clock.elapsed();
+		}
+		// The others would only be refused too
+		if(is_open && (trouble == PsnTrouble::SlowDown || trouble == PsnTrouble::SignIn))
+			again.clear();
 	}
 	// Unless a newer read came meanwhile
 	if(sent.read && is_open && sent.read_ms >= thread_read_ms)

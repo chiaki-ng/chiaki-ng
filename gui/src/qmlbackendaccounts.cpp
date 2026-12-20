@@ -5,6 +5,8 @@
 #include "qmlbackend.h"
 #include "psnaccountid.h"
 
+#include <algorithm>
+
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
 static QString StateName(const SavedAccounts &accounts, const SavedAccount &account)
@@ -52,9 +54,10 @@ void QmlBackend::followAccounts()
                 social.SignOut();
             core->SignOut(account);
         },
-        [this] { refreshPsnToken(); }}, this);
+        [this] { refreshPsnToken(); },
+        [this] { social.Expire(); }}, this);
     // A voice chat belongs to the account it was joined with, and leaving it still takes that sign-in
-    account_changes->wait_before = [this](const AccountChanges::GoOn &go_on) { party_voice->Finish(go_on); };
+    account_changes->wait_before = [this](const AccountChanges::GoOn &go_on) { party_voice->Finish(go_on, account_changes->IsAskedFor()); };
     connect(account_changes, &AccountChanges::changed, this, &QmlBackend::tellSignInChanged);
     connect(account_changes, &AccountChanges::refused, this, &QmlBackend::error);
     connect(account_changes, &AccountChanges::signInNeeded, this, &QmlBackend::psnCredsExpired);
@@ -69,7 +72,7 @@ AccountChanges::Busy QmlBackend::accountBusy() const
         .starting = wakeup_start || sign_in_renewal.IsPending(),
         .registering = !findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly).isEmpty(),
         .signing_in = step == QStringLiteral("preparing") || step == QStringLiteral("awaitingApproval") || step == QStringLiteral("signingIn")
-            || !findChildren<PSNAccountID *>(Qt::FindDirectChildrenOnly).isEmpty()};
+            || std::ranges::any_of(findChildren<PSNAccountID *>(Qt::FindDirectChildrenOnly), [](const PSNAccountID *request) { return !request->property("otherProfile").toBool(); })};
 }
 
 void QmlBackend::tellSignInChanged()
@@ -108,15 +111,9 @@ void QmlBackend::nameAccount(const QString &id, const QString &name)
     settings->NameAccount(SavedAccounts::IdOf(id), name.trimmed());
 }
 
-void QmlBackend::signOutAccount(const QString &id)
+void QmlBackend::signOut(const QString &id)
 {
-    if (const quint64 account = SavedAccounts::IdOf(id))
-        account_changes->SignOut(account);
-}
-
-void QmlBackend::signOut()
-{
-    account_changes->SignOut(0);
+    account_changes->SignOut(SavedAccounts::IdOf(id));
 }
 
 void QmlBackend::useAccountOfSetConsole()

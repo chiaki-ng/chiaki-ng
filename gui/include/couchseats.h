@@ -3,6 +3,7 @@
 #ifndef CHIAKI_COUCHSEATS_H
 #define CHIAKI_COUCHSEATS_H
 
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QSet>
@@ -150,7 +151,8 @@ class CouchSeats
 		bool InUse() const;
 		// The controllers that may use the menus, all of them when nobody has to share. While the question about a new
 		// one is shown, only that one, and then whoever has to answer something or looks at their settings
-		QSet<int> Navigators(bool question_open, int settings_seat = nobody) const;
+		// While something that isn't the players' own lies over that, player one answers it
+		QSet<int> Navigators(bool question_open, int settings_seat = nobody, bool covered = false) const;
 		const CouchPad *Pad(int device) const;
 		// A name that tells two of the same kind apart
 		QString Name(int device) const;
@@ -258,6 +260,8 @@ class ControllerTwins
 		// Later than this is no sign for either
 		static constexpr uint64_t same_us = 50000;
 		static constexpr int needed = 3;
+		// For player one's only controller, who would have none
+		static constexpr int needed_for_only = 8;
 
 		// What a controller holds now; key is its kind, and has are the buttons there are on it
 		void Changed(int device, const QString &key, uint32_t has, uint32_t buttons, uint64_t now_us);
@@ -265,9 +269,13 @@ class ControllerTwins
 		// Has to be called while Waiting(), for the presses that the other one never made
 		void Tick(uint64_t now_us);
 		bool Waiting() const;
-		bool Twins(int one, int other) const { return Matched(one, other) >= needed; }
+		bool Twins(int one, int other, int times = needed) const { return Matched(one, other) >= times; }
 		// They pressed the same once, and nothing tells them apart yet
 		bool Alike(int one, int other) const { return Matched(one, other) > 0; }
+		// Something told them apart
+		bool Distinct(int one, int other) const { return pairs.value(Of(one, other)).distinct; }
+		// What showed since the last time that each is no copy
+		QHash<int, uint32_t> TakeLone() { return std::exchange(lone, {}); }
 
 	private:
 		struct Device
@@ -294,6 +302,7 @@ class ControllerTwins
 
 		QMap<int, Device> devices;
 		QMap<std::pair<int, int>, Pair> pairs;
+		QHash<int, uint32_t> lone;
 };
 
 // One controller can be there twice, as one that's plugged in while it's still paired, or one Steam shows again. Its

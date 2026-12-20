@@ -833,8 +833,8 @@ FocusScope {
                 detail: !Chiaki.session ? "" : Chiaki.session.micProblem || voiceWords.streamNote(Chiaki.session)
                 Toggle {
                     enabled: !!Chiaki.session && Chiaki.session.connected
-                    // What the person gets back while the party has it
-                    on: !!Chiaki.session && (Chiaki.session.voiceChannel === "party" ? Chiaki.session.afterVoice === "on" : !Chiaki.session.muted)
+                    // The party's while that has it
+                    on: !!Chiaki.session && (Chiaki.session.voiceChannel === "party" ? !Chiaki.partyVoice.muted : !Chiaki.session.muted)
                     onToggled: if (Chiaki.session) Chiaki.session.muted = !Chiaki.session.muted
                 }
             }
@@ -865,6 +865,7 @@ FocusScope {
     Component {
         id: voicePanel
         StreamVoicePanel {
+            open: menu.open && menu.tab === "voice"
             onFocusWanted: (control) => control ? menu.focusControl(control) : menu.focusTab(menu.tab)
         }
     }

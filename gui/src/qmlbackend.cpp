@@ -1,4 +1,5 @@
 #include "partyvoicecore.h"
+#include "partyvoicestream.h"
 #include "qmlbackend.h"
 #include "invitationlist.h"
 #include "keepuntil.h"
@@ -52,11 +53,8 @@ static bool detailedVerboseTelemetryEnabled()
 }
 
 #define CHIAKI_NOISY_DEBUG() if (!detailedVerboseTelemetryEnabled()) {} else qCDebug(chiakiGui)
-// How long the app waits for a stream to end when it has to close, and for a voice chat
-#define LEAVE_WAIT_MS 5000
+// How long the app waits for a voice chat to end when it has to close
 #define VOICE_LEAVE_WAIT_MS 2000
-// For a stream while a voice chat leaves as well, whose connection can take a few seconds more to close
-#define LEAVE_BOTH_WAIT_MS 3000
 #define LOGIN_PIN_HOLD_MS 5000
 
 static void logDecoderDeliveryStats(qint64 now_us, int32_t frames_lost, bool recovered)
@@ -384,12 +382,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     , window(window)
     , party_voice(MakePartyVoice([this] { return core.get(); }, [this] { return this->settings; }, shared_sound))
 {
-    // Also when only the mute changes, which the lamp of a DualSense shows
-    connect(party_voice.get(), &PartyVoiceChat::Changed, this, [this] {
-        if (session)
-            session->SetVoiceChannel(party_voice->StreamChannel(), party_voice->Muted(), party_voice->EndsByItself());
-        followParty();
-    });
+    connect(party_voice.get(), &PartyVoiceChat::Changed, this, &QmlBackend::followParty);
     qt_msg_handler = qInstallMessageHandler(msg_handler);
 
     const char *uri = "org.streetpea.chiaking";
@@ -622,6 +615,7 @@ void QmlBackend::teardownSession()
     // 1) Stop any new signal deliveries from the session, most importantly the
     //    frame-thread FfmpegFrameAvailable handler.
     session->disconnect();
+    party_voice->disconnect(session);
 
     // 2) Drain the frame thread's already-queued lambdas. QMetaObject::invoke
     //    queues this barrier *after* any in-flight FfmpegFrameAvailable call, so
@@ -735,7 +729,10 @@ void QmlBackend::openProfile()
     for(auto *request : findChildren<PSNAccountID *>(Qt::FindDirectChildrenOnly))
         requests.append(request);
     for(QObject *request : std::as_const(requests))
+    {
         request->disconnect(this);
+        request->setProperty("otherProfile", true);
+    }
     if(settings_allocd)
         DeleteAfter(settings, requests);
     settings_allocd = true;
@@ -760,12 +757,20 @@ void QmlBackend::openProfile()
     stopTrophyWork();
     forgetAccountDetails();
     stopInvitationWork();
+    // Nobody waits for a console to join any more
+    emit invitationJoinProgress(QString(), QStringLiteral("stopped"), QString());
+    // Nor for a game to start
+    emit titleStartProgress(QString(), QString(), QString());
     party_voice->AccountLeaves();
     social.Stop();
     cancelRegistrations();
     lifecycle.Stop();
     clearWakeupWait();
-    teardownSession();
+    if (session) {
+        teardownSession();
+        // Before it is deleted, as the window keeps it
+        emit sessionChanged(nullptr);
+    }
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
     sleep_inhibit->release();
     // It names the old settings and the old core
@@ -794,6 +799,7 @@ void QmlBackend::openProfile()
 
     console_wait.Stop();
     console_wait.StartSet(settings->GetAutoConnectHost().GetServerMAC());
+    emit autoConnectChanged();
     useAccountOfSetConsole();
     emit accountsChanged();
     emit accountInUseChanged();
@@ -1016,6 +1022,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     // This one goes first
     sign_in_renewal.Cancel();
 
+    if (opens_profile || leaves_app)
+        return;
     if (session) {
         qCWarning(chiakiGui) << "Another session is already active";
         return;
@@ -1176,12 +1184,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             qCInfo(chiakiGui) << "Falling back to software decoder";
     }
 
-    if (party_voice->KeepsStreamMuted())
-        session_info.start_mic_unmuted = false;
     try {
         session = new StreamSession(session_info, this);
         session->SetSharedSound(shared_sound);
-        session->SetVoiceChannel(party_voice->StreamChannel(), party_voice->Muted());
+        FollowPartyVoice(session, party_voice.get());
     } catch (const Exception &e) {
         emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
         return;
@@ -1344,11 +1350,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             setConnectState(PsnConnectState::DataConnectionStart);
     });
 
-    connect(session, &StreamSession::MutedChanged, this, [this, session_for_connections] {
-        if (session == session_for_connections && !session->GetMuted())
-            party_voice->StreamUnmuted();
-    });
-
     connect(session, &StreamSession::NicknameReceived, this, &QmlBackend::checkNickname);
 
     connect(session, &StreamSession::AutoRegistSucceeded, this, &QmlBackend::finishAutoRegister);
@@ -1424,6 +1425,7 @@ void QmlBackend::leaveApp()
     sign_in_renewal.Cancel();
     if (!session) {
         // The screens stay until the voice chat has left, but not for long
+        leaves_app = true;
         const auto quit = std::make_shared<bool>(false);
         const auto quit_once = [this, quit] {
             if (!std::exchange(*quit, true))
@@ -1435,7 +1437,7 @@ void QmlBackend::leaveApp()
     }
     party_voice->leave();
     session->Stop();
-    QTimer::singleShot(party_voice->UsesCore() ? LEAVE_BOTH_WAIT_MS : LEAVE_WAIT_MS, this, [this] {
+    QTimer::singleShot(party_voice->StreamLeaveWaitMs(), this, [this] {
         lifecycle.Leave(true);
         emit quitRequested();
     });
@@ -1774,8 +1776,14 @@ void QmlBackend::connectToHost(const QString &id, bool over_internet)
 // Whether a stream is starting, or will once the sign-in is renewed
 bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const LaunchOptions &options)
 {
-    if (!server.valid)
+    // It would end at once, with the profile and the core it started on
+    if (!server.valid || leaves_app)
         return false;
+    // A voice chat that doesn't answer can hold that up for some seconds
+    if (opens_profile) {
+        emit error(tr("Couldn't start the stream"), tr("Another profile is opening. Try again in a moment."));
+        return false;
+    }
     window->setWindowAdjustable(false);
     wakeup_mac = {};
 
@@ -3031,8 +3039,12 @@ void QmlBackend::forgetAccount()
     stopTrophyWork();
     forgetAccountDetails();
     stopInvitationWork();
+    // Nobody waits for a console to join any more
+    emit invitationJoinProgress(QString(), QStringLiteral("stopped"), QString());
+    // Nor for a game to start
+    emit titleStartProgress(QString(), QString(), QString());
     // The voice chat belongs to the account it was joined with
-    party_voice->AccountLeaves();
+    party_voice->AccountLeaves(QString(), account_changes->IsAskedFor());
     stopPsnHostsUpdate();
     stopAccountConsolesListing();
     psn_hosts.clear();
@@ -3077,8 +3089,11 @@ void QmlBackend::connectAlerts()
     });
     // The taskbar or dock says so where the window isn't in front
     connect(alerts, &PsnAlerts::raised, this, [this] {
-        if (qGuiApp->applicationState() != Qt::ApplicationActive)
+        if (qGuiApp->applicationState() != Qt::ApplicationActive || window->visibility() == QWindow::Minimized)
             window->alert(0);
+    });
+    connect(window, &QWindow::visibilityChanged, alerts, [alerts](QWindow::Visibility visibility) {
+        alerts->SetAway(visibility == QWindow::Minimized);
     });
     // While nothing would tell of new invitations, and while their page shows how full the sessions are
     invitation_timer = new QTimer(this);
@@ -3146,13 +3161,21 @@ void QmlBackend::loadInvitations()
     // The sign-in may only just have landed in Settings
     core->ReloadSignIn();
     const auto user = core->PsnAppUser();
-    if (!user)
+    auto *alerts = social.Alerts();
+    if (!user || !alerts->BeginListing())
         return;
     invitation_stop = {};
-    invitation_future = QtConcurrent::run([this, library = core.get(), user, run = invitation_run, stop = invitation_stop.token()] {
+    invitation_future = QtConcurrent::run([this, alerts, library = core.get(), user, asked = alerts->Pause().Now(), run = invitation_run, stop = invitation_stop.token()] {
         auto listed = library->Chiaki().consoles().game_invitations(*user, stop);
-        if (!listed || stop.stop_requested())
+        if (stop.stop_requested())
             return;
+        if (!listed) {
+            QMetaObject::invokeMethod(this, [this, alerts, run, asked, trouble = PsnTroubleOf(listed.error())] {
+                if (run == invitation_run)
+                    alerts->Listed(asked, trouble);
+            }, Qt::QueuedConnection);
+            return;
+        }
         auto invitations = std::move(listed.value());
         std::sort(invitations.begin(), invitations.end(), [](const auto &a, const auto &b) { return a.sent > b.sent; });
         QVariantList shown;
@@ -3162,7 +3185,7 @@ void QmlBackend::loadInvitations()
                 {"key", QString::fromStdString(invitation.session_id)},
                 {"party", invitation.kind == consoles::GameInvitation::Kind::party},
                 {"inviter", PsnName(invitation.inviter)},
-                {"session", QString::fromStdString(invitation.session_name)},
+                {"session", PsnName(invitation.session_name)},
                 {"sent", static_cast<qint64>(invitation.sent.time_since_epoch().count())},
                 {"unread", invitation.unread},
                 {"players", invitation.players},
@@ -3172,9 +3195,10 @@ void QmlBackend::loadInvitations()
                         : invitation.joining == Joining::full ? QStringLiteral("full")
                         : invitation.joining == Joining::joinable ? QStringLiteral("joinable") : QStringLiteral("closed")}});
         }
-        QMetaObject::invokeMethod(this, [this, run, invitations = std::move(invitations), shown] {
+        QMetaObject::invokeMethod(this, [this, alerts, run, asked, invitations = std::move(invitations), shown] {
             if (run != invitation_run)
                 return;
+            alerts->Listed(asked, PsnTrouble::None);
             std::vector<consoles::GameInvitation> kept;
             QVariantList kept_shown;
             // One dismissed while this was on its way stays away
@@ -3228,6 +3252,8 @@ void QmlBackend::joinOnConsole(const QString &key, bool party, const QString &ma
         return;
     }
     emit invitationJoinProgress(key, QStringLiteral("joining"), QString());
+    if (party)
+        party_voice->ConsoleJoins(key);
     invitation_action_stop = {};
     invitation_action_future = QtConcurrent::run([this, library = core.get(), console, user, party, key, mac, run = invitation_run, stop = invitation_action_stop.token()] {
         const auto session_id = key.toStdString();

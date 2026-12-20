@@ -3,6 +3,7 @@
 #include "fakepsnservice.h"
 #include "psnmessages.h"
 
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -55,7 +56,7 @@ class PsnMessagesTest : public QObject
 		void init()
 		{
 			service = std::make_shared<FakePsnService>();
-			Start({.apart_ms = 20, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400});
+			Start({.apart_ms = 20, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400, .settle_ms = 0});
 		}
 
 		void cleanup()
@@ -492,7 +493,7 @@ class PsnMessagesTest : public QObject
 		// An old read may lack what was sent from a phone, so the conversation is read again before sending
 		void TheSameWordsFromAPhoneAreNotTheReply()
 		{
-			Start({.apart_ms = 20, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400, .trust_ms = -1});
+			Start({.apart_ms = 20, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400, .trust_ms = -1, .settle_ms = 0});
 			std::atomic_bool phone = false;
 			service->thread = [&](const std::string &) {
 				ChatThread thread{{FakePsnService::Message("a", "hi", 1)}, true};
@@ -515,7 +516,7 @@ class PsnMessagesTest : public QObject
 
 		void NothingGoesOutWhenTheReadBeforeItFails()
 		{
-			Start({.apart_ms = 20, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400, .trust_ms = -1});
+			Start({.apart_ms = 20, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400, .trust_ms = -1, .settle_ms = 0});
 			Open();
 			service->thread = [](const std::string &) -> PsnService::Answer<ChatThread> { return FakePsnService::Refuse(Reason::unavailable); };
 			service->Hold("thread");
@@ -1026,7 +1027,7 @@ class PsnMessagesTest : public QObject
 
 		void AnArrivalWaitingIsDroppedWithItsAccount()
 		{
-			Start({.apart_ms = 100, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400});
+			Start({.apart_ms = 100, .burst = 100, .refill_ms = 1000000, .pause_ms = 200, .longest_pause_ms = 400, .settle_ms = 0});
 			messages->SetListShown(true);
 			Open();
 			messages->Arrived("g", "t");
@@ -1083,7 +1084,7 @@ class PsnMessagesTest : public QObject
 
 		void ABusyConversationIsReadLessOften()
 		{
-			Start({.apart_ms = 1, .burst = 3, .refill_ms = 400, .pause_ms = 200, .longest_pause_ms = 400});
+			Start({.apart_ms = 1, .burst = 3, .refill_ms = 400, .pause_ms = 200, .longest_pause_ms = 400, .settle_ms = 0});
 			Open();
 			QElapsedTimer passed;
 			passed.start();
@@ -1172,7 +1173,7 @@ class PsnMessagesTest : public QObject
 
 		void ReadsNoFasterThanThePace()
 		{
-			Start({.apart_ms = 10, .burst = 2, .refill_ms = 200, .pause_ms = 200, .longest_pause_ms = 400});
+			Start({.apart_ms = 10, .burst = 2, .refill_ms = 200, .pause_ms = 200, .longest_pause_ms = 400, .settle_ms = 0});
 			Open();
 			QElapsedTimer passed;
 			passed.start();
@@ -1291,7 +1292,8 @@ class PsnMessagesTest : public QObject
 			QVERIFY(failure(0).isEmpty());
 			QVERIFY(messages->Unsent()[0].toMap()["sending"].toBool());
 			messages->sendAgain(id(1));
-			QVERIFY(!failure(0).isEmpty());
+			// Neither makes the other forgotten
+			QVERIFY(failure(0).isEmpty());
 			QVERIFY(failure(1).isEmpty());
 			messages->close();
 			messages->open("g", "t", "x");
@@ -1436,6 +1438,22 @@ class PsnMessagesTest : public QObject
 			while(then-- > 0)
 				world.Write("x");
 		}
+		// When a reply went out last
+		struct Went
+		{
+			QElapsedTimer clock;
+			std::atomic<qint64> last = 0;
+		};
+		std::shared_ptr<Went> NoteSends()
+		{
+			const auto went = std::make_shared<Went>();
+			went->clock.start();
+			service->noted = [went](const QString &call) {
+				if(call.startsWith("send"))
+					went->last = went->clock.elapsed();
+			};
+			return went;
+		}
 		// Tries again until each is sent or the person is asked
 		void TryAgain(World &world)
 		{
@@ -1535,7 +1553,7 @@ class PsnMessagesTest : public QObject
 		// What was sent from a phone before the reply was read just before sending it
 		void WhatWasReadBeforeSendingIsNotTheReply()
 		{
-			Start({.trust_ms = -1});
+			Start({.trust_ms = -1, .settle_ms = 0});
 			const auto world = MakeWorld();
 			Open();
 			{
@@ -1630,6 +1648,430 @@ class PsnMessagesTest : public QObject
 			QTRY_VERIFY(messages->Unsent().isEmpty());
 			QCOMPARE(service->Count("send t ok"), 2);
 			QCOMPARE(service->Count("send t new"), 1);
+		}
+
+		// What PlayStation Network answers lacks a message for a while
+		void AReplyThatIsSeenLateIsntSentTwice()
+		{
+			Start({.settle_ms = 300});
+			const auto world = MakeWorld();
+			std::atomic_bool seen = false;
+			service->thread = [inner = service->thread, &seen](const std::string &before) {
+				auto answer = inner(before);
+				if(answer && !seen)
+					std::erase_if(answer->messages, [](const auto &message) { return message.from_user; });
+				return answer;
+			};
+			Open();
+			Say(*world, "late");
+			{
+				QMutexLocker lock(&world->mutex);
+				world->next = "ok";
+				world->dead = false;
+			}
+			messages->sendAgain(Unsent()["id"].toInt());
+			QVERIFY(Unsent()["sending"].toBool());
+			QVERIFY(Unsent()["failure"].toString().isEmpty());
+			// Another one can go meanwhile
+			messages->SetDraft("new");
+			messages->send();
+			QTRY_COMPARE(service->Count("send t new"), 1);
+			QTest::qWait(100);
+			QCOMPARE(service->Count("send t ok"), 1);
+			seen = true;
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(service->Count("send t ok"), 1);
+		}
+
+		void AReplyThatIsStillMissingGoesOut()
+		{
+			Start({.settle_ms = 200});
+			const auto world = MakeWorld();
+			Open();
+			Say(*world, "lost");
+			{
+				QMutexLocker lock(&world->mutex);
+				world->next = "ok";
+				world->dead = false;
+			}
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTest::qWait(50);
+			QCOMPARE(service->Count("send"), 1);
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(world->Own(), 1);
+		}
+
+		void LeavingOrDiscardingWhileItWaitsSendsNothing()
+		{
+			Start({.settle_ms = 150});
+			const auto world = MakeWorld();
+			Open();
+			Say(*world, "lost");
+			{
+				QMutexLocker lock(&world->mutex);
+				world->next = "ok";
+				world->dead = false;
+			}
+			messages->sendAgain(Unsent()["id"].toInt());
+			messages->close();
+			Open();
+			QCOMPARE(Unsent()["failure"].toString(), "unavailable");
+			QVERIFY(!Unsent()["sending"].toBool());
+			messages->sendAgain(Unsent()["id"].toInt());
+			messages->discard(Unsent()["id"].toInt());
+			QTest::qWait(250);
+			QVERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(service->Count("send"), 1);
+		}
+
+		// Refused, or never on its way, there is nothing to wait for
+		void AReplyThatDidntGoOutDoesntWait_data()
+		{
+			QTest::addColumn<bool>("read");
+			QTest::newRow("refused") << false;
+			QTest::newRow("not read") << true;
+		}
+		void AReplyThatDidntGoOutDoesntWait()
+		{
+			QFETCH(bool, read);
+			Start({.trust_ms = read ? -1 : 100000, .settle_ms = 100000});
+			const auto world = MakeWorld();
+			Open();
+			const auto send = service->send;
+			service->send = [](const std::string &) -> PsnService::Answer<ChatMessage> { return FakePsnService::Refuse(Reason::rejected); };
+			world->dead = read;
+			Send("ok");
+			QCOMPARE(Unsent()["failure"].toString(), read ? "unavailable" : "refused");
+			QCOMPARE(service->Count("send"), read ? 0 : 1);
+			{
+				QMutexLocker lock(&world->mutex);
+				world->dead = false;
+			}
+			service->send = send;
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(world->Own(), 1);
+		}
+
+		void SeveralWantedAgainAllGo()
+		{
+			const auto world = MakeWorld();
+			Open();
+			world->dead = true;
+			service->send = [inner = service->send, world](const std::string &text) -> PsnService::Answer<ChatMessage> {
+				{
+					QMutexLocker lock(&world->mutex);
+					if(world->dead)
+						return FakePsnService::Refuse(Reason::unavailable);
+				}
+				return inner(text);
+			};
+			for(const char *text : {"one", "two", "three"})
+				Send(text);
+			QCOMPARE(messages->Unsent().size(), 3);
+			{
+				QMutexLocker lock(&world->mutex);
+				world->dead = false;
+			}
+			for(const auto &reply : messages->Unsent())
+				messages->sendAgain(reply.toMap()["id"].toInt());
+			for(const auto &reply : messages->Unsent())
+				QVERIFY(reply.toMap()["sending"].toBool());
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(world->Own(), 3);
+			QCOMPARE(QString::fromStdString(world->all.back().text), "three");
+		}
+
+		// What was read right before sending is where looking for the reply ends
+		void ALotMayBeWrittenBeforeSending()
+		{
+			Start({.trust_ms = -1, .settle_ms = 0});
+			const auto world = MakeWorld();
+			Open();
+			{
+				QMutexLocker lock(&world->mutex);
+				for(int i = 0; i < 60; i++)
+					world->Write("x");
+				world->next = "lost";
+			}
+			Send("ok");
+			{
+				QMutexLocker lock(&world->mutex);
+				world->next = "ok";
+				world->dead = false;
+			}
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_VERIFY(!messages->IsSending());
+			QCOMPARE(Unsent()["failure"].toString(), QString());
+			QCOMPARE(world->Own(), 1);
+		}
+
+		// The first one may still turn up, and isn't the second then
+		void OneSentAnywayIsAnotherMessage()
+		{
+			const auto world = MakeWorld();
+			Open();
+			Say(*world, "lost");
+			world->dead = false;
+			world->next = "lost";
+			messages->sendAnyway(Unsent()["id"].toInt());
+			QTRY_COMPARE(service->Count("send"), 2);
+			QTRY_VERIFY(!messages->IsSending());
+			{
+				QMutexLocker lock(&world->mutex);
+				world->dead = false;
+				world->Write("ok", true);
+			}
+			messages->refreshOpen();
+			QTRY_COMPARE(messages->Messages()->rowCount(), 2);
+			QCOMPARE(messages->Unsent().size(), 1);
+		}
+
+		void OlderMessagesAreAskedForAgainWithARenewedSignIn()
+		{
+			MakeWorld({"1", "2", "3", "4", "5", "6"});
+			Open();
+			service->IgnoreStops();
+			service->Hold("thread");
+			service->thread = [](const std::string &) { return ChatThread{{FakePsnService::Message("old", "old", 1)}, true}; };
+			const int reads = service->Count("thread");
+			messages->loadOlder();
+			QTRY_VERIFY(service->Count("thread") > reads);
+			const auto renewed = std::make_shared<FakePsnService>();
+			renewed->thread = [](const std::string &) { return ChatThread{{FakePsnService::Message("new", "new", 1)}, true}; };
+			messages->RenewService(renewed);
+			QTRY_VERIFY(!messages->IsReadingOlder());
+			service->LetGo();
+			pool.waitForDone();
+			QTest::qWait(20);
+			QVERIFY(Ids().contains("new"));
+			QVERIFY(!Ids().contains("old"));
+		}
+
+		// Signing out drops the call without asking what it does
+		void SigningOutWhileLookingSendsNothing()
+		{
+			const auto world = MakeWorld();
+			Open();
+			Say(*world, "lost");
+			world->dead = false;
+			world->next = "ok";
+			service->IgnoreStops();
+			const int reads = service->Count("thread");
+			service->Hold("thread");
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_VERIFY(service->Count("thread") > reads);
+			messages->SetService(std::make_shared<FakePsnService>());
+			service->LetGo();
+			pool.waitForDone();
+			QCOMPARE(service->Count("send"), 1);
+		}
+
+		// One that went out again before its conversation was left is through once its answer comes
+		void LeavingOnceItWentOutHearsTheAnswer()
+		{
+			const auto world = MakeWorld();
+			Open();
+			Say(*world, "lost");
+			world->dead = false;
+			world->next = "ok";
+			service->Hold("send");
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_COMPARE(service->Count("send"), 2);
+			messages->close();
+			service->LetGo();
+			pool.waitForDone();
+			QTest::qWait(20);
+			service->thread = [](const std::string &) { return ChatThread{{FakePsnService::Message("m100", "hi", 1)}, true}; };
+			Open();
+			QVERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(world->Own(), 1);
+		}
+
+		// One waits for time to pass while the conversation can't be read for another
+		void AFailedReadDoesntForgetOneThatWaits()
+		{
+			Start({.settle_ms = 250});
+			const auto world = MakeWorld();
+			const auto send = service->send;
+			Open();
+			Say(*world, "lost");
+			service->send = [](const std::string &) -> PsnService::Answer<ChatMessage> { return FakePsnService::Refuse(Reason::rejected); };
+			world->dead = false;
+			messages->refreshOpen();
+			QTRY_VERIFY(messages->IsReady());
+			Send("other");
+			service->send = send;
+			messages->close();
+			world->dead = true;
+			messages->open("g", "t", "x");
+			QTRY_COMPARE(messages->ReadFailure(), "unavailable");
+			messages->sendAgain(Unsent(0)["id"].toInt());
+			messages->sendAgain(Unsent(1)["id"].toInt());
+			QTRY_COMPARE(Unsent(1)["failure"].toString(), "unavailable");
+			QVERIFY(Unsent(0)["sending"].toBool());
+			{
+				QMutexLocker lock(&world->mutex);
+				world->dead = false;
+				world->next = "ok";
+			}
+			QTRY_COMPARE(messages->Unsent().size(), 1);
+			QCOMPARE(Unsent(0)["text"].toString(), "other");
+			QCOMPARE(world->Own(), 1);
+		}
+
+		void ASignInThatRunsOutStopsLooking()
+		{
+			const auto world = MakeWorld();
+			Open();
+			Say(*world, "lost");
+			world->dead = false;
+			world->next = "ok";
+			service->IgnoreStops();
+			const int reads = service->Count("thread");
+			service->Hold("thread");
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_VERIFY(service->Count("thread") > reads);
+			messages->SetAside();
+			messages->SetService(nullptr);
+			service->LetGo();
+			pool.waitForDone();
+			QCOMPARE(service->Count("send"), 1);
+			messages->SetService(service);
+			messages->TakeBack();
+			Open();
+			QCOMPARE(Unsent()["failure"].toString(), "unavailable");
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(world->Own(), 1);
+		}
+
+		// These measure that enough time passes, so a slow computer makes no difference
+		void OneOnItsWayAsTheSignInRunsOutWaits()
+		{
+			static constexpr int SETTLE = 300;
+			Start({.settle_ms = SETTLE});
+			const auto world = MakeWorld();
+			const auto went = NoteSends();
+			Open();
+			// Long after the start, as a time that was never noted is as long ago
+			QTest::qWait(SETTLE);
+			service->IgnoreStops();
+			service->Hold("send");
+			world->next = "lost";
+			messages->SetDraft("ok");
+			messages->send();
+			QTRY_COMPARE(service->Count("send"), 1);
+			const qint64 left = went->clock.elapsed();
+			messages->SetAside();
+			messages->SetService(nullptr);
+			service->LetGo();
+			pool.waitForDone();
+			world->dead = false;
+			world->next = "ok";
+			messages->SetService(service);
+			messages->TakeBack();
+			Open();
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(service->Count("send"), 2);
+			QVERIFY2(went->last - left >= SETTLE - 2, qPrintable(QString::number(went->last - left)));
+		}
+
+		void EachAttemptWithoutAnAnswerStartsTheWaitAnew()
+		{
+			static constexpr int SETTLE = 300;
+			Start({.settle_ms = SETTLE});
+			const auto world = MakeWorld();
+			const auto went = NoteSends();
+			Open();
+			Say(*world, "lost");
+			for(const char *goes : {"lost", "ok"})
+			{
+				const qint64 before = went->last;
+				const int sends = service->Count("send");
+				{
+					QMutexLocker lock(&world->mutex);
+					world->next = goes;
+					world->dead = false;
+				}
+				messages->sendAgain(Unsent()["id"].toInt());
+				QTRY_VERIFY(service->Count("send") > sends && !messages->IsSending());
+				QVERIFY2(went->last - before >= SETTLE - 2, qPrintable(QString::number(went->last - before)));
+			}
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+		}
+
+		void AfterSlowDownTheOthersStay()
+		{
+			const auto world = MakeWorld();
+			Open();
+			service->send = [](const std::string &) -> PsnService::Answer<ChatMessage> { return FakePsnService::Refuse(Reason::rejected); };
+			for(const char *text : {"one", "two", "three"})
+				Send(text);
+			service->send = [](const std::string &) -> PsnService::Answer<ChatMessage> { return FakePsnService::Refuse(Reason::rate_limited); };
+			for(const auto &reply : messages->Unsent())
+				messages->sendAgain(reply.toMap()["id"].toInt());
+			QTRY_COMPARE(Unsent(0)["failure"].toString(), "slowDown");
+			for(int other : {1, 2})
+			{
+				QVERIFY(!Unsent(other)["sending"].toBool());
+				QCOMPARE(Unsent(other)["failure"].toString(), "refused");
+			}
+			QCOMPARE(service->Count("send"), 4);
+		}
+
+		// One that arrived and isn't seen yet, with or without an id, isn't the next one with the same words
+		void AReplyThatIsntSeenYetIsRemembered_data()
+		{
+			QTest::addColumn<QString>("goes");
+			QTest::newRow("with an id") << "ok";
+			QTest::newRow("without an id") << "noid";
+		}
+		void AReplyThatIsntSeenYetIsRemembered()
+		{
+			QFETCH(QString, goes);
+			const auto world = MakeWorld();
+			std::atomic_bool seen = false;
+			service->thread = [inner = service->thread, &seen](const std::string &before) {
+				auto answer = inner(before);
+				if(answer && !seen)
+					std::erase_if(answer->messages, [](const auto &message) { return message.from_user; });
+				return answer;
+			};
+			Open();
+			Say(*world, goes);
+			QVERIFY(messages->Unsent().isEmpty());
+			messages->close();
+			world->dead = false;
+			Open();
+			Say(*world, "lost");
+			QCOMPARE(messages->Unsent().size(), 1);
+			seen = true;
+			{
+				QMutexLocker lock(&world->mutex);
+				world->next = "ok";
+				world->dead = false;
+			}
+			messages->sendAgain(Unsent()["id"].toInt());
+			QTRY_VERIFY(!messages->IsSending() && !Unsent()["sending"].toBool());
+			// Sent, or still there for the person to decide
+			QCOMPARE(world->Own() + messages->Unsent().size(), 2);
+		}
+
+		void OneThatWaitsCanBeSentAnyway()
+		{
+			Start({.settle_ms = 1000000});
+			const auto world = MakeWorld();
+			Open();
+			Say(*world, "lost");
+			world->dead = false;
+			world->next = "ok";
+			messages->sendAgain(Unsent()["id"].toInt());
+			QVERIFY(Unsent()["sending"].toBool() && !messages->IsSending());
+			messages->sendAnyway(Unsent()["id"].toInt());
+			QTRY_VERIFY(messages->Unsent().isEmpty());
+			QCOMPARE(world->Own(), 1);
 		}
 };
 

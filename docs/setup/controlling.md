@@ -246,7 +246,7 @@ Everyone then has their own buttons, sticks, motion, touchpad, rumble, trigger e
 
 - `Change controller` gives a player another controller. If someone else has it, the two trade.
 - `Remove` ends their turn, and their controller is free for the next player
-- When a controller disconnects, its player leaves the game. Once it is back, `chiaki-ng` asks who uses it.
+- When a controller disconnects, its player leaves the game. Once it is back, `chiaki-ng` asks who uses it. If it is connected a second way too, such as by cable and Bluetooth, and its player has pressed a few buttons, they go on when one of the two disconnects.
 - While others play, `chiaki-ng` asks about each controller that you connect, and pressing ++"Options"++ on a free one joins as the next player. Those that were connected before the first player joined play as you until you add a player with them.
 - To keep a controller for one player, choose it under `More Players` in Settings->Controllers
 
@@ -264,7 +264,11 @@ The voice chat goes on when a stream starts or ends, until you leave, sign out, 
 
 Only one of the two hears your microphone. With `Party chat` the party hears you and the stream's microphone stays off. With `Game chat` the game hears you, the party doesn't, and you still hear the party. When you leave, the stream's microphone is again as you left it.
 
-If the voice chat ends without you leaving it, for example because the connection was lost, a message over the picture says so. The stream's microphone then stays muted if the party had it, so that the game doesn't hear what you say to the party. It also stays muted when the stream reconnects, until you turn it on, join a voice chat again or start another stream. The `Voice Chat` tab keeps the reason, and `Rejoin Your Party` if you started the party, until you go to another tab or close the menu.
+The mute button of a DualSense, ++ctrl+m++ and `Microphone` in the stream menu's `Sound` tab belong to whoever hears you: with `Party chat` they mute and unmute you in the party, and the controller's lamp shows that, with `Game chat` they mute the stream. With players on the couch only player one's button counts.
+
+When you move the voice chat to the PS5, the party hears you through the stream's microphone. If you were muted in the party, that microphone is muted as well until you turn it on. A message over the picture says whether it is on.
+
+If the voice chat ends without you leaving it, for example because the connection was lost or PlayStation signed the account out, a message over the picture says so. The stream's microphone then stays muted if the party had it, so that the game doesn't hear what you say to the party. It also stays muted when the stream reconnects, until you turn it on or join a voice chat again. The next stream you start yourself is muted as well if you haven't seen the reason yet, in the message, in the `Voice Chat` tab or in `Notifications`. The `Voice Chat` tab keeps the reason, and `Rejoin Your Party` if you started the party, until you go to another tab or close the menu.
 
 On a direct connection the others in the party can learn your IP address. `Hide my IP address` in Settings->Audio, Wi-Fi goes through PlayStation's voice server only.
 

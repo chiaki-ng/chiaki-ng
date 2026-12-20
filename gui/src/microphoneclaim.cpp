@@ -2,34 +2,31 @@
 
 #include "microphoneclaim.h"
 
-#include <utility>
-
 std::optional<bool> MicrophoneClaim::Switch(bool on, MicrophoneChoice now)
 {
 	return on == (now == MicrophoneChoice::On) ? std::nullopt : std::optional(on);
 }
 
-std::optional<bool> MicrophoneClaim::Claim(std::optional<VoiceChannel> claimed, MicrophoneChoice now, bool by_itself)
+std::optional<bool> MicrophoneClaim::Claim(std::optional<VoiceChannel> claimed, MicrophoneChoice now, AfterVoice after)
 {
+	if(!claimed && after == AfterVoice::Mute)
+	{
+		channel.reset();
+		stays_off = true;
+		return Switch(false, now);
+	}
 	if(claimed == channel)
 		return {};
 	own = Own(now);
-	const auto before = std::exchange(channel, claimed);
-	stays_off = !channel && by_itself && before == VoiceChannel::Party;
-	if(!channel && by_itself)
-		return {};
-	if(!channel)
-		return Switch(own == MicrophoneChoice::On, now);
-	return Switch(*channel == VoiceChannel::Game, now);
+	channel = claimed;
+	stays_off = false;
+	if(channel)
+		return Switch(*channel == VoiceChannel::Game, now);
+	return after == AfterVoice::Stay ? std::nullopt : Switch(own == MicrophoneChoice::On, now);
 }
 
 std::optional<bool> MicrophoneClaim::Press(MicrophoneChoice now)
 {
-	if(channel == VoiceChannel::Party)
-	{
-		own = own == MicrophoneChoice::On ? MicrophoneChoice::Muted : MicrophoneChoice::On;
-		return {};
-	}
 	return now != MicrophoneChoice::On;
 }
 

@@ -60,6 +60,8 @@ class StreamPlayers : public QObject
 	Q_PROPERTY(bool passcodeRetry READ GetPasscodeRetry NOTIFY Changed)
 	// The new controller nobody is known to use, or -1, with the seat it would get, or 0
 	Q_PROPERTY(int newController READ GetNewController NOTIFY Changed)
+	// It may be another player's that is connected a second way
+	Q_PROPERTY(bool newControllerUnsure READ IsNewControllerUnsure NOTIFY Changed)
 	Q_PROPERTY(QString newControllerName READ GetNewControllerName NOTIFY Changed)
 	Q_PROPERTY(int nextSeat READ GetNextSeat NOTIFY Changed)
 	// Of {id, text, hiddenText, color}; hiddenText names nobody
@@ -70,6 +72,8 @@ class StreamPlayers : public QObject
 	Q_PROPERTY(int settingsSeat READ GetSettingsSeat WRITE SetSettingsSeat NOTIFY Changed)
 	// The question about the new controller is on the screen
 	Q_PROPERTY(bool questionOpen MEMBER question_open WRITE SetQuestionOpen NOTIFY NavigatorsChanged)
+	// Something else over the stream lies on top of what the players are asked
+	Q_PROPERTY(bool covered MEMBER covered WRITE SetCovered NOTIFY NavigatorsChanged)
 
 	public:
 		struct Setup
@@ -141,12 +145,14 @@ class StreamPlayers : public QObject
 		int GetPasscodeSeat() const { return Waiting(CouchSeat::State::Passcode); }
 		bool GetPasscodeRetry() const;
 		int GetNewController() const;
+		bool IsNewControllerUnsure() const;
 		QString GetNewControllerName() const { return couch.Name(GetNewController()); }
 		int GetNextSeat() const { return qMax(0, couch.LowestOpen()); }
 		QVariantList GetNotices() const;
 		int GetPicking() const { return picking; }
 		void SetPicking(int seat);
 		void SetQuestionOpen(bool open);
+		void SetCovered(bool covered);
 		int GetSettingsSeat() const { return settings_seat; }
 		void SetSettingsSeat(int seat);
 
@@ -171,6 +177,8 @@ class StreamPlayers : public QObject
 		void RoutingChanged();
 		// No longer in a seat, so its lights are player one's again
 		void Released(int id);
+		// Player one's again after being taken for a copy, with the buttons that showed it isn't one
+		void PressedLate(int id, uint32_t buttons);
 
 	private:
 		static constexpr int seats = CouchSeats::count;
@@ -227,6 +235,7 @@ class StreamPlayers : public QObject
 		int picking = -1;
 		int settings_seat = -1;
 		bool question_open = false;
+		bool covered = false;
 		int asked = -1;
 		QTimer ask_timer;
 		QTimer claim_timer;

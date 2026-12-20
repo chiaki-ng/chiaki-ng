@@ -99,7 +99,7 @@ void MockBackend::Socialise()
 	psn->friends = [refuses]() -> PsnService::Answer<std::vector<libchiaking::consoles::PsnFriend>> {
 		if(refuses() >= 0)
 			return FakePsnService::Refuse(FakePsnService::Reason(refuses()));
-		return std::vector{FakePsnService::Friend("2", "friend_one", true, "Sample Game", "qrc:/icons/chiaking.svg#face"), FakePsnService::Friend("3", "friend_two", true),
+		return std::vector{FakePsnService::Friend("2", "friend_one", true, "Sample Game", "https://example.invalid/friend.png#face"), FakePsnService::Friend("3", "friend_two", true),
 			FakePsnService::Friend("4", "friend_three"), FakePsnService::Friend("5", "")};
 	};
 	psn->session = [refuses](const std::string &) -> PsnService::Answer<std::optional<libchiaking::consoles::OwnGameSession>> {
@@ -211,11 +211,11 @@ void MockBackend::lostReply()
 	};
 }
 
-// What PlayStation Network pushes: a game, party or message
+// What PlayStation Network pushes: a game, party or message, where name@t2 writes in another conversation than t1
 void MockBackend::alertArrives(const QString &kind, const QString &sender)
 {
 	if(kind == "message")
-		psn->ArriveMessage(sender.toStdString(), "g1", "t1");
+		psn->ArriveMessage(sender.section('@', 0, 0).toStdString(), "g1", sender.contains('@') ? sender.section('@', 1).toStdString() : "t1");
 	else if(kind == "party")
 		psn->ArriveParty(sender.toStdString(), "p1");
 	else
@@ -377,13 +377,13 @@ void MockBackend::signInAsForTest(int account, const QString &online_id)
 		emit qr.signedIn(online_id, SavedAccounts::Base64Of(id));
 }
 
-void MockBackend::signOut()
+void MockBackend::signOut(const QString &id)
 {
-	calls << "signOut";
+	calls << "signOut" << QStringLiteral("signOut(%1)").arg(SavedAccounts::IdOf(id));
 	// The screens for one account are looked at as they were
 	if(!stored->Accounts().HasOthers())
 		return;
-	stored->RemoveAccount(stored->Accounts().InUse());
+	stored->RemoveAccount(id.isEmpty() ? stored->Accounts().InUse() : SavedAccounts::IdOf(id));
 	TellOfAccounts();
 }
 
@@ -674,6 +674,7 @@ void MockBackend::StartSession(bool connected)
 	social.Game()->SetGame(PsnGameInvite::Game{[](const PsnService::StopToken &) { return std::optional(std::vector<std::string>{"PPSA00001"}); }, {}});
 	session->connected = connected;
 	session->players = new MockPlayers(&calls, stream_profile["ps5"].toBool(), session);
+	connect(session, &MockSession::PartyMutePressed, &voice.voice, &PartyVoiceChat::toggleMute);
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
 	if(!lifecycle.StreamsAgain())
 		voice.voice.NewStream();

@@ -260,11 +260,13 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool mic_connected;
 #ifdef Q_OS_MACOS
 		bool mic_authorization;
-		// Turned on and waiting for the system to allow it
-		bool mic_asking = false;
 #endif
+		// Turned on and waiting for the system to allow it, which only macOS asks about
+		bool mic_asking = false;
 		bool allow_unmute;
 		int input_block;
+		// When the menus last gave the input back
+		uint64_t unblocked_at = 0;
 		QString host;
 		int audio_volume;
 		double measured_bitrate = 0;
@@ -365,6 +367,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		StreamPlayers *players = nullptr;
 		// Came to player one with something held that isn't for the game, until it's let go of
 		QSet<int> held_controllers;
+		uint32_t late_buttons = 0;
+		QTimer *late_timer = nullptr;
 		int keyboard_seat = 0;
 		// What the keyboard, the mouse and the touchscreen hold of the controller
 		ChiakiControllerState KeyboardState() const;
@@ -469,6 +473,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void UpdatePlaying();
 		// A controller that isn't another player's anymore
 		void TakeBack(int controller_id);
+		// The game still gets what was pressed, as a short press
+		void PressLate(int controller_id, uint32_t buttons);
 		// For the controller that plays the console's haptics itself
 		void UpdateHapticGain();
 		bool DualSensePlays() const;
@@ -586,7 +592,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 	Q_INVOKABLE bool RequestIDR();
 		void ToggleMute();
 		// Follows a party voice chat on this computer, which has the microphone while it runs, or nothing
-		void SetVoiceChannel(std::optional<VoiceChannel> channel, bool party_muted = false, bool by_itself = false);
+		void SetVoiceChannel(std::optional<VoiceChannel> channel, bool party_muted = false, AfterVoice after = AfterVoice::Restore);
 		// What plays beside the stream, for the echo cancelling of both microphones
 		void SetSharedSound(std::shared_ptr<SharedSound> sound) { shared_sound = std::move(sound); }
 		QString GetVoiceChannel() const;
@@ -678,6 +684,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void AveragePacketLossChanged();
 		void FramesLostChanged();
 		void MutedChanged();
+		// The mute button was pressed while the party has the microphone
+		void PartyMutePressed();
 		void CantDisplayChanged(bool cant_display);
 		void FecFailure();
 

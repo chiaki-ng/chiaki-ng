@@ -488,6 +488,16 @@ bool Settings::ImportSettings(QString filepath)
 		SavedAccounts::KeepThrough(profile_settings, [&] { fill(profile_settings); });
 		profile_settings.sync();
 	}
+	// The file's lists were only read here to be written to its profile. This one can stay open for a moment, and
+	// would save them as its own.
+	settings.sync();
+	ReadPairings();
+	IndexNicknames();
+	LoadHomeUsers();
+	LoadHiddenHosts();
+	LoadManualHosts();
+	LoadControllerMappings();
+	emit RegisteredHostsUpdated();
 	SetCurrentProfile(std::move(profile));
 	return true;
 }

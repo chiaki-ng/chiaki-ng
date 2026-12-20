@@ -166,27 +166,24 @@ namespace
 		return left;
 	}
 
-	struct Stopped {};
 	int writes_left = 0;
+	std::optional<QMap<QString, QVariant>> at_stop;
 
-	// Ends what is done as a crash would, after so many values were written; false when it got to its end before
+	// Leaves the file as a crash would, after so many values were written; false when it got to its end before. The
+	// work goes on to its end all the same, as nothing that tidies up after it may touch what a crash leaves.
 	bool StopsAfter(int writes, const std::function<void()> &work)
 	{
 		writes_left = writes;
+		at_stop.reset();
 		SettingsWrite::written = [] {
 			if(!writes_left--)
-				throw Stopped();
+				at_stop = Everything();
 		};
-		const auto end = qScopeGuard([] { SettingsWrite::written = nullptr; });
-		try
-		{
-			work();
-		}
-		catch(const Stopped &)
-		{
-			return true;
-		}
-		return false;
+		work();
+		SettingsWrite::written = nullptr;
+		if(at_stop)
+			Restore(*at_stop);
+		return at_stop.has_value();
 	}
 
 	QString NameOf(quint64 id) { return id == anna ? "anna" : id == ben ? "ben" : id == cleo ? "cleo" : QString::number(id); }
@@ -222,7 +219,12 @@ namespace
 			if(what == "sign-in")
 				settings->SignedIn(Renewed(account, number));
 			else if(what == "renew")
-				settings->ChangeAccount(account, [&](SavedAccount &held) { held = Renewed(account, number); return true; });
+				settings->ChangeAccount(account, [&](SavedAccount &held) {
+					if(!held.HasSignIn())
+						return false;
+					held = Renewed(account, number);
+					return true;
+				});
 			else if(what == "use")
 				settings->UseAccount(account);
 			else if(what == "use-here")
@@ -1205,6 +1207,50 @@ class SavedAccountsTest : public QObject
 				}
 		}
 
+		// No version writes them in another order, but somebody can have edited the file
+		void BeingStoppedWithRowsInAnyOrderKeepsEveryKey()
+		{
+			for(QList<uint8_t> order : {QList<uint8_t>{6, 4, 2}, {4, 6, 2}})
+				for(const uint8_t changed : {5, 2, 4})
+				{
+					VersionBefore().settings.clear();
+					OneAccount(anna, "anna");
+					QList<RegisteredHost> consoles;
+					QStringList without;
+					for(const uint8_t console : order)
+					{
+						consoles.append(Console(console, 0, static_cast<char>('a' + console)));
+						if(console != changed)
+							without.append(QString("%1%2").arg(console).arg(QChar('a' + console)));
+					}
+					without.sort();
+					VersionBefore().SaveConsoles(consoles);
+					const auto start = Everything();
+					for(int stops = 0, stopped = true; stopped; stops++)
+					{
+						Restore(start);
+						{
+							Settings settings{QString()};
+							stopped = StopsAfter(stops, [&] { changed % 2 ? settings.AddRegisteredHost(Console(changed, anna, 'n')) : settings.RemoveRegisteredHost(Mac(changed)); });
+						}
+						QMap<QString, QString> older;
+						for(const RegisteredHost &host : VersionBefore().Consoles())
+							older[host.GetServerMAC().ToString()] = QString("%1%2").arg(host.GetServerMAC().GetMAC()[5]).arg(QChar(KeyOf(host)));
+						QStringList newer;
+						const Settings settings{QString()};
+						for(const RegisteredHost &host : settings.GetAllPairings())
+							newer.append(QString("%1%2").arg(host.GetServerMAC().GetMAC()[5]).arg(QChar(KeyOf(host))));
+						for(QStringList got : {newer, older.values()})
+						{
+							const QString seen = QString("%1 first, %2 changed, stopped after %3: %4").arg(order[0]).arg(changed).arg(stops).arg(got.join(' '));
+							const bool there = got.removeOne(QString("%1%2").arg(changed).arg(QChar(changed % 2 ? 'n' : 'a' + changed)));
+							got.sort();
+							QVERIFY2(got == without && (stopped || there == bool(changed % 2)), qPrintable(seen));
+						}
+					}
+				}
+		}
+
 		void BeingStoppedWhileSigningOutLeavesNoTokenWithoutAnAccount()
 		{
 			const auto tokens = [](VersionBefore &file) { return !file.Value("psn_refresh_token").isEmpty() || !file.Value("psn_auth_token").isEmpty(); };
@@ -1226,7 +1272,12 @@ class SavedAccountsTest : public QObject
 					const QByteArray at = QString("%1, stopped after %2").arg(way).arg(stops).toUtf8();
 					QVERIFY2(!tokens(file) || !file.Value("psn_account_id").isEmpty(), at);
 					Settings settings{QString()};
-					// The first value is what signs out
+					// The first value says whose it all is, and the second signs out
+					if(stops == 0)
+					{
+						QCOMPARE(settings.Accounts().Find(anna)->refresh_token, QString("anna-refresh"));
+						continue;
+					}
 					QVERIFY2(Secrets("anna").isEmpty(), at + ": " + Secrets("anna").join(' ').toUtf8());
 					// Both can also have been typed to register a PS4, so they stay together or go
 					QVERIFY2(settings.GetPsnOnlineId().isEmpty() || !settings.GetPsnAccountId().isEmpty(), at);
@@ -1267,6 +1318,250 @@ class SavedAccountsTest : public QObject
 				}
 		}
 
+		// Stopped at any value of any change, after which a released version signs in somebody, before this one starts
+		void NobodyGetsWhatIsSomebodyElses_data()
+		{
+			QTest::addColumn<bool>("several");
+			QTest::addColumn<bool>("app_access");
+			for(const bool several : {false, true})
+				for(const bool app_access : {true, false})
+					QTest::addRow("%s, %s", several ? "two accounts" : "one account", app_access ? "with app access" : "without") << several << app_access;
+		}
+
+		void NobodyGetsWhatIsSomebodyElses()
+		{
+			QFETCH(bool, several);
+			QFETCH(bool, app_access);
+			const auto person = [app_access](quint64 id) {
+				SavedAccount account = Account(id, NameOf(id));
+				if(!app_access)
+				{
+					account.app_token.clear();
+					account.app_token_expiry = 0;
+					account.app_refresh_token.clear();
+				}
+				return account;
+			};
+			{
+				VersionBefore file;
+				file.settings.setValue("version", 2);
+				file.settings.sync();
+				Settings settings{QString()};
+				settings.SignedIn(person(anna));
+				if(several)
+				{
+					settings.SignedIn(person(ben));
+					settings.AddAccountById(44, QString());
+					settings.UseAccount(anna);
+				}
+			}
+			const auto start = Everything();
+			using Accounts = QMap<quint64, SavedAccount>;
+			const auto read = [] {
+				Accounts accounts;
+				const Settings settings{QString()};
+				for(const SavedAccount &account : settings.Accounts().All())
+					accounts[account.id] = account;
+				return accounts;
+			};
+			const std::pair<const char *, std::function<void(Settings &)>> changes[] = {
+				{"another signs in", [&](Settings &settings) { settings.SignedIn(person(cleo)); }},
+				{"changed", [](Settings &settings) { settings.UseAccount(ben); }},
+				{"changed to an ID", [](Settings &settings) { settings.UseAccount(44); }},
+				{"signed out", [](Settings &settings) { settings.RemoveAccount(anna); }},
+				{"the other signed out", [](Settings &settings) { settings.RemoveAccount(ben); }},
+				{"expired", [](Settings &settings) { settings.ExpireAccount(anna, "anna-refresh"); }},
+				{"signed in again", [&](Settings &settings) { settings.SignedIn(person(anna)); }},
+				{"an ID renamed", [](Settings &settings) {
+					settings.UseAccount(44);
+					settings.ChangeAccount(44, [](SavedAccount &account) { account.name = "44"; return true; });
+				}}};
+			for(const auto &[way, change] : changes)
+				for(int stops = 0, stopped = true; stopped; stops++)
+				{
+					Restore(start);
+					{
+						Settings settings{QString()};
+						stopped = StopsAfter(stops, [&] { change(settings); });
+					}
+					const auto at_stop = Everything();
+					const Accounts before = read();
+					for(const quint64 next : {quint64(0), anna, ben, cleo})
+					{
+						const QString at = QString("%1, stopped after %2, then %3: ").arg(way).arg(stops).arg(next ? NameOf(next) : "nobody");
+						Restore(at_stop);
+						const quint64 replaced = SavedAccounts::IdOf(VersionBefore().Value("psn_account_id"));
+						if(next)
+						{
+							VersionBefore old;
+							old.SignIn(next, NameOf(next));
+							old.settings.setValue("settings/psn_refresh_token", NameOf(next) + "-older");
+						}
+						const Accounts after = read();
+						// Known limit, also without a stop: nothing says whose the name is until the change gets to it
+						if(!several && !app_access && replaced && next != replaced && !at_stop.contains("settings/psn_accounts/in_use"))
+							continue;
+						for(const SavedAccount &account : after)
+						{
+							for(const QString &value : {account.name + "-", account.token, account.refresh_token, account.device_id, account.app_token, account.app_refresh_token})
+								QVERIFY2(value.size() < 2 || value.startsWith(NameOf(account.id) + "-"), qPrintable(at + NameOf(account.id) + " has " + value));
+							if(account.id == next)
+								QCOMPARE(account.refresh_token, NameOf(next) + "-older");
+						}
+						QVERIFY2(!next || after.contains(next), qPrintable(at + "not there"));
+						// Only the one whose place was taken goes, and who stays keeps everything
+						if(several && strcmp(way, "signed out") && strcmp(way, "the other signed out"))
+							for(const quint64 id : {anna, ben, quint64(44)})
+								QVERIFY2(before.contains(id), qPrintable(at + NameOf(id) + " was gone before"));
+						for(SavedAccount account : before)
+						{
+							const bool beside = at_stop.contains(QString("settings/psn_accounts/%1/refresh_token").arg(account.id));
+							if(next && account.id != next && account.id == replaced && !beside)
+								continue;
+							QVERIFY2(after.contains(account.id), qPrintable(at + NameOf(account.id) + " is gone"));
+							SavedAccount now = after[account.id];
+							if(account.id == next)
+							{
+								account.token = now.token;
+								account.token_expiry = now.token_expiry;
+								account.refresh_token = now.refresh_token;
+							}
+							const QStringList has = {now.name, now.device_id, now.token, now.refresh_token, now.app_token, now.app_refresh_token};
+							QVERIFY2(now == account, qPrintable(at + NameOf(account.id) + " lost something: " + has.join(' ')));
+						}
+						QVERIFY2(after.isEmpty() || SavedAccounts::IdOf(VersionBefore().Value("psn_account_id")), qPrintable(at));
+					}
+				}
+		}
+
+		// A released version takes the number of rows away first and puts it back last
+		void TheOlderVersionBeingStoppedWhileItSavesLosesNoConsole()
+		{
+			TwoAccounts();
+			const auto start = Everything();
+			for(const bool by_hand : {false, true})
+			{
+				Restore(start);
+				{
+					VersionBefore old;
+					old.settings.remove(by_hand ? "registered_hosts" : "registered_hosts/size");
+				}
+				QCOMPARE(Pairings(Settings{QString()}), both_paired);
+				// The next start has them too, and the rows are whole again
+				QCOMPARE(Pairings(Settings{QString()}), both_paired);
+				QCOMPARE(VersionBefore().Consoles().size(), 3);
+			}
+			// Deleted one after the other, which leaves a zero
+			Restore(start);
+			VersionBefore().settings.setValue("registered_hosts/size", 0);
+			QCOMPARE(Pairings(Settings{QString()}), QString());
+			QCOMPARE(Pairings(Settings{QString()}), QString());
+		}
+
+		void AFileThatNeverHadConsolesStartsAsBefore()
+		{
+			OneAccount(anna, "anna");
+			QVERIFY(!VersionBefore().settings.contains("registered_hosts/size"));
+			const auto start = Everything();
+			QCOMPARE(Pairings(Settings{QString()}), QString());
+			for(const char *key : {"registered_hosts/size", "settings/account_hosts/writing", "settings/psn_accounts/in_use"})
+				QCOMPARE(Everything().contains(key), start.contains(key));
+			{
+				// The second account is the first that says whose consoles are whose
+				Settings settings{QString()};
+				settings.SignedIn(Account(ben, "ben"));
+				settings.AddRegisteredHost(Console(1, ben, 'c'));
+			}
+			QCOMPARE(Pairings(Settings{QString()}), QString("1c:ben"));
+		}
+
+		// Released versions move the consoles and leave what they don't know in its row
+		void ADeviceAndAnAddressStayWithTheirConsole()
+		{
+			const auto console = [](uint8_t number) {
+				const RegisteredHost host = Console(number, anna, static_cast<char>('a' + number));
+				return RegisteredHost(host.GetTarget(), host.GetServerMAC(), host.GetServerNickname(), host.GetRPRegistKey(), host.GetRPKey(), host.GetRPKeyType(),
+					anna, QString("device-%1").arg(number), QString("10.0.0.%1").arg(number));
+			};
+			OneAccount(anna, "anna");
+			{
+				Settings settings{QString()};
+				for(const uint8_t number : {2, 4, 6})
+					settings.AddRegisteredHost(console(number));
+			}
+			const auto start = Everything();
+			for(const bool add : {true, false})
+			{
+				Restore(start);
+				{
+					VersionBefore old;
+					auto consoles = old.Consoles();
+					if(add)
+						consoles.prepend(Console(1, 0, 'n'));
+					else
+						consoles.removeFirst();
+					old.SaveConsoles(consoles);
+				}
+				const Settings settings{QString()};
+				QCOMPARE(settings.GetRegisteredHosts().size(), add ? 4 : 2);
+				for(const RegisteredHost &host : settings.GetRegisteredHosts())
+				{
+					const QString number = QString::number(host.GetServerMAC().GetMAC()[5]);
+					QVERIFY2(host.GetDeviceUid().isEmpty() || host.GetDeviceUid() == "device-" + number, qPrintable(number + " has " + host.GetDeviceUid()));
+					QVERIFY2(host.GetLastAddress().isEmpty() || host.GetLastAddress() == "10.0.0." + number, qPrintable(number + " is at " + host.GetLastAddress()));
+				}
+			}
+			// Rows of before that don't say it are read as they are
+			Restore(start);
+			{
+				VersionBefore old;
+				for(const QString &key : old.settings.allKeys().filter("device_of"))
+					old.settings.remove(key);
+			}
+			QCOMPARE(Settings{QString()}.GetRegisteredHost(Mac(4)).GetDeviceUid(), QString("device-4"));
+		}
+
+		void AStopLeavesNoDeviceWithAnotherConsole()
+		{
+			OneAccount(anna, "anna");
+			{
+				Settings settings{QString()};
+				for(const uint8_t number : {2, 4, 6, 8})
+				{
+					settings.AddRegisteredHost(Console(number, anna, static_cast<char>('a' + number)));
+					settings.ChangePairing(*settings.GetPairing(Mac(number), anna), [number](RegisteredHost &host) { host.SetDeviceUid(QString("device-%1").arg(number)); });
+				}
+			}
+			{
+				VersionBefore old;
+				auto consoles = old.Consoles();
+				consoles.removeFirst();
+				old.SaveConsoles(consoles);
+			}
+			const auto start = Everything();
+			const auto pin = [] {
+				Settings settings{QString()};
+				RegisteredHost host = settings.GetRegisteredHost(Mac(6));
+				host.SetConsolePin(host, "1234");
+				settings.AddRegisteredHost(host);
+			};
+			int writes = 0;
+			for(bool stopped = true; stopped; writes++)
+			{
+				Restore(start);
+				stopped = StopsAfter(writes, pin);
+				const Settings settings{QString()};
+				QCOMPARE(settings.GetRegisteredHosts().size(), 3);
+				for(const RegisteredHost &host : settings.GetRegisteredHosts())
+				{
+					const QString number = QString::number(host.GetServerMAC().GetMAC()[5]);
+					QVERIFY2(host.GetDeviceUid().isEmpty() || host.GetDeviceUid() == "device-" + number,
+						qPrintable(QString("%1 has %2 after %3 writes").arg(number, host.GetDeviceUid()).arg(writes)));
+				}
+			}
+			QVERIFY(writes > 5);
+		}
+
 		// What a released version registers takes the place of a pairing that doesn't say whose it is
 		void APairingWithoutAnAccountIsTheOneInUse()
 		{
@@ -1290,6 +1585,27 @@ class SavedAccountsTest : public QObject
 				file.SaveConsoles({Console(1, 0, 'n')});
 			}
 			QCOMPARE(Pairings(Settings{QString()}), QString("1c:ben 1n:anna"));
+		}
+
+		// What a released version registered or deleted is only in its rows until this one has saved it
+		void BeingStoppedWhileTakingOverLosesNothingOfIt()
+		{
+			TwoAccounts();
+			{
+				VersionBefore old;
+				auto consoles = old.Consoles();
+				consoles[0] = Console(1, 0, 'n');
+				consoles.removeAt(1);
+				consoles.append(Console(9, 0, 'm'));
+				old.SaveConsoles(consoles);
+			}
+			const auto start = Everything();
+			for(int stops = 0, stopped = true; stopped; stops++)
+			{
+				Restore(start);
+				stopped = StopsAfter(stops, [&] { Settings settings{QString()}; });
+				QVERIFY2(Pairings(Settings{QString()}) == "1c:ben 1n:anna 3d:ben 9m:anna", qPrintable(QString("%1: %2").arg(stops).arg(Pairings(Settings{QString()}))));
+			}
 		}
 
 		void NoMarkStaysWithOneAccount()
@@ -1576,7 +1892,11 @@ class SavedAccountsTest : public QObject
 						std::ranges::for_each(running, close);
 						VersionBefore main;
 						const quint64 now = SavedAccounts::IdOf(main.Value("psn_account_id"));
-						auto consoles = main.Consoles();
+						// It keeps the last of each
+						QMap<HostMAC, RegisteredHost> each;
+						for(const RegisteredHost &host : main.Consoles())
+							each[host.GetServerMAC()] = host;
+						auto consoles = each.values();
 						const auto row = std::ranges::find_if(consoles, [&](const RegisteredHost &host) { return host.GetServerMAC() == Mac(static_cast<uint8_t>(console)); });
 						const int what = pick(4);
 						if(what == 0)

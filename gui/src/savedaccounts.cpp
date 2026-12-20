@@ -128,8 +128,8 @@ void SavedAccounts::Repair()
 		{
 			if(current.name.isEmpty())
 				current.name = beside.name;
-			// The app refresh token is written last of these
-			if(current.app_refresh_token.isEmpty() && (current.app_token.isEmpty() || !beside.app_refresh_token.isEmpty()))
+			// The app token is the first of these that goes, and the app refresh token is written last
+			if(current.app_token.isEmpty() || (current.app_refresh_token.isEmpty() && !beside.app_refresh_token.isEmpty()))
 			{
 				current.app_token = beside.app_token;
 				current.app_token_expiry = beside.app_token_expiry;
@@ -137,6 +137,8 @@ void SavedAccounts::Repair()
 				if(!beside.device_id.isEmpty())
 					current.device_id = beside.device_id;
 			}
+			if(current.device_id.isEmpty())
+				current.device_id = beside.device_id;
 			WriteInFile(current);
 		}
 		DropOther(current.id);
@@ -225,10 +227,25 @@ SavedAccount SavedAccounts::ReadInFile() const
 void SavedAccounts::WriteInFile(const SavedAccount &account)
 {
 	const QString id = account.id ? Base64Of(account.id) : QString();
-	// When this stops halfway, no token is there with another account's ID or with none
-	if(settings.value("settings/psn_account_id").toString() != id || !account.HasSignIn())
-		for(const char *key : {"settings/psn_refresh_token", "settings/psn_auth_token", "settings/psn_account_id"})
+	const quint64 last = InFile();
+	const bool another = settings.value("settings/psn_account_id").toString() != id;
+	const auto note = [this](quint64 whose) {
+		if(whose && settings.value(in_use_key).toULongLong() != whose)
+			SettingsWrite::Set(settings, in_use_key, whose);
+	};
+	// When this stops halfway, no token is there with another account's ID or with none. A released version can sign
+	// in somebody then, so it is also noted at each point whose the name, the device and the app tokens are.
+	if(another)
+		note(last);
+	if(another || !account.HasSignIn())
+		for(const char *key : {"settings/psn_refresh_token", "settings/psn_auth_token"})
 			SettingsWrite::Set(settings, key, QString());
+	if(another)
+	{
+		SettingsWrite::Set(settings, "settings/psn_account_id", QString());
+		ForgetLast();
+		note(account.id);
+	}
 	if(account.app_token.isEmpty() && account.app_refresh_token.isEmpty())
 	{
 		for(const char *key : {"settings/psn_app_account", "settings/psn_app_token", "settings/psn_app_token_expiry", "settings/psn_app_refresh_token"})
@@ -634,12 +651,48 @@ static void WriteRows(QSettings &settings, const QList<RegisteredHost> &hosts)
 	// What goes is taken out before anything new comes in, as each moves the others another way
 	QList<RegisteredHost> left;
 	std::ranges::copy_if(hosts, std::back_inserter(left), [&](const RegisteredHost &host) { return is_in(before, host); });
-	MoveRows(settings, before, left);
+	auto next = left.cbegin();
+	for(const RegisteredHost &row : before)
+		if(next != left.cend() && next->GetServerMAC() == row.GetServerMAC())
+			next++;
+	if(next == left.cend())
+		MoveRows(settings, before, left);
+	else
+	{
+		// Rows in another order, as after an edit by hand, get a whole copy of each behind them first
+		MoveRows(settings, before, before + left);
+		MoveRows(settings, before + left, left);
+	}
 	if(left.size() < hosts.size())
 		MoveRows(settings, left, hosts);
 	for(const QString &name : GroupsOf(settings, "registered_hosts"))
 		if(name.toInt() > hosts.size())
 			SettingsWrite::Remove(settings, "registered_hosts/" + name);
+}
+
+// What a released version registered or deleted is only in the rows, and goes beside them before they stop counting
+static void TakeOverRows(QSettings &settings, const QList<RegisteredHost> &hosts)
+{
+	const QList<RegisteredHost> rows = ReadRows(settings);
+	const auto same = [](const RegisteredHost &a, const RegisteredHost &b) {
+		return a.GetServerMAC() == b.GetServerMAC() && a.GetRPKey() == b.GetRPKey() && a.GetRPRegistKey() == b.GetRPRegistKey();
+	};
+	QMap<QString, RegisteredHost> beside;
+	const QMap<QString, QString> saved = ReadPairings(settings);
+	for(auto pairing = saved.cbegin(); pairing != saved.cend(); pairing++)
+		if(const auto host = ReadPairing(pairing.value()))
+			beside.insert(pairing.key(), *host);
+	for(const QString &name : beside.keys())
+	{
+		const HostMAC mac = beside[name].GetServerMAC();
+		if(std::ranges::none_of(rows, [&mac](const RegisteredHost &row) { return row.GetServerMAC() == mac; })
+			&& std::ranges::none_of(hosts, [&mac](const RegisteredHost &host) { return host.GetServerMAC() == mac; }))
+			SettingsWrite::Remove(settings, pairings_group + '/' + name);
+	}
+	for(const RegisteredHost &host : hosts)
+		if(std::ranges::any_of(rows, [&](const RegisteredHost &row) { return same(row, host); })
+			&& std::ranges::none_of(beside, [&](const RegisteredHost &known) { return same(known, host); }))
+			SettingsWrite::Set(settings, pairings_group + '/' + PairingName(host), PairingText(host));
 }
 
 static bool HasRows(QSettings &settings, const QList<RegisteredHost> &hosts)
@@ -664,7 +717,8 @@ void SavedPairings::Load(QSettings &settings, quint64 in_use, quint64 used_befor
 	const QList<RegisteredHost> rows = ReadRows(settings);
 	QList<RegisteredHost> known;
 	// Without the mark they were only about to be written, or no longer wanted
-	const bool counts = settings.contains(writing_key), unfinished = settings.value(writing_key).toBool();
+	// Released versions take the number of rows away while they write them, and leave a zero when there are none
+	const bool counts = settings.contains(writing_key), unfinished = settings.value(writing_key).toBool() || !settings.contains("registered_hosts/size");
 	if(counts)
 		for(const QString &text : ReadPairings(settings))
 			if(const auto host = ReadPairing(text))
@@ -761,7 +815,11 @@ void SavedPairings::Save(QSettings &settings, bool several, quint64 in_file) con
 
 	// The pairings beside the rows count from the mark on, so they are whole before it is set for the first time
 	if(had && !before.isEmpty())
+	{
+		if(finished)
+			TakeOverRows(settings, said.All());
 		SettingsWrite::Set(settings, writing_key, true);
+	}
 	if(apart)
 	{
 		for(auto pairing = wanted.cbegin(); pairing != wanted.cend(); pairing++)

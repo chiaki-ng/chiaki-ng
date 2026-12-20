@@ -48,8 +48,11 @@ Item {
         show(passcodeDialog, streams && choosingSeat === 0 && passcodeSeat > 0);
         show(controllerDialog, streams && choosingSeat === 0 && passcodeSeat === 0 && newController >= 0
             && (controllerDialog.shown || streamView.layers.top === null));
-        if (players)
+        if (players) {
             players.questionOpen = controllerDialog.shown;
+            const top = streamView.layers.top;
+            players.covered = top !== null && !["playerSettings", "account", "passcode", "newController"].includes(top.name);
+        }
     }
 
     function closeSettings() {
@@ -144,7 +147,8 @@ Item {
                 text: next > 0 ? "" : qsTr("No free seat")
                 choices: [{text: qsTr("Not now"), icon: "close"}, {text: qsTr("Player %1").arg(1), icon: "person"}]
                     .concat(next > 0 ? [{text: qsTr("Player %1").arg(next + 1), icon: "plus"}] : [])
-                initial: next > 0 ? 2 : 1
+                // One press would give another player's controller a seat of its own
+                initial: overlay.players?.newControllerUnsure ? 0 : next > 0 ? 2 : 1
                 onChoicesChanged: if (activeFocus) Qt.callLater(focusInitialItem)
                 onAnswered: (index) => {
                     if (index === 0)
@@ -165,7 +169,7 @@ Item {
         anchors {
             right: parent.right
             top: parent.top
-            topMargin: Math.min(96, parent.height / 8)
+            topMargin: Math.max(Math.min(96, parent.height / 8), overlay.streamView.clearTop(overlay.width - 28 - width))
             rightMargin: 28
         }
         width: Math.min(340, parent.width - 56)
@@ -175,6 +179,7 @@ Item {
         visible: overlay.streams && !overlay.streamView.sessionLoading && (overlay.streamView.layers.top?.rank ?? 0) < 3
             && !(overlay.streamView.menuSlides && overlay.height - overlay.streamView.streamMenuHeight < y + height)
         onHeightChanged: Chiaki.window.requestOverlayUpdate()
+        onYChanged: if (visible) Chiaki.window.requestOverlayUpdate()
 
         S.KeptRows {
             id: rows

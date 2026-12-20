@@ -21,7 +21,7 @@ class PsnSocial : public QObject
 	Q_PROPERTY(PsnInvite *party READ Party CONSTANT)
 
 	public:
-		explicit PsnSocial(QObject *parent = nullptr);
+		explicit PsnSocial(QObject *parent = nullptr, PsnMessages::Pace pace = {});
 		~PsnSocial();
 
 		PsnMessages *Messages() { return &messages; }
@@ -41,14 +41,19 @@ class PsnSocial : public QObject
 		void Use(std::optional<libchiaking::AccountId> account, std::shared_ptr<PsnService> service);
 		// While a stream runs only what can't wait is asked for
 		void SetStreaming(bool streaming) { messages.SetStreaming(streaming); alerts.SetStreaming(streaming); }
-		// Nobody is signed in any more. Calls still running end by themselves.
+		// The person signs out, or another profile opens. Calls still running end by themselves.
 		void SignOut();
+		// The sign-in ran out for good. Nothing is shown any more, but drafts and unsent replies are there again once the
+		// same account signs in. Another account, or signing out, drops them.
+		void Expire();
 		// The same, and waits for them, as the core closes next
 		void Stop();
 
 	private:
 		std::weak_ptr<const void> sign_in;
 		std::optional<libchiaking::AccountId> account;
+		// Whose replies were set aside
+		std::optional<libchiaking::AccountId> aside;
 		bool expired = false;
 		// Before what uses it, so it goes after them
 		QThreadPool pool;
@@ -58,6 +63,9 @@ class PsnSocial : public QObject
 		PsnGameInvite game;
 		PsnInvite party;
 		PsnAlerts alerts;
+
+		void Leave();
+		void ForgetAside();
 };
 
 #endif // CHIAKI_PSNSOCIAL_H

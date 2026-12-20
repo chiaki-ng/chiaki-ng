@@ -27,13 +27,15 @@ PartyVoiceChat::PartyVoiceChat(std::shared_ptr<VoiceSound> sound, SignedIn signe
 			qCWarning(chiakiGui) << "Party voice ended with problem" << static_cast<int>(*problem);
 		else
 			qCInfo(chiakiGui) << "Party voice ended";
-		const bool was_this = machine.Visit() == visit;
 		Carry(machine.End(visit, problem));
-		if(was_this && machine.EndsByItself())
-		{
-			stream_notice = Problem().isEmpty() ? tr("The voice chat ended.") : Problem();
-			emit Changed();
-		}
+		// What is said already stays
+		if(!machine.EndsByItself() || moved || !kept_reason.isEmpty())
+			return;
+		stream_notice = Problem().isEmpty() ? tr("The voice chat ended.") : Problem();
+		// A console that joined the party by itself can be why, and then hears the stream's microphone
+		if(machine.Problem() == VoiceProblem::Removed && muted_in_party)
+			keeps_stream_muted = true;
+		emit Changed();
 	});
 	connect(&visits, &PartyVisits::Idle, this, [this] {
 		// It knows the core, which can close now, unless the next one already waits for the microphone
@@ -84,6 +86,8 @@ QString PartyVoiceChat::Kind() const
 
 QString PartyVoiceChat::Problem() const
 {
+	if(!kept_reason.isEmpty())
+		return kept_reason;
 	const auto problem = machine.Problem();
 	if(!problem)
 		return {};
@@ -157,32 +161,51 @@ void PartyVoiceChat::toggleMemberMute(const QString &member)
 void PartyVoiceChat::dismiss()
 {
 	machine.Dismiss();
+	kept_reason.clear();
 	ended_in_stream = false;
+	reasonSeen();
 	Update();
 }
 
 void PartyVoiceChat::ConsoleJoined(const QString &party)
 {
-	if(!HandsOver(party))
+	// It can be over here already, as an account's other device may take its place
+	const bool was_here = !party.isEmpty() && std::exchange(moving, {}) == party && PartyId() == party
+		&& !Running() && machine.GetPhase() != PartyVoiceMachine::Phase::AskingPermission;
+	if(!HandsOver(party) && !was_here)
 		return;
-	leave();
+	machine.Leave();
+	visits.Leave();
+	moved = true;
+	ended_in_stream = false;
+	reason_seen = false;
+	keeps_stream_muted = keeps_stream_muted || muted_in_party;
 	stream_notice = tr("The voice chat is on your PS5 now.");
-	emit Changed();
+	Update();
 }
 
-QString PartyVoiceChat::StreamNotice() const
+void PartyVoiceChat::ConsoleJoins(const QString &party)
 {
-	return stream_notice.isEmpty() || !keeps_stream_muted ? stream_notice : stream_notice + " " + tr("The stream's microphone is muted.");
+	moving = HandsOver(party) ? party : QString();
+}
+
+AfterVoice PartyVoiceChat::ForStream() const
+{
+	return keeps_stream_muted ? AfterVoice::Mute : machine.EndsByItself() ? AfterVoice::Stay : AfterVoice::Restore;
 }
 
 void PartyVoiceChat::streamNoticeRead()
 {
 	stream_notice.clear();
+	reasonSeen();
 	emit Changed();
 }
 
 void PartyVoiceChat::NewStream()
 {
+	if(!reason_seen)
+		return;
+	kept_reason.clear();
 	ended_in_stream = false;
 	keeps_stream_muted = false;
 	streamNoticeRead();
@@ -190,25 +213,53 @@ void PartyVoiceChat::NewStream()
 
 void PartyVoiceChat::StreamUnmuted()
 {
-	if(std::exchange(keeps_stream_muted, false))
-		emit Changed();
+	keeps_stream_muted = false;
 }
 
-void PartyVoiceChat::AccountLeaves(const QString &account)
+// Nobody here asked for it, so somebody may still talk to the party
+void PartyVoiceChat::EndWithAccount()
+{
+	if(!machine.Running())
+		return;
+	kept_reason = tr("The voice chat ended because the account signed out.");
+	stream_notice = kept_reason;
+	machine.Leave(false);
+	visits.Leave();
+	Update();
+}
+
+void PartyVoiceChat::AccountLeaves(const QString &account, bool asked)
 {
 	if(!account.isEmpty() && account != account_id)
 		return;
+	// It ended by itself before or took the user's mute to the console, and nobody has seen that yet
+	const bool unseen = !reason_seen && !machine.Running() && (machine.EndsByItself() || !kept_reason.isEmpty() || keeps_stream_muted);
+	if(!asked)
+		EndWithAccount();
+	const bool stays = !asked || unseen;
+	if(stays)
+		kept_reason = Problem();
 	visits.Leave();
 	// What the visit still says belongs to nobody now
 	machine = {};
-	ended_in_stream = false;
+	muted_in_party = false;
+	moving.clear();
+	if(!stays)
+	{
+		ended_in_stream = false;
+		keeps_stream_muted = false;
+		stream_notice.clear();
+		kept_reason.clear();
+	}
 	this->account.reset();
 	account_id.clear();
 	Update();
 }
 
-void PartyVoiceChat::Finish(std::function<void()> finished)
+void PartyVoiceChat::Finish(std::function<void()> finished, bool asked)
 {
+	if(!asked)
+		EndWithAccount();
 	if(!visits.Busy())
 	{
 		// One that still asks for the microphone must not start later
@@ -219,7 +270,8 @@ void PartyVoiceChat::Finish(std::function<void()> finished)
 	}
 	when_finished.push_back(std::move(finished));
 	leave();
-	visits.Leave();
+	// A party that doesn't answer isn't waited for long, though the core can take some seconds more to close its connection
+	visits.FinishSoon();
 }
 
 void PartyVoiceChat::FinishNow(std::chrono::milliseconds patience)
@@ -236,6 +288,8 @@ void PartyVoiceChat::Carry(const PartyVoiceMachine::Commands &commands)
 		switch(command.kind)
 		{
 			case CommandKind::AskPermission:
+				// From here on only what becomes of this one is said
+				kept_reason.clear();
 				account = signed_in();
 				if(!account)
 				{
@@ -278,12 +332,16 @@ void PartyVoiceChat::Update()
 	{
 		ended_in_stream = true;
 		// Who had the microphone until now
-		keeps_stream_muted = stream_channel == VoiceChannel::Party;
+		keeps_stream_muted = stream_channel == VoiceChannel::Party || (!kept_reason.isEmpty() && muted_in_party);
 	}
 	if(machine.Running())
 	{
 		ended_in_stream = false;
 		keeps_stream_muted = false;
+		kept_reason.clear();
+		muted_in_party = machine.MicrophoneMuted();
+		moved = false;
+		reason_seen = false;
 		stream_notice.clear();
 	}
 	QVariantList listed;

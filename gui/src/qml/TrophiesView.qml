@@ -44,7 +44,33 @@ PageScaffold {
     function load() {
         loading = true;
         failure = "";
+        account = accountInUse();
         Chiaki.loadTrophies();
+    }
+
+    // Whose trophies these are
+    property string account
+
+    function accountInUse() {
+        const inUse = Chiaki.accounts.find(one => one.inUse);
+        return inUse ? inUse.id : "";
+    }
+
+    // Nothing of the account before stays, and what was loading for it never comes
+    function followAccount() {
+        if (accountInUse() === account && !loading) {
+            if (loadingTrophies)
+                openTitle();
+            return;
+        }
+        selected = null;
+        loadingTrophies = false;
+        detailFailure = "";
+        trophies = [];
+        titles = [];
+        summary = {};
+        mover.forget();
+        load();
     }
 
     function open(title) {
@@ -115,6 +141,7 @@ PageScaffold {
 
     Connections {
         target: Chiaki
+        function onAccountInUseChanged() { Qt.callLater(page.followAccount); }
         function onTrophiesLoaded(summary, titles, error) {
             page.loading = false;
             page.failure = error;

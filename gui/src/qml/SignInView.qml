@@ -102,12 +102,16 @@ FocusScope {
         target: signIn.qr
         function onSignedIn(online_id, account_id) {
             Chiaki.settings.remotePlayAsk = false;
+            // Another account than the one asked for is said in any case
+            const other = root.signedInText(signIn.before, signIn.adding, account_id);
             if (signIn.then) {
                 signIn.leave();
+                if (other)
+                    root.showInfoDialog(qsTr("Signed In"), other);
                 return;
             }
             root.closePage(signIn);
-            root.showInfoDialog(qsTr("Signed In"), root.signedInText(signIn.before, signIn.adding, account_id)
+            root.showInfoDialog(qsTr("Signed In"), other
                 || (online_id && !Chiaki.settings.streamerMode ? qsTr("Signed in to PlayStation Network as %1.").arg(online_id) : qsTr("Signed in to PlayStation Network.")));
         }
     }

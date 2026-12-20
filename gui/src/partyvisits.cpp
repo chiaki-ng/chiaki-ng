@@ -113,7 +113,7 @@ PartyVisits::~PartyVisits()
 	Finish();
 }
 
-void PartyVisits::Finish(std::chrono::milliseconds patience)
+void PartyVisits::FinishSoon(std::chrono::milliseconds patience)
 {
 	Leave();
 	for(const auto &one : all)
@@ -128,6 +128,11 @@ void PartyVisits::Finish(std::chrono::milliseconds patience)
 		}
 		visit->WaitOnlyUntil(left_at + patience);
 	}
+}
+
+void PartyVisits::Finish(std::chrono::milliseconds patience)
+{
+	FinishSoon(patience);
 	if(current && current->thread.joinable())
 		current->thread.join();
 }

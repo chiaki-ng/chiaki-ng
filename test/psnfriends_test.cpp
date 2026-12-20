@@ -386,7 +386,7 @@ class PsnFriendsTest : public QObject
 		// Whichever of them was asked to slow down, nothing goes out by itself
 		void APauseIsForAll()
 		{
-			pause->SlowDown();
+			pause->SlowDown(pause->Now());
 			friends->loadPictures();
 			QVERIFY(!friends->IsLoading());
 			InSession();
@@ -413,7 +413,7 @@ class PsnFriendsTest : public QObject
 		{
 			connect(game.get(), &PsnInvite::inviteChanged, this, [this] {
 				if(service->Count("session") == 1 && game->Session() == "none")
-					pause->SlowDown();
+					pause->SlowDown(pause->Now());
 			});
 			Play();
 			game->start();
@@ -611,7 +611,7 @@ class PsnFriendsTest : public QObject
 		{
 			PsnPause short_pause(1000, 100000);
 			for(int i = 0; i < 5; i++)
-				short_pause.SlowDown();
+				short_pause.SlowDown(short_pause.Now());
 			QVERIFY(short_pause.Left() <= 1000);
 		}
 
@@ -715,6 +715,57 @@ class PsnFriendsTest : public QObject
 			game->lookAgain();
 			QTRY_COMPARE(game->Session(), "found");
 			QVERIFY(game->SessionFailure().isEmpty());
+		}
+
+		// A refusal that comes late, after something asked for since was answered
+		void AnOlderRefusalStartsNoPause()
+		{
+			PsnPause one(1000, 100000);
+			one.Worked(50);
+			one.SlowDown(40);
+			QVERIFY(!one.IsOn());
+			one.SlowDown(60);
+			QVERIFY(one.IsOn());
+
+			service->Hold("friends");
+			service->friends = []() -> PsnService::Answer<std::vector<libchiaking::consoles::PsnFriend>> { return FakePsnService::Refuse(Reason::rate_limited); };
+			friends->load();
+			QTRY_COMPARE(service->Count("friends"), 1);
+			QTest::qWait(5);
+			InSession();
+			Play();
+			game->start();
+			QTRY_COMPARE(game->Session(), "found");
+			service->LetGo();
+			QTRY_COMPARE(friends->Failure(), "slowDown");
+			QVERIFY(!pause->IsOn());
+		}
+
+		// What the old sign-in still answers is for nobody
+		void ARenewedSignInAsksAgain()
+		{
+			service->IgnoreStops();
+			service->Hold("friends");
+			service->Hold("session");
+			InSession("old");
+			Play();
+			friends->load();
+			game->start();
+			QTRY_VERIFY(service->Count("friends") == 1 && service->Count("session") == 1);
+			const auto renewed = std::make_shared<FakePsnService>();
+			renewed->friends = [] { return std::vector{FakePsnService::Friend("9", "friend_nine")}; };
+			renewed->session = [](const std::string &) { return std::optional(Session{.session_id = "new"}); };
+			friends->RenewService(renewed);
+			game->RenewService(renewed);
+			QTRY_VERIFY(friends->IsLoaded() && game->Session() == "found");
+			service->LetGo();
+			pool.waitForDone();
+			QTest::qWait(30);
+			QCOMPARE(First()["name"].toString(), "friend_nine");
+			game->choose("9");
+			game->invite();
+			QTRY_VERIFY(!game->IsInviting());
+			QCOMPARE(renewed->Calls().filter("invite"), QStringList("invite new 9"));
 		}
 };
 

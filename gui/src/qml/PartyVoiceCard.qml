@@ -15,6 +15,10 @@ C.GlassPanel {
     readonly property bool live: voice.phase === "live"
     // A button that goes to a party was pressed, so the focus goes on to the controls that replace it
     property bool handOver: false
+    // Whether the list has it in sight
+    property bool inSight: true
+    readonly property bool tellsReason: visible && inSight && Chiaki.window.visibility !== Window.Minimized && !voice.busy && voice.problem.length > 0
+    onTellsReasonChanged: if (tellsReason) voice.reasonSeen()
     readonly property Item entry: muteButton.visible ? muteButton : leaveButton.visible ? leaveButton : rejoinButton.visible ? rejoinButton : startButton
     height: column.implicitHeight + 36
     radius: Theme.radiusLarge - 4

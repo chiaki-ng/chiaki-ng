@@ -189,7 +189,10 @@ class PartyVoiceMachineTest : public QObject
 		{
 			Machine machine = InParty();
 			QVERIFY(machine.ToggleMute() == Muted(true));
+			// From the moment it was asked for
+			QVERIFY(machine.MicrophoneMuted());
 			QVERIFY(machine.ToggleMute() == Muted(false));
+			QVERIFY(!machine.MicrophoneMuted());
 			QVERIFY(machine.ToggleMute() == Muted(true));
 			machine.Report(1, Live(true));
 			QVERIFY(machine.MicrophoneMuted());
@@ -261,17 +264,20 @@ class PartyVoiceMachineTest : public QObject
 			QVERIFY(!claim.Channel());
 		}
 
-		void AnEndByItselfNeverTurnsTheStreamsMicrophoneOn()
+		void TheStreamStaysMutedWhenItIsToldTo()
 		{
 			MicrophoneClaim party;
 			party.Claim(VoiceChannel::Party, Mic::On);
-			QVERIFY(!party.Claim({}, Mic::Muted, true));
+			QVERIFY(!party.Claim({}, Mic::Muted, AfterVoice::Mute));
 			QVERIFY(party.Press(Mic::Muted) == std::optional(true));
+			// Also once the voice chat is over, and from the game
+			QVERIFY(party.Claim({}, Mic::On, AfterVoice::Mute) == std::optional(false));
+			party.Claim(VoiceChannel::Game, Mic::On);
+			QVERIFY(party.Claim({}, Mic::On, AfterVoice::Mute) == std::optional(false));
 
 			// Also not by the setting that starts a stream with it
 			MicrophoneClaim early;
-			early.Claim(VoiceChannel::Party, Mic::Off);
-			QVERIFY(!early.Claim({}, Mic::Off, true));
+			QVERIFY(!early.Claim({}, Mic::Off, AfterVoice::Mute));
 			QVERIFY(!early.Start(true, Mic::Off));
 			early.Claim(VoiceChannel::Party, Mic::Off);
 			QVERIFY(!early.Start(true, Mic::Off));
@@ -281,7 +287,7 @@ class PartyVoiceMachineTest : public QObject
 			MicrophoneClaim game;
 			game.Claim(VoiceChannel::Party, Mic::Off);
 			game.Claim(VoiceChannel::Game, Mic::Off);
-			QVERIFY(!game.Claim({}, Mic::On, true));
+			QVERIFY(!game.Claim({}, Mic::On, AfterVoice::Stay));
 		}
 
 		void KnowsWhetherItsEndWasAskedFor()
@@ -314,18 +320,6 @@ class PartyVoiceMachineTest : public QObject
 			machine.Join(4, "p");
 			machine.Permission(4, false);
 			QVERIFY(!machine.EndsByItself());
-		}
-
-		void PressesUnderThePartyChangeOnlyWhatComesBack()
-		{
-			MicrophoneClaim claim;
-			QVERIFY(!claim.Claim(VoiceChannel::Party, Mic::Off));
-			QVERIFY(!claim.Press(Mic::Off));
-			QCOMPARE(claim.Own(Mic::Off), Mic::On);
-			QVERIFY(!claim.Press(Mic::Off));
-			QCOMPARE(claim.Own(Mic::Off), Mic::Muted);
-			QVERIFY(!claim.Press(Mic::Off));
-			QVERIFY(claim.Claim({}, Mic::Off) == std::optional(true));
 		}
 
 		void TheGameTurnsTheMicrophoneOnAndLeavingRestoresIt()

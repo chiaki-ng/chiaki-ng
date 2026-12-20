@@ -68,6 +68,14 @@ void QmlBackend::waitGaveUp()
 
 void QmlBackend::startStream(const ConsoleWait::Request &request)
 {
+    if (leaves_app)
+        return;
+    // Both can have come up while this waited for its account
+    if (opens_profile || session) {
+        emit error(tr("Couldn't start the stream"), opens_profile ? tr("Another profile is opening. Try again in a moment.")
+            : tr("Another stream is already starting or playing."));
+        return;
+    }
     // For what starts a stream by itself: the account the console is paired for goes with it
     if (const quint64 account = settings->OtherAccountOf(request.mac)) {
         account_changes->UseHere(account, [this, request] { startStream(request); });

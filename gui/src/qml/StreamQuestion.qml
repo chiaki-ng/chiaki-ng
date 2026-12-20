@@ -58,6 +58,7 @@ FocusScope {
         Text {
             Layout.fillWidth: true
             text: question.title
+            textFormat: Text.PlainText
             font.pixelSize: Theme.fontHeadline
             font.weight: Font.DemiBold
             color: Theme.text
@@ -67,6 +68,7 @@ FocusScope {
             Layout.fillWidth: true
             visible: text.length > 0
             text: question.text
+            textFormat: Text.PlainText
             font.pixelSize: Theme.fontCallout
             color: Theme.secondaryText
             wrapMode: Text.WordWrap
@@ -110,6 +112,7 @@ FocusScope {
                         Text {
                             width: parent.width - 28
                             text: tile.text
+                            textFormat: Text.PlainText
                             font.pixelSize: Theme.fontBody
                             font.weight: Font.DemiBold
                             color: tile.tint

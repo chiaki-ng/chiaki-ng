@@ -9,12 +9,13 @@ import "controls" as C
 
 Item {
     id: root
-    property list<Item> restoreFocusItems
     property bool initialAsk: false
     // When a page or a question last closed: holding Circle repeats it, and must not run on into the next
     property double lastBack: 0
     // Dialogs that are open, and whether a new sign-in waits for them
     property int openQuestions: 0
+    // Where the error message is, for what has to stay clear of it
+    readonly property rect errorPlace: errorPopup.visible ? Qt.rect(errorPopup.x, errorPopup.y, errorPopup.width, errorPopup.height) : Qt.rect(0, 0, 0, 0)
     property bool signInWaits: false
     // What the message at the bottom of the window takes away from the pages
     readonly property int messageHeight: errorPopup.visible && !errorPopup.overStream ? errorPopup.height + 16 : 0
@@ -32,19 +33,6 @@ Item {
             }
         }
         return "image://svg/button-%1#%2".arg(type).arg(name);
-    }
-    function grabInput(item) {
-        Chiaki.window.grabInput();
-        restoreFocusItems.push(Window.window.activeFocusItem);
-        if (item)
-            item.forceActiveFocus(Qt.TabFocusReason);
-    }
-
-    function releaseInput() {
-        Chiaki.window.releaseInput();
-        let item = restoreFocusItems.pop();
-        if (item && item.visible)
-            item.forceActiveFocus(Qt.TabFocusReason);
     }
 
     function autoRegister(auto, host, ps5) {

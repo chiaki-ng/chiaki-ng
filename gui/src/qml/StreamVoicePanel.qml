@@ -48,8 +48,16 @@ Column {
     function showPicker(shows) {
         const held = controls().some(control => control.activeFocus);
         inviting = shows;
-        if (held && running)
-            focusWanted(shows ? backButton : live ? inviteButton : muteButton);
+        if (!held || !running)
+            return;
+        const next = shows ? backButton : live ? inviteButton : muteButton;
+        focusWanted(next);
+        // The rows have other places once those that came and went are laid out
+        forceLayout();
+        Qt.callLater(() => {
+            if (next.activeFocus)
+                focusWanted(next);
+        });
     }
     // Friends can be invited only while it is live
     onLiveChanged: {
@@ -60,8 +68,9 @@ Column {
         else if (running && (inviteButton.activeFocus || controls().some(control => control.activeFocus && !control.visible)))
             focusWanted(muteButton);
     }
-    // Opens again on the voice chat
-    onVisibleChanged: if (!visible) inviting = false
+    // Opens again on the voice chat, but a question over the menu leaves it as it is
+    property bool open: true
+    onOpenChanged: if (!open) inviting = false
     Keys.onEscapePressed: (event) => {
         event.accepted = inviting;
         if (inviting)

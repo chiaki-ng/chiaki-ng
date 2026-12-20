@@ -106,8 +106,12 @@ StreamPlayers::StreamPlayers(const Setup &setup, QObject *parent)
 			stick_timer.stop();
 	});
 	claim_timer.setSingleShot(true);
+	// Early by a few milliseconds, it would release one connection of a controller without the other
+	claim_timer.setTimerType(Qt::PreciseTimer);
 	claim_timer.setInterval(static_cast<int>(MirroredClaims::window_us / 1000) + 1);
 	connect(&claim_timer, &QTimer::timeout, this, [this] {
+		// A press that only one of them made tells them apart
+		twins.Tick(chiaki_time_now_monotonic_us());
 		int claimed = -1;
 		for(const int id : claims.Release(chiaki_time_now_monotonic_us()))
 		{
@@ -115,10 +119,7 @@ StreamPlayers::StreamPlayers(const Setup &setup, QObject *parent)
 				continue;
 			// One press of the same controller; another one can press again
 			if(claimed >= 0 && twins.Alike(id, claimed))
-			{
-				Apply(couch.DontAsk(id));
 				continue;
-			}
 			if(MayPick(id))
 				chooseController(picking, id);
 			else if(picking < 0 && !blocked && couch.MayClaim(id))
@@ -126,6 +127,11 @@ StreamPlayers::StreamPlayers(const Setup &setup, QObject *parent)
 			else
 				continue;
 			claimed = id;
+			// Nor is anyone asked about its other connection, also when that question was there already
+			const QList<int> others = controllers.keys();
+			for(const int other : others)
+				if(other != id && twins.Alike(other, id))
+					Apply(couch.DontAsk(other));
 		}
 		if(claims.Waiting())
 			claim_timer.start();
@@ -165,7 +171,7 @@ QSet<int> StreamPlayers::PlayerOne() const
 
 bool StreamPlayers::MayNavigate(int id) const
 {
-	return !available || couch.Navigators(question_open, settings_seat).contains(id);
+	return !available || couch.Navigators(question_open, settings_seat, covered).contains(id);
 }
 
 int StreamPlayers::Waiting(State state) const
@@ -187,6 +193,16 @@ int StreamPlayers::GetNewController() const
 {
 	// One question at a time, and not while a controller is chosen from the list, where it shows up
 	return available && picking < 0 && asked >= 0 && asked == couch.Asking() ? asked : -1;
+}
+
+bool StreamPlayers::IsNewControllerUnsure() const
+{
+	const int id = GetNewController();
+	const CouchPad *pad = couch.Pad(id);
+	return pad && std::ranges::any_of(seated, [&](int other) {
+		const CouchPad *taken = couch.Pad(other);
+		return taken && taken->key == pad->key && !twins.Distinct(id, other);
+	});
 }
 
 QString StreamPlayers::VidPid(int seat) const
@@ -301,9 +317,7 @@ void StreamPlayers::SetPicking(int seat)
 
 bool StreamPlayers::MayPick(int id) const
 {
-	if(picking < 0 || couch.Holder(id) > 0)
-		return false;
-	if(std::ranges::any_of(openers, [this, id](int opener) { return id == opener || twins.Alike(id, opener); }))
+	if(picking < 0 || openers.contains(id) || couch.Holder(id) > 0)
 		return false;
 	const QList<CouchSeats::Option> options = couch.Options(picking);
 	return std::ranges::any_of(options, [id](const CouchSeats::Option &option) { return option.pad.id == id && option.available; });
@@ -321,6 +335,12 @@ void StreamPlayers::SetSettingsSeat(int seat)
 void StreamPlayers::SetQuestionOpen(bool open)
 {
 	if(std::exchange(question_open, open) != open)
+		emit NavigatorsChanged();
+}
+
+void StreamPlayers::SetCovered(bool next)
+{
+	if(std::exchange(covered, next) != next)
 		emit NavigatorsChanged();
 }
 
@@ -516,18 +536,36 @@ void StreamPlayers::Sync(const QSet<int> &inputs)
 
 void StreamPlayers::CheckCopies()
 {
+	const QHash<int, uint32_t> lone = twins.TakeLone();
+	QList<int> first = couch.PlayerOne();
+	// Those that were taken would be there again if they weren't copies
+	for(auto copy = couch.Copies().keyBegin(); copy != couch.Copies().keyEnd(); ++copy)
+		if(couch.Holder(*copy) <= 0)
+			first.append(*copy);
 	QMap<int, int> copies;
 	for(auto it = controllers.keyBegin(); it != controllers.keyEnd(); ++it)
 		for(const int other : std::as_const(seated))
-			if(couch.Holder(*it) <= 0 && twins.Twins(*it, other))
+			if(couch.Holder(*it) <= 0 && twins.Twins(*it, other, first == QList<int>{*it} ? ControllerTwins::needed_for_only : ControllerTwins::needed))
+			{
 				copies[*it] = other;
+				first.removeAll(*it);
+			}
 	const QMap<int, int> before = couch.Copies();
 	if(copies == before)
 		return;
 	Apply(couch.SetCopies(copies));
+	for(auto it = copies.keyBegin(); it != copies.keyEnd(); ++it)
+		// The microphone is player one's
+		if(Controller *controller = before.contains(*it) ? nullptr : controllers.value(*it))
+			controller->SetDualsenseMic(false, false);
 	for(auto it = before.keyBegin(); it != before.keyEnd(); ++it)
-		if(controllers.contains(*it) && !IsSeated(*it))
-			emit Released(*it);
+	{
+		if(!controllers.contains(*it) || IsSeated(*it))
+			continue;
+		emit Released(*it);
+		if(lone.contains(*it) && couch.Holder(*it) == 0)
+			emit PressedLate(*it, lone[*it]);
+	}
 }
 
 void StreamPlayers::LetGo(Controller *controller)

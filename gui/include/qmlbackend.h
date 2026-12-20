@@ -311,8 +311,8 @@ public:
     // The invitations were seen, so the badge counts only ones that arrive later
     Q_INVOKABLE void markInvitationsSeen();
     // Signs the account in use out: the core drops it, and its games, trophies and invitations go with it
-    Q_INVOKABLE void signOut();
-    Q_INVOKABLE void signOutAccount(const QString &id);
+    // Empty for a sign-in whose account isn't known
+    Q_INVOKABLE void signOut(const QString &id);
     // Changes to another account of this profile; false with an error shown while something needs the one in use
     Q_INVOKABLE bool useAccount(const QString &id);
     // The answer to otherAccountRequested: changes to the account and streams from the console
@@ -471,6 +471,8 @@ private:
     std::unique_ptr<PartyVoiceChat> party_voice;
     // Once the voice chat has left
     bool opens_profile = false;
+    // Quits once the voice chat has left
+    bool leaves_app = false;
     // After the core, which its calls run on
     PsnSocial social;
     void updateSocial();

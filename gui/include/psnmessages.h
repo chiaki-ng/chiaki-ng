@@ -13,8 +13,9 @@
 #include <QTimer>
 #include <QVariantList>
 
-#include <functional>
+#include <algorithm>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -117,6 +118,9 @@ class PsnMessages : public QObject
 			int longest_pause_ms = 15 * 60000;
 			// A conversation read longer ago is read again before a reply goes out
 			int trust_ms = 30000;
+			// What PlayStation Network answers may lack a message for a while. Only a read that was asked for this long
+			// after a reply went out shows that it didn't arrive.
+			int settle_ms = 10000;
 		};
 
 		explicit PsnMessages(QThreadPool *pool, QObject *parent = nullptr);
@@ -125,8 +129,13 @@ class PsnMessages : public QObject
 		// Another account, or none: everything of the one before is gone at once
 		void SetService(std::shared_ptr<PsnService> service);
 		// The same account with a renewed sign-in, so what is there stays
-		// The same account with a renewed sign-in
 		void RenewService(std::shared_ptr<PsnService> service);
+
+		// Before the account goes for now, as its sign-in ran out: keeps its drafts and replies out of sight, until
+		// they are taken back for the same account or forgotten
+		void SetAside();
+		void TakeBack();
+		void ForgetAside() { aside.clear(); }
 
 		bool IsAvailable() const { return service != nullptr; }
 		QVariantList Conversations() const;
@@ -134,6 +143,8 @@ class PsnMessages : public QObject
 		bool IsListed() const { return listed; }
 		QString ListFailure() const { return list_failure; }
 		QString OpenKey() const { return open_key; }
+		QString OpenGroup() const { return QString::fromStdString(open_group); }
+		QString OpenThread() const { return QString::fromStdString(open_thread); }
 		QString Title() const { return title; }
 		ChatMessagesModel *Messages() { return &chat; }
 		bool IsReading() const { return read_call.IsRunning(); }
@@ -190,6 +201,8 @@ class PsnMessages : public QObject
 			QString failed_before;
 			// It may have arrived although no answer came
 			bool unsure = false;
+			// When it went out last without an answer
+			qint64 tried_ms = 0;
 			// The messages that were there before it, and with them those that are known to be other replies
 			QSet<QString> before;
 			QSet<QString> known;
@@ -222,10 +235,12 @@ class PsnMessages : public QObject
 			bool unknown = false;
 			// Nothing went out, as the conversation couldn't be read before
 			bool held_back = false;
+			// It went out, or was about to
+			bool tried = false;
 			// What was read before sending
 			std::optional<libchiaking::messages::ChatThread> read;
 			qint64 read_ms = 0;
-			// By the pause's clock
+			// By the pause's clock, when the last request was made
 			qint64 asked = 0;
 		};
 
@@ -243,6 +258,7 @@ class PsnMessages : public QObject
 		static int Rivals(const Talk &talk, const Outgoing &reply);
 		void SendOnceMore(int id, bool anyway);
 		void SendWaiting();
+		void SendNow(Talk &talk, Outgoing &reply, bool anyway);
 		void StopLooking();
 		void MarkRead();
 		void NameWriters();
@@ -250,7 +266,7 @@ class PsnMessages : public QObject
 		void StartSending(Outgoing &reply);
 		void FinishSending(const QString &key, Sent sent);
 		// Notes whether PlayStation Network asked to slow down, and names the failure
-		QString Failed(const libchiaking::users::Unanswered &why);
+		QString Failed(const libchiaking::users::Unanswered &why, qint64 asked);
 		void Worked(qint64 asked);
 		void ReadArrivals();
 		void ScheduleArrivals();
@@ -279,15 +295,25 @@ class PsnMessages : public QObject
 		QSet<QString> only_here;
 		// A reply arrived without its id, so the conversation has to be read before another can go
 		bool read_first = false;
-		// The reply to send again once the conversation has been read
-		int again = 0;
-		// Whether it goes out although it may have arrived
-		bool again_anyway = false;
+		// The replies to send again, one after the other, once the conversation has been read and enough time has
+		// passed to find them in it
+		struct Wanted
+		{
+			int id;
+			// It goes out although it may have arrived
+			bool anyway;
+		};
+		std::vector<Wanted> again;
+		QTimer again_timer;
+		bool IsWanted(int id) const { return std::ranges::contains(again, id, &Wanted::id); }
+		// How long it has to wait still
+		qint64 WaitFor(const Wanted &wanted, const Outgoing &reply) const;
 		// When PlayStation Network was asked for what is shown
 		qint64 thread_read_ms = 0;
 		PsnCall read_call;
 		PsnCall older_call;
 		std::map<QString, std::unique_ptr<Talk>> talks;
+		std::map<QString, std::unique_ptr<Talk>> aside;
 		int last_id = 0;
 		// The newest message read in each conversation, which the list may not know yet
 		QHash<QString, std::string> seen;

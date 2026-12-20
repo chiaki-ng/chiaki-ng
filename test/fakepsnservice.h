@@ -99,10 +99,12 @@ class FakePsnService : public PsnService
 
 		// Tells what arrives from a test, until told to stop or it ends
 		std::optional<Reason> watch_fails;
+		void FailWatch(std::optional<Reason> why) { QMutexLocker lock(&mutex); watch_fails = why; }
 		void Arrive(std::function<void(libchiaking::consoles::AlertWatcher &)> news) { QMutexLocker lock(&mutex); arriving.append(std::move(news)); }
-		void ArriveMessage(const std::string &sender, const std::string &group = "g", const std::string &thread = "t")
+		// In the conversation with the sender, or in the one given
+		void ArriveMessage(const std::string &sender, const std::string &group = {}, const std::string &thread = "t")
 		{
-			Arrive([=](auto &watcher) { watcher.on_message({sender, group, thread}); });
+			Arrive([=](auto &watcher) { watcher.on_message({sender, group.empty() ? "with " + sender : group, thread}); });
 		}
 		void ArriveInvitation(const std::string &sender, const std::string &session)
 		{

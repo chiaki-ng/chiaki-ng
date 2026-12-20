@@ -11,16 +11,17 @@ Item {
     property bool busy: false
     implicitHeight: Math.max(busy ? 40 : 0, words.implicitHeight + 16)
 
-    BusyIndicator {
-        id: wheel
+    // Gone while nobody sees it, as one that is only hidden never finishes fading out
+    Loader {
         x: 10
-        width: 28
-        height: 28
-        padding: 0
         anchors.verticalCenter: parent.verticalCenter
-        visible: line.busy
-        running: visible
-        Material.accent: Theme.accent
+        active: line.busy && line.visible
+        sourceComponent: BusyIndicator {
+            implicitWidth: 28
+            implicitHeight: 28
+            padding: 0
+            Material.accent: Theme.accent
+        }
     }
     Text {
         id: words

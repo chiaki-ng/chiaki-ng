@@ -35,6 +35,17 @@ enum class VoiceChannel
 	Game,
 };
 
+// What becomes of a stream's microphone once the voice chat is over
+enum class AfterVoice
+{
+	// As the user had it before
+	Restore,
+	// As it is now
+	Stay,
+	// Off until the user turns it on, as somebody may still talk to the party or was muted there
+	Mute,
+};
+
 // One party voice chat after another: asking for the microphone, joining, being in it, leaving and how it ended.
 //
 // Everything that comes back later carries the number of the visit it belongs to, so that news of one that was
@@ -96,7 +107,8 @@ class PartyVoiceMachine
 		Commands Permission(uint64_t visit, bool granted);
 		Commands Report(uint64_t visit, const Status &status);
 		Commands End(uint64_t visit, std::optional<VoiceProblem> problem);
-		Commands Leave();
+		// asked is false when it isn't the user who wants that
+		Commands Leave(bool asked = true);
 		// Flips what was asked for last, or what was reported when nothing is on its way
 		Commands ToggleMute();
 		Commands ToggleMemberMute(uint64_t member);

@@ -129,8 +129,10 @@ bool CouchSeats::InUse() const
 	return used || Taken() > 0 || std::ranges::any_of(pads, [this](const CouchPad &pad) { return Reserved(pad.id); });
 }
 
-QSet<int> CouchSeats::Navigators(bool question_open, int settings_seat) const
+QSet<int> CouchSeats::Navigators(bool question_open, int settings_seat, bool covered) const
 {
+	if(covered)
+		return Shared(PlayerOne());
 	if(const int device = Asking(); device >= 0 && question_open)
 		return {device};
 	const QList<int> first = PlayerOne();
@@ -754,6 +756,8 @@ void ControllerTwins::Tick(uint64_t now_us)
 		if(std::ranges::none_of(pair.open, [now_us](const Press &press) { return now_us > press.at + window_us; }))
 			continue;
 		pair.distinct = true;
+		for(const Press &press : std::as_const(pair.open))
+			lone[press.device] |= press.button;
 		pair.open.clear();
 	}
 }

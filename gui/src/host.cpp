@@ -72,8 +72,14 @@ void RegisteredHost::SaveToSettings(QSettings *settings) const
 	SettingsWrite::Set(*settings, "rp_key", QByteArray((const char *)rp_key, sizeof(rp_key)));
 	SettingsWrite::Set(*settings, "console_pin", console_pin);
 	SettingsWrite::Set(*settings, "account_id", account_id);
+	// Released versions move consoles to other rows and leave these two where they were. Until both are this
+	// console's, they are nobody's
+	const QByteArray mine((const char *)server_mac.GetMAC(), 6);
+	if(settings->value("device_of").toByteArray() != mine)
+		SettingsWrite::Set(*settings, "device_of", QByteArray("-"));
 	SettingsWrite::Set(*settings, "device_uid", device_uid);
 	SettingsWrite::Set(*settings, "last_address", last_address);
+	SettingsWrite::Set(*settings, "device_of", mine);
 	// Last, as until then the row can be another console's, see MoveRows
 	SettingsWrite::Set(*settings, "server_nickname", server_nickname);
 	SettingsWrite::Set(*settings, "server_mac", QByteArray((const char *)server_mac.GetMAC(), 6));
@@ -100,8 +106,11 @@ RegisteredHost RegisteredHost::LoadFromSettings(QSettings *settings)
 		memcpy(r.rp_key, rp_key.constData(), sizeof(r.rp_key));
 	r.console_pin = settings->value("console_pin").toString();
 	r.account_id = settings->value("account_id").toULongLong();
-	r.device_uid = settings->value("device_uid").toString();
-	r.last_address = settings->value("last_address").toString();
+	if(const auto device_of = settings->value("device_of").toByteArray(); device_of.isEmpty() || device_of == server_mac)
+	{
+		r.device_uid = settings->value("device_uid").toString();
+		r.last_address = settings->value("last_address").toString();
+	}
 	return r;
 }
 

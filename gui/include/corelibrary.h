@@ -72,8 +72,6 @@ class CoreLibrary : public QObject
 		// PsnUser() is another one now, or none: another account is in use, or it signed in again. To follow the
 		// account in use connect to this and not to Settings, whose signal can come before PsnUser() is right.
 		void PsnUserChanged();
-
-	signals:
 		// Another user is signed in to the core, or the same one anew, or nobody is
 		void SignInLoaded();
 

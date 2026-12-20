@@ -7,7 +7,7 @@ QtObject {
     property string name
     property bool open: false
     // Higher ones cover lower ones; of equals the one opened last is on top
-    property int rank: 0
+    property real rank: 0
     property int order: 0
     readonly property bool onTop: layers.top === layer
     // Its window, where it has one of its own

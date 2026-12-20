@@ -21,9 +21,23 @@ PageScaffold {
     property string registering
     property string progress
 
+    // Whose consoles these are
+    property string account
+
+    function accountInUse() {
+        const inUse = Chiaki.accounts.find(one => one.inUse);
+        return inUse ? inUse.id : "";
+    }
+
+    function followAccount() {
+        if (accountInUse() !== account || loading)
+            load();
+    }
+
     function load() {
         loading = true;
         failure = "";
+        account = accountInUse();
         consoles = [];
         Chiaki.listAccountConsoles(ps5);
     }
@@ -69,6 +83,7 @@ PageScaffold {
 
     Connections {
         target: Chiaki
+        function onAccountInUseChanged() { Qt.callLater(page.followAccount); }
         function onAccountConsolesListed(ps5, consoles, error) {
             if (ps5 !== page.ps5)
                 return;

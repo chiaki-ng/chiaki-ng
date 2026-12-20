@@ -97,6 +97,15 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/playfailure.cpp
 	../gui/src/streamhistory.cpp
 	../gui/src/microphoneclaim.cpp
+	../gui/src/partyvoicestream.cpp
+	../gui/src/partyvoice.cpp
+	../gui/src/partyvoicemachine.cpp
+	../gui/src/partyvisits.cpp
+	../gui/src/voiceaudio.cpp
+	../gui/src/echocanceller.cpp
+	../gui/include/partyvoice.h
+	../gui/include/partyvisits.h
+	../gui/include/voiceaudio.h
 	../gui/src/streamsession.cpp
 	../gui/src/couchseats.cpp
 	../gui/src/streamplayers.cpp
@@ -246,7 +255,7 @@ set_target_properties(chiaki-ui-harness PROPERTIES AUTOMOC ON AUTORCC ON)
 target_compile_features(chiaki-ui-harness PRIVATE cxx_std_23)
 target_include_directories(chiaki-ui-harness PRIVATE ui ../gui/include)
 target_compile_definitions(chiaki-ui-harness PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
-target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Qt::Qml Qt::Quick Qt::QuickControls2 Qt::Svg Qt::Widgets
+target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Qt::Network Qt::Qml Qt::Quick Qt::QuickControls2 Qt::Svg Qt::Widgets
 	libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking PkgConfig::LIBPLACEBO
 	FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 qrcodegen)
 add_test(NAME chiaki-ui-load COMMAND chiaki-ui-harness --load-all)

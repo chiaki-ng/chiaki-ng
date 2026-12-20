@@ -126,7 +126,7 @@ PartyVoiceMachine::Commands PartyVoiceMachine::End(uint64_t visit, std::optional
 	return {};
 }
 
-PartyVoiceMachine::Commands PartyVoiceMachine::Leave()
+PartyVoiceMachine::Commands PartyVoiceMachine::Leave(bool asked)
 {
 	if(phase == Phase::AskingPermission)
 	{
@@ -136,7 +136,7 @@ PartyVoiceMachine::Commands PartyVoiceMachine::Leave()
 	if(!Running())
 		return {};
 	phase = Phase::Leaving;
-	asked_to_leave = true;
+	asked_to_leave = asked;
 	return {{.kind = Command::Kind::Stop, .visit = visit}};
 }
 

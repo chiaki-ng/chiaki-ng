@@ -115,6 +115,83 @@ class PsnSocialTest : public QObject
 			QCOMPARE(made, 2);
 			QVERIFY(messages.IsAvailable());
 		}
+
+		// The sign-in runs out for good: what was written waits for its account alone, out of sight
+		void RepliesWaitForTheSameAccount_data()
+		{
+			QTest::addColumn<QString>("then");
+			QTest::addColumn<bool>("kept");
+			QTest::newRow("same account") << "1" << true;
+			QTest::newRow("nobody, then the same") << "nobody" << true;
+			QTest::newRow("its id first, then its sign-in") << "id" << true;
+			QTest::newRow("another account") << "2" << false;
+			QTest::newRow("another id") << "id2" << false;
+			QTest::newRow("signed out") << "out" << false;
+		}
+		void RepliesWaitForTheSameAccount()
+		{
+			QFETCH(QString, then);
+			QFETCH(bool, kept);
+			const auto service = std::make_shared<FakePsnService>();
+			service->conversations = [] { return std::vector{FakePsnService::Conversation{.group_id = "g", .thread_id = "t"}}; };
+			service->thread = [](const std::string &) { return FakePsnService::ChatThread{{FakePsnService::Message("a", "hi", 1)}, true}; };
+			service->send = [](const std::string &) -> PsnService::Answer<FakePsnService::ChatMessage> { return FakePsnService::Refuse(FakePsnService::Reason::unavailable); };
+			PsnSocial social(nullptr, {.settle_ms = 0});
+			auto &messages = *social.Messages();
+			const auto open = [&] {
+				messages.open("g", "t", "x");
+				QTRY_VERIFY(messages.IsReady());
+			};
+			social.Use(Account("1"), service);
+			open();
+			messages.SetDraft("lost");
+			messages.send();
+			QTRY_VERIFY(!messages.IsSending());
+			// This one has gone out as the sign-in ends
+			service->Hold("send");
+			messages.SetDraft("going");
+			messages.send();
+			QTRY_COMPARE(service->Count("send"), 2);
+			messages.SetDraft("draft");
+
+			social.Use(Account("1"), nullptr);
+			social.Expire();
+			service->LetGo();
+			QVERIFY(!messages.IsAvailable());
+			QVERIFY(messages.Draft().isEmpty());
+			QVERIFY(messages.Unsent().isEmpty());
+			QVERIFY(messages.Conversations().isEmpty());
+
+			if(then == "nobody")
+				social.Use({}, nullptr);
+			else if(then == "id")
+				social.Use(Account("1"), nullptr);
+			else if(then == "id2")
+				social.Use(Account("2"), nullptr);
+			else if(then == "out")
+				social.SignOut();
+			else if(then == "2")
+			{
+				social.Use(Account("2"), service);
+				open();
+				QVERIFY(messages.Draft().isEmpty());
+				QVERIFY(messages.Unsent().isEmpty());
+			}
+			social.Use(Account("1"), service);
+			open();
+			QCOMPARE(messages.Draft(), kept ? QString("draft") : QString());
+			QCOMPARE(messages.Unsent().size(), kept ? 2 : 0);
+			if(!kept)
+				return;
+			// Both are looked for before they go out again
+			service->thread = [](const std::string &) { return FakePsnService::ChatThread{{FakePsnService::Message("a", "hi", 1),
+				FakePsnService::Message("b", "lost", 2, true), FakePsnService::Message("c", "going", 3, true)}, true}; };
+			const int sent = service->Count("send");
+			for(const auto &reply : messages.Unsent())
+				messages.sendAgain(reply.toMap()["id"].toInt());
+			QTRY_VERIFY(messages.Unsent().isEmpty());
+			QCOMPARE(service->Count("send"), sent);
+		}
 };
 
 QTEST_GUILESS_MAIN(PsnSocialTest)

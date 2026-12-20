@@ -52,11 +52,17 @@ class AccountChanges : public QObject
 			std::function<void(quint64 account)> sign_out;
 			// Asks for what belongs to the account in use now
 			std::function<void()> refresh;
+			// The sign-in of the account in use runs out, which is no reason to delete what they haven't sent yet.
+			// Comes while that account is still in use
+			std::function<void()> expired = {};
 		};
 		// Holds each change of the account in use up until it calls go_on, for what has to end first and takes
 		// a while, such as a voice chat. More changes wait their turn. When nothing is set, none is held up.
 		using GoOn = std::function<void()>;
 		std::function<void(const GoOn &go_on)> wait_before;
+		// Whether somebody here asked for the change that is being made or waits, for wait_before and forget. Not when
+		// PlayStation refuses a sign-in, or another copy of the app signs the account out
+		bool IsAskedFor() const { return asked_for; }
 
 		AccountChanges(Settings *settings, Parts parts, QObject *parent = nullptr);
 		// For another profile. Changes that still wait were for the last one.
@@ -87,15 +93,21 @@ class AccountChanges : public QObject
 
 	private:
 		bool MayChange(const QString &why);
-		void Do(const std::function<void()> &change);
+		void Do(const std::function<void()> &change, bool asked = true);
 		void Next();
 		void Change(const std::function<void()> &change, bool refresh = true);
 
 		Settings *settings;
 		QMetaObject::Connection follows;
 		Parts parts;
-		QList<std::function<void()>> changes;
+		struct Waiting
+		{
+			std::function<void()> change;
+			bool asked;
+		};
+		QList<Waiting> changes;
 		bool changing = false;
+		bool asked_for = true;
 		// Who signs out once it is their turn
 		QList<quint64> leaving;
 		// Whose things are loaded

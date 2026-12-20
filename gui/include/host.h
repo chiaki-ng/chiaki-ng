@@ -56,7 +56,7 @@ static bool operator==(const HiddenHost &a, const HiddenHost &b)	{ return (a.Get
 class RegisteredHost
 {
 	private:
-		ChiakiTarget target;
+		ChiakiTarget target = CHIAKI_TARGET_PS4_UNKNOWN;
 		QString ap_ssid;
 		QString ap_bssid;
 		QString ap_key;

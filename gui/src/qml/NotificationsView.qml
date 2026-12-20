@@ -32,8 +32,9 @@ PageScaffold {
     readonly property var alerts: Chiaki.social.alerts
     readonly property bool listsAlerts: true
 
-    // Also while a conversation opened from here is in front
     Component.onDestruction: alerts.setListShown(false)
+    // Nor is it seen behind another page, such as a conversation opened here
+    StackView.onDeactivating: alerts.setListShown(false)
     StackView.onActivated: {
         alerts.setListShown(true);
         Chiaki.loadInvitations();
@@ -56,9 +57,11 @@ PageScaffold {
     Component.onCompleted: shown = all()
     // Invitations and messages together, newest first
     function all() {
-        const messages = alerts.entries.map(entry => ({key: entry.key, message: true, inviter: entry.sender, sent: entry.sent,
+        const messages = alerts.entries.map(entry => ({key: entry.key, message: true, inviter: entry.sender, others: entry.others, sent: entry.sent,
             count: entry.count, group: entry.group, thread: entry.thread}));
-        const list = Chiaki.invitations.concat(messages).sort((a, b) => b.sent - a.sent);
+        const either = Chiaki.invitations.concat(messages);
+        // Those from the same moment keep their order, which sorting alone doesn't promise
+        const list = either.map((entry, i) => i).sort((a, b) => either[b].sent - either[a].sent || a - b).map(i => either[i]);
         // Muting is offered once for everybody
         const senders = new Set();
         return list.map(entry => {
@@ -71,30 +74,38 @@ PageScaffold {
         const next = all();
         if (JSON.stringify(shown) === JSON.stringify(next))
             return;
-        const key = focusedKey;
+        const before = focusedRow ? focusedRow.modelData : null;
+        const was = focusedRow ? focusedRow.controls.findIndex(control => control.activeFocus) : -1;
+        const muting = focusedRow !== null && focusedRow.controls[was] === focusedRow.muteControl;
         shown = next;
-        // New rows take the place of the old: back to the invitation that had the focus, wherever it is now
-        const at = shown.findIndex(invitation => invitation.key === key);
+        if (!before)
+            return;
+        // New rows take the place of the old: back to the control that had the focus, wherever its row is now.
+        // At once, as another change may follow before anything else happens.
+        let at = muting ? shown.findIndex(entry => entry.mutes && entry.inviter === before.inviter) : -1;
+        if (at < 0)
+            at = shown.findIndex(entry => entry.key === before.key);
         if (at < 0)
             return;
         list.positionViewAtIndex(at, ListView.Contain);
-        Qt.callLater(() => {
-            const row = list.itemAtIndex(at);
-            if (row)
-                mover.take(mover.enter(row, mover.stops(row), mover.rectOf(row)));
-        });
+        const row = list.itemAtIndex(at);
+        if (!row)
+            return;
+        const control = row.controls[was];
+        mover.take(control && control.visible && control.enabled ? control : row.focusEntry);
     }
 
     // The console each invitation would be joined on, where another than the first was chosen
     property var targets: ({})
-    // The invitation with the focus, for the Square button
-    readonly property string focusedKey: {
+    // The row with the focus, and its invitation for the Square button
+    readonly property Item focusedRow: {
         for (let p = mover.focused; p; p = p.parent) {
             if (p.isInvitation === true)
-                return p.modelData.key;
+                return p;
         }
-        return "";
+        return null;
     }
+    readonly property string focusedKey: focusedRow ? focusedRow.modelData.key : ""
     Keys.onNoPressed: dismiss(focusedKey)
     Keys.onDeletePressed: dismiss(focusedKey)
 
@@ -191,6 +202,7 @@ PageScaffold {
                 width: parent.width
                 offered: page.offersVoice || Chiaki.partyVoice.busy
                 visible: offered
+                inSight: list.contentY < 40 - parent.height
                 mover: page.mover
                 Component.onCompleted: page.voiceCard = card
             }
@@ -225,6 +237,8 @@ PageScaffold {
             readonly property bool isInvitation: true
             readonly property bool focusGroup: true
             readonly property Item focusEntry: joinButton.visible && joinButton.enabled ? joinButton : voiceButton.visible ? voiceButton : replyButton.visible ? replyButton : dismissButton
+            readonly property var controls: [target, joinButton, voiceButton, replyButton, muteButton, dismissButton]
+            readonly property Item muteControl: muteButton
             readonly property bool isMessage: modelData.message === true
             readonly property bool isMuted: page.alerts.muted.includes(modelData.inviter)
             readonly property bool busy: page.joining === modelData.key
@@ -267,9 +281,18 @@ PageScaffold {
                     Layout.fillWidth: true
                     spacing: 3
                     Label {
+                        id: writer
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: Chiaki.settings.streamerMode ? qsTr("A friend") : row.modelData.inviter || qsTr("A friend")
+                        // The name gives way to the words around it, wherever they stand
+                        readonly property string others: qsTr("%1 and others")
+                        FontMetrics {
+                            id: metrics
+                            font: writer.font
+                        }
+                        readonly property string who: Chiaki.settings.streamerMode ? qsTr("A friend") : row.modelData.inviter || qsTr("A friend")
+                        text: !row.modelData.others ? who
+                            : others.arg(metrics.elidedText(who, Text.ElideRight, Math.max(0, Math.floor(width - metrics.advanceWidth(others.arg(""))) - 2)))
                         font.pixelSize: Theme.fontBody
                         font.weight: Font.DemiBold
                         color: Theme.text
@@ -355,6 +378,7 @@ PageScaffold {
                         onClicked: root.showConversation(row.modelData.group, row.modelData.thread, row.modelData.inviter)
                     }
                     C.IconButton {
+                        id: muteButton
                         visible: row.modelData.mutes === true
                         iconName: row.isMuted ? "bell" : "mute"
                         name: row.isMuted ? qsTr("Unmute") : qsTr("Mute")
