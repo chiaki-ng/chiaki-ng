@@ -15,6 +15,7 @@ appdir
 /ffmpeg*
 /Chiaki
 /SDL2-*
+/SDL3-*
 /opus*
 /ffmpeg*
 /libplacebo*
@@ -39,3 +40,14 @@ chiaki.conf
 .cache/
 *.vscode
 site/
+
+# Assistant and editor files kept out of the repository
+.claude/
+.agents/
+.codex/
+.cursor/
+.windsurf/
+.aider*
+AGENTS.md
+CLAUDE.md
+GEMINI.md
