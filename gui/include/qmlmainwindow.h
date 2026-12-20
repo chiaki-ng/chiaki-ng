@@ -58,6 +58,8 @@ class QmlMainWindow : public QWindow
     Q_OBJECT
     Q_PROPERTY(bool hasVideo READ hasVideo NOTIFY hasVideoChanged)
     Q_PROPERTY(int droppedFrames READ droppedFrames NOTIFY droppedFramesChanged)
+    Q_PROPERTY(QString frameCadence READ frameCadence NOTIFY frameCadenceChanged)
+    Q_PROPERTY(int repeatedFramesDropped READ repeatedFramesDropped NOTIFY repeatedFramesDroppedChanged)
     Q_PROPERTY(bool keepVideo READ keepVideo WRITE setKeepVideo NOTIFY keepVideoChanged)
     Q_PROPERTY(bool loadingTransitionComplete READ loadingTransitionComplete NOTIFY loadingTransitionCompleteChanged)
     Q_PROPERTY(VideoMode videoMode READ videoMode WRITE setVideoMode NOTIFY videoModeChanged)
@@ -111,6 +113,12 @@ public:
     bool hasVideo() const;
     int droppedFrames() const;
     void increaseDroppedFrames();
+    // short label for the detected game frame cadence, e.g. "1:2" for a 30 fps game in a 60 fps stream
+    QString frameCadence() const;
+    // repeated frames dropped during the last second
+    int repeatedFramesDropped() const;
+    // called from the frame thread for every decoded frame
+    void noteFrameCadence(int cadence_mode, bool dropped_repeat);
 
     bool directStream() const;
     int runtimeRendererBackend() const { return static_cast<int>(render_backend); }
@@ -172,6 +180,8 @@ public slots:
 signals:
     void hasVideoChanged();
     void droppedFramesChanged();
+    void frameCadenceChanged();
+    void repeatedFramesDroppedChanged();
     void keepVideoChanged();
     void videoModeChanged();
     void zoomFactorChanged();
@@ -315,6 +325,10 @@ private:
     RenderBackend render_backend = RenderBackend::Vulkan;
     int grab_input = 0;
     int dropped_frames = 0;
+    int frame_cadence_mode = 0;
+    int repeated_frames_dropped = 0;
+    QAtomicInteger<int> frame_cadence_mode_current = 0;
+    QAtomicInteger<int> repeated_frames_dropped_current = 0;
     bool is_window_adjustable = false;
     bool is_stream_window_adjustable = false;
     QAtomicInteger<int> dropped_frames_current = 0;

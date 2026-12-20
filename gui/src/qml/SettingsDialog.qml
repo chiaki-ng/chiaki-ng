@@ -995,6 +995,23 @@ DialogView {
 
                     Label {
                         Layout.alignment: Qt.AlignRight
+                        text: qsTr("Repeated Frames:")
+                    }
+
+                    C.ComboBox {
+                        Layout.preferredWidth: 400
+                        model: [qsTr("Show"), qsTr("Drop (30 fps games, experimental)")]
+                        currentIndex: Chiaki.settings.dropRepeatedFrames ? 1 : 0
+                        onActivated: index => Chiaki.settings.dropRepeatedFrames = index === 1
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        text: qsTr("(Show)")
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
                         text: qsTr("Renderer Backend:")
                     }
 

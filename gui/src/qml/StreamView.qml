@@ -445,6 +445,50 @@ Item {
                         font.pixelSize: 18
                     }
                 }
+
+                Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: qsTr("frame cadence")
+                    font.pixelSize: 15
+                    opacity: Chiaki.session ? 1 : 0
+                    visible: opacity > 0
+
+                    Behavior on opacity { NumberAnimation { duration: 250 } }
+
+                    Label {
+                        anchors {
+                            right: parent.left
+                            baseline: parent.baseline
+                            rightMargin: 5
+                        }
+                        text: parent.visible ? Chiaki.window.frameCadence : ""
+                        color: "#a5d6a7"
+                        font.bold: true
+                        font.pixelSize: 18
+                    }
+                }
+
+                Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: qsTr("repeats dropped/s")
+                    font.pixelSize: 15
+                    opacity: Chiaki.session && Chiaki.window.repeatedFramesDropped > 0 ? 1 : 0
+                    visible: opacity > 0
+
+                    Behavior on opacity { NumberAnimation { duration: 250 } }
+
+                    Label {
+                        anchors {
+                            right: parent.left
+                            baseline: parent.baseline
+                            rightMargin: 5
+                        }
+                        text: parent.visible ? Chiaki.window.repeatedFramesDropped : ""
+                        color: "#a5d6a7"
+                        font.bold: true
+                        font.pixelSize: 18
+                    }
+                }
             }
         }
     }
