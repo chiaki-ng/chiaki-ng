@@ -32,6 +32,10 @@ target_link_libraries(chiaki-qrprovider-test Qt::Gui Qt::Quick qrcodegen)
 chiaki_test(chiaki-videodecoder-test videodecoder_test.cpp ../gui/src/videodecoder.cpp ../gui/src/chiakitypes.cpp)
 target_link_libraries(chiaki-videodecoder-test FFMPEG::avcodec FFMPEG::avutil)
 
+chiaki_test(chiaki-streamlifecycle-test streamlifecycle_test.cpp ../gui/src/streamlifecycle.cpp)
+
+chiaki_test(chiaki-playfailure-test playfailure_test.cpp ../gui/src/playfailure.cpp)
+
 # The real session on the core's scripted link, so no console is needed. Keeps its settings in a
 # temporary folder: the app's own would otherwise be read and written.
 chiaki_test(chiaki-streamsession-test streamsession_test.cpp
@@ -56,6 +60,8 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/hidkeyboard.cpp
 	../gui/src/stickinput.cpp
 	../gui/src/hapticroute.cpp
+	../gui/src/playfailure.cpp
+	../gui/src/streamhistory.cpp
 	../gui/src/streamsession.cpp
 	../gui/src/videodecoder.cpp
 	../gui/include/controllermanager.h
@@ -64,14 +70,15 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/include/settings.h
 	../gui/include/streamsession.h)
 # The pretend DualSense there answers as one on a patched SDL does
-target_compile_definitions(chiaki-streamsession-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER CHIAKI_DUALSENSE_BT_HAPTICS)
+target_compile_definitions(chiaki-streamsession-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER CHIAKI_DUALSENSE_BT_HAPTICS
+	STREAM_VIEW="${CMAKE_CURRENT_SOURCE_DIR}/../gui/src/qml/StreamView.qml")
 if(APPLE)
 	enable_language(OBJCXX)
 	target_sources(chiaki-streamsession-test PRIVATE ../gui/src/macMicPermission.m)
 	target_link_libraries(chiaki-streamsession-test "-framework AVFoundation")
 endif()
-find_package(Qt6 REQUIRED COMPONENTS Gui)
-target_link_libraries(chiaki-streamsession-test Qt::Gui FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 libchiaking::media_opus)
+find_package(Qt6 REQUIRED COMPONENTS Gui Qml)
+target_link_libraries(chiaki-streamsession-test Qt::Gui Qt::Qml FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 libchiaking::media_opus)
 set_tests_properties(chiaki-streamsession-test PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy;QT_QPA_PLATFORM=offscreen")
 
 # Controllers made by SDL itself and its silent audio driver, so no hardware is needed
@@ -125,6 +132,12 @@ target_link_libraries(chiaki-qmllogs-test Qt::Gui SDL3::SDL3)
 target_compile_definitions(chiaki-qmllogs-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 set_tests_properties(chiaki-qmllogs-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# What the statistics over a stream are made of
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+chiaki_test(chiaki-statspanel-test statspanel_test.cpp ../gui/src/statspanel.cpp ../gui/src/streamhistory.cpp)
+target_link_libraries(chiaki-statspanel-test Qt::Widgets)
+set_tests_properties(chiaki-statspanel-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # The app's real screens with a stand-in backend, driven with controller keys
 find_package(Qt6 REQUIRED COMPONENTS Concurrent Qml QuickControls2 Svg Widgets)
 if(Qt6_VERSION VERSION_GREATER_EQUAL "6.10.0")
@@ -156,6 +169,7 @@ add_executable(chiaki-ui-harness
 	../gui/src/qmlsvgprovider.cpp
 	../gui/src/sessionlog.cpp
 	../gui/src/settings.cpp
+	../gui/src/streamlifecycle.cpp
 	../gui/include/controllermanager.h
 	../gui/include/controllermapper.h
 	../gui/include/corelibrary.h
@@ -171,9 +185,14 @@ target_compile_definitions(chiaki-ui-harness PRIVATE CHIAKI_VERSION="test" CHIAK
 target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Qt::Qml Qt::Quick Qt::QuickControls2 Qt::Svg Qt::Widgets
 	libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking PkgConfig::LIBPLACEBO
 	FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 qrcodegen)
-add_test(NAME chiaki-ui-navigation COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:chiaki-ui-harness>
-	-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/navigation.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)
-set_tests_properties(chiaki-ui-navigation PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no graphics")
+foreach(shard RANGE 3)
+	add_test(NAME chiaki-ui-navigation-${shard} COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:chiaki-ui-harness> -DSHARDS=4 -DSHARD=${shard}
+		-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/navigation.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)
+	set_tests_properties(chiaki-ui-navigation-${shard} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no graphics")
+	add_test(NAME chiaki-ui-layers-${shard} COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:chiaki-ui-harness> -DSHARDS=4 -DSHARD=${shard}
+		-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/layers.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)
+	set_tests_properties(chiaki-ui-layers-${shard} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no graphics")
+endforeach()
 
 # A catalogue only this test uses, to see that one is built, found and loaded
 find_package(Qt6 QUIET COMPONENTS LinguistTools)

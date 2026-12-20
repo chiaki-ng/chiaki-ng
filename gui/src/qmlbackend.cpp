@@ -471,8 +471,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(&waking_consoles, &WakingConsoles::changed, this, &QmlBackend::hostsChanged);
     connect(&console_wait, &ConsoleWait::tryInternet, this, &QmlBackend::connectOverInternet);
     connect(&console_wait, &ConsoleWait::gaveUp, this, &QmlBackend::waitGaveUp);
-    if(const HostMAC mac = settings->GetAutoConnectHost().GetServerMAC(); mac.GetValue())
-        console_wait.Start({mac, QString(), {}});
+    console_wait.StartSet(settings->GetAutoConnectHost().GetServerMAC());
     psn_reconnect_tries = 0;
     psn_reconnect_timer = new QTimer(this);
     wakeup_start_timer = new QTimer(this);
@@ -485,9 +484,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         {
             qCWarning(chiakiGui) << "No refresh token found, can't refresh PSN token to use PSN remote connection";
             psn_reconnect_tries = 0;
-            resume_session = false;
             psn_reconnect_timer->stop();
-            setConnectState(PsnConnectState::ConnectFailed);
+            resumeFailed();
             return;
         }
         PSNToken *psnToken = new PSNToken(this->settings, this);
@@ -498,24 +496,28 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
                 return;
             else
             {
-                resume_session = false;
                 psn_reconnect_tries = 0;
                 psn_reconnect_timer->stop();
-                setConnectState(PsnConnectState::ConnectFailed);
+                resumeFailed();
             }
         });
         connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
         connect(psnToken, &PSNToken::PSNTokenSuccess, this, [this]() {
             qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed. Internet is back up";
-            resume_session = false;
+            // Cancelled while the token was on its way
+            if(!lifecycle.StreamsAgain())
+                return;
             psn_reconnect_tries = 0;
             psn_reconnect_timer->stop();
-            createSession(session_info);
+            startAgain();
         });
         connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
         QString refresh_token = this->settings->GetPsnRefreshToken();
         psnToken->RefreshPsnToken(std::move(refresh_token));
     });
+    quit_timer = new QTimer(this);
+    quit_timer->setSingleShot(true);
+    connect(quit_timer, &QTimer::timeout, this, &QmlBackend::dismissStreamMessage);
     connect(wakeup_start_timer, &QTimer::timeout, this, [this]
     {
         emit wakeupStartFailed();
@@ -683,44 +685,22 @@ void QmlBackend::updateAudioVolume()
 void QmlBackend::goToSleep()
 {
     qCInfo(chiakiGui) << "About to sleep";
+    lifecycle.Sleep(session);
     if (session) {
-        if (this->settings->GetSuspendAction() == SuspendAction::Sleep)
-            session->GoToBed();
-        session->Stop();
-        if(!session_info.duid.isEmpty())
-            psnCancel(true);
-        resume_session = true;
+        session->StopForSleep(settings->GetSuspendAction() == SuspendAction::Sleep);
     }
+#ifdef Q_OS_WINDOWS
+    else
+        windows_wake_sleep->readyToSleep();
+#endif
 }
 void QmlBackend::resumeFromSleep()
 {
-#ifdef Q_OS_WINDOWS
-    if(windows_wake_sleep->getWakeState() == WindowsWakeState::AboutToSleep)
-    {
-        windows_wake_sleep->setWakeState(WindowsWakeState::Awake);
-        return;
-    }
-    windows_wake_sleep->setWakeState(WindowsWakeState::Awake);
-#endif
-    if (resume_session) {
+    if (lifecycle.Wake(session)) {
         qCInfo(chiakiGui) << "Resuming session...";
-        resume_session = false;
         if(session_info.duid.isEmpty())
         {
-            createSession({
-                session_info.settings,
-                session_info.target,
-                session_info.host,
-                session_info.nickname,
-                session_info.regist_key,
-                session_info.morning,
-                session_info.initial_login_pin,
-                session_info.duid,
-                session_info.auto_regist,
-                session_info.fullscreen,
-                session_info.zoom,
-                session_info.stretch,
-            });
+            startAgain();
         }
         else
         {
@@ -729,6 +709,15 @@ void QmlBackend::resumeFromSleep()
             psn_reconnect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
         }
     }
+}
+
+void QmlBackend::resumeFailed()
+{
+    lifecycle.Stop();
+    lifecycle.NoticeShown();
+    setConnectState(PsnConnectState::ConnectFailed);
+    emit streamWindowReleased();
+    quitAfter(StreamLifecycle::notice_ms);
 }
 
 QList<QmlController*> QmlBackend::qmlControllers() const
@@ -764,6 +753,8 @@ void QmlBackend::profileChanged()
     forgetAccountDetails();
     stopInvitationWork();
     cancelRegistrations();
+    lifecycle.Stop();
+    clearWakeupWait();
     teardownSession();
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
     core.reset();
@@ -785,8 +776,7 @@ void QmlBackend::profileChanged()
     setDiscoveryEnabled(true);
 
     console_wait.Stop();
-    if(const HostMAC mac = settings->GetAutoConnectHost().GetServerMAC(); mac.GetValue())
-        console_wait.Start({mac, QString(), {}});
+    console_wait.StartSet(settings->GetAutoConnectHost().GetServerMAC());
     psn_reconnect_timer->deleteLater();
     psn_reconnect_tries = 0;
     psn_reconnect_timer = new QTimer(this);
@@ -796,9 +786,8 @@ void QmlBackend::profileChanged()
         {
             qCWarning(chiakiGui) << "No refresh token found, can't refresh PSN token to use PSN remote connection";
             psn_reconnect_tries = 0;
-            resume_session = false;
             psn_reconnect_timer->stop();
-            setConnectState(PsnConnectState::ConnectFailed);
+            resumeFailed();
             return;
         }
         PSNToken *psnToken = new PSNToken(this->settings, this);
@@ -809,10 +798,9 @@ void QmlBackend::profileChanged()
                 return;
             else
             {
-                resume_session = false;
                 psn_reconnect_tries = 0;
                 psn_reconnect_timer->stop();
-                setConnectState(PsnConnectState::ConnectFailed);
+                resumeFailed();
             }
         });
         connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
@@ -820,10 +808,12 @@ void QmlBackend::profileChanged()
             qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed. Internet is back up";
         });
         connect(psnToken, &PSNToken::PSNTokenSuccess, this, [this]() {
-            resume_session = false;
+            // Cancelled while the token was on its way
+            if(!lifecycle.StreamsAgain())
+                return;
             psn_reconnect_tries = 0;
             psn_reconnect_timer->stop();
-            createSession(session_info);
+            startAgain();
         });
         connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
         QString refresh_token = this->settings->GetPsnRefreshToken();
@@ -880,7 +870,8 @@ void QmlBackend::checkNickname(QString nickname)
 void QmlBackend::setConnectState(PsnConnectState connect_state)
 {
     psn_connect_state = connect_state;
-    if(connect_state == PsnConnectState::ConnectFailed)
+    // With a session the window waits until the failure has been read
+    if(connect_state == PsnConnectState::ConnectFailed && !session)
     {
         if(!this->settings->GetGeometry().isEmpty())
         {
@@ -1000,8 +991,15 @@ bool QmlBackend::autoConnect() const
 void QmlBackend::psnCancel(bool stop_thread)
 {
     Q_UNUSED(stop_thread);
+    lifecycle.Stop();
     if (session)
         session->Stop();
+    else if (psn_reconnect_timer->isActive())
+    {
+        // Waiting for the internet after sleep, with no session to end yet
+        psn_reconnect_timer->stop();
+        resumeFailed();
+    }
 }
 
 void QmlBackend::psnSessionStart()
@@ -1065,17 +1063,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             && session_info.hdr_when_supported && window && window->displaySupportsHdr())
         session_info.video_profile.codec = CHIAKI_CODEC_H265_HDR;
     qCInfo(chiakiGui) << "Streaming" << (session_info.video_profile.codec == CHIAKI_CODEC_H265_HDR ? "HDR" : "SDR");
-    // The core matches a console registered at home to the PSN list by name until it knows the
-    // console's PSN id, so keep the one the user picked for the next start
-    // Which PS4 is the main one is only a guess, and the core needs no id for it
-    if (!session_info.duid.isEmpty() && !session_info.regist_key.isEmpty() && chiaki_target_is_ps5(session_info.target)) {
-        for (RegisteredHost registered : settings->GetRegisteredHosts()) {
-            if (registered.GetRPRegistKey() == session_info.regist_key && registered.GetDeviceUid().isEmpty()) {
-                registered.SetDeviceUid(session_info.duid);
-                settings->AddRegisteredHost(registered);
-            }
-        }
-    }
+    KeepPsnId(settings, session_info.regist_key, chiaki_target_is_ps5(session_info.target), session_info.duid);
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
     {
@@ -1274,12 +1262,20 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         if (session != session_for_connections)
             return;
 
-        if (chiaki_quit_reason_is_error(reason)) {
-            QString m = tr("Chiaki Session has quit") + ":\n" + QCoreApplication::translate("QuitReason", chiaki_quit_reason_string(reason));
-            if (!reason_str.isEmpty())
-                m += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
-            emit sessionError(tr("Session has quit"), m);
+        const bool is_error = chiaki_quit_reason_is_error(reason);
+        // A time limit or a trial that ran out is no error, but still has to be told
+        const bool failed = is_error || !session->GetFailureText().isEmpty();
+        if (failed && !lifecycle.StreamsAgain()) {
+            // What happened and what to try, then what a bug report needs
+            QString m = session->GetFailureText();
+            const QString detail = reason_str.isEmpty() ? QCoreApplication::translate("QuitReason", chiaki_quit_reason_string(reason)) : reason_str;
+            if (is_error)
+                m += (m.isEmpty() ? QString() : QStringLiteral("\n\n")) + tr("Reason: %1").arg(detail);
+            emit sessionError(!is_error ? tr("The stream has ended") : session->WasConnected() ? tr("Connection stopped")
+                : session_info.auto_regist ? tr("Couldn't register the console") : tr("Couldn't start the stream"), m);
         }
+        const StreamLifecycle::Next next = lifecycle.Ended(session->WasConnected(), failed, session_info.auto_regist);
+        clearWakeupWait();
 
         chiaki_log_mutex.lock();
         chiaki_log_ctx = nullptr;
@@ -1294,16 +1290,32 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
         teardownSession();
         emit sessionChanged(session);
+        switch (next) {
+        case StreamLifecycle::Next::Again:
+            QTimer::singleShot(0, this, &QmlBackend::startAgain);
+            break;
+        case StreamLifecycle::Next::Quit:
+            emit quitRequested();
+            break;
+        case StreamLifecycle::Next::QuitAfterNotice:
+            quitAfter(StreamLifecycle::notice_ms);
+            break;
+        case StreamLifecycle::Next::Nothing:
+            if (lifecycle.QuitPending())
+                quitAfter(StreamLifecycle::failure_ms);
+            break;
+        }
 
         sleep_inhibit->release();
         setDiscoveryEnabled(true);
 #ifdef Q_OS_WINDOWS
-        qCInfo(chiakiGui) << "Checking sleep state: ";
-        if(windows_wake_sleep->getWakeState() == WindowsWakeState::Awake)
-            QTimer::singleShot(2000, this, &QmlBackend::resumeFromSleep);
-        else
-            windows_wake_sleep->setWakeState(WindowsWakeState::Sleeping);
+        windows_wake_sleep->readyToSleep();
 #endif
+    });
+
+    connect(session, &StreamSession::RestRefused, this, [this] {
+        lifecycle.NoticeShown();
+        emit error(tr("Rest mode"), tr("Your console didn't go into rest mode. It's still on."));
     });
 
     connect(session, &StreamSession::LoginPINRequested, this, [this](bool incorrect) {
@@ -1359,8 +1371,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         if (session != session_for_connections)
             return;
 
-        if (session_for_connections->IsConnected())
+        if (session_for_connections->IsConnected()) {
+            lifecycle.Connected(settings_qml);
             setDiscoveryEnabled(false);
+        }
     });
     chiaki_log_mutex.lock();
     chiaki_log_ctx = session->GetChiakiLog();
@@ -1389,32 +1403,54 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         setConnectState(session_info.auto_regist ? PsnConnectState::RegisteringConsole : PsnConnectState::InitiatingConnection);
         session->Start();
     }
+    // Only now, as the screens ask while they change whether this is the last stream going on
+    if (session)
+        lifecycle.Started();
 }
 
 bool QmlBackend::closeRequested()
 {
-    if (!session)
+    using OnClose = StreamLifecycle::OnClose;
+    const DisconnectAction action = settings->GetDisconnectAction();
+    switch (lifecycle.CloseRequested(session, session && session->IsConnected(), action == DisconnectAction::Ask ? OnClose::Ask
+        : action == DisconnectAction::AlwaysSleep ? OnClose::Rest : OnClose::Stop)) {
+    case StreamLifecycle::Close::Window:
         return true;
-
-    bool stop = true;
-    if (session->IsConnected()) {
-        switch (settings->GetDisconnectAction()) {
-        case DisconnectAction::Ask:
-            stop = false;
-            emit sessionStopDialogRequested();
-            break;
-        case DisconnectAction::AlwaysSleep:
-            session->GoToBed();
-            break;
-        default:
-            break;
-        }
-    }
-
-    if (stop)
+    case StreamLifecycle::Close::Ask:
+        emit sessionStopDialogRequested();
+        break;
+    case StreamLifecycle::Close::Rest:
+        session->GoToBed();
         session->Stop();
-
+        break;
+    case StreamLifecycle::Close::Stop:
+        session->Stop();
+        break;
+    }
     return false;
+}
+
+void QmlBackend::clearWakeupWait()
+{
+    wakeup_start = false;
+    wakeup_start_timer->stop();
+    wakeup_resend_timer->stop();
+    wakeup_mac = {};
+}
+
+void QmlBackend::quitAfter(int ms)
+{
+    if (lifecycle.QuitPending())
+        quit_timer->start(ms);
+}
+
+void QmlBackend::dismissStreamMessage()
+{
+    quit_timer->stop();
+    const bool quit = lifecycle.Dismiss();
+    emit streamWindowReleased();
+    if (quit)
+        emit quitRequested();
 }
 
 void QmlBackend::deleteHost(const QString &id)
@@ -1628,7 +1664,7 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
 void QmlBackend::autoRegister()
 {
     const auto &server = regist_dialog_server;
-    resume_session = false;
+    lifecycle.Stop();
     StreamSessionConnectInfo info(
             settings,
             server.discovery_host.target,
@@ -1796,7 +1832,7 @@ bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const Launc
     }
     emit windowTypeUpdated(window_type);
 
-    resume_session = false;
+    lifecycle.Stop();
     if(server.duid.isEmpty())
     {
         QString host = server.GetHostAddr();
@@ -1874,8 +1910,12 @@ bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const Launc
 
 void QmlBackend::stopSession(bool sleep)
 {
-    if (!session)
+    lifecycle.Stop();
+    if (!session) {
+        psn_reconnect_timer->stop();
+        emit streamWindowReleased();
         return;
+    }
 
     if (!session_info.nickname.isEmpty())
     {
@@ -1888,6 +1928,58 @@ void QmlBackend::stopSession(bool sleep)
         session->GoToBed();
 
     session->Stop();
+}
+
+QVariantMap QmlBackend::streamProfile() const
+{
+    return {{"ps5", chiaki_target_is_ps5(session_info.target)}, {"remote", session_info.remote}};
+}
+
+void QmlBackend::restartSession(const QVariantList &changes)
+{
+    if (!canRestart() || !lifecycle.Restart(changes))
+        return;
+    endForRestart();
+}
+
+void QmlBackend::restartWithSavedSettings()
+{
+    if (!canRestart() || !lifecycle.RestartWithSaved())
+        return;
+    endForRestart();
+}
+
+bool QmlBackend::canRestart() const
+{
+    return !session_info.host.isEmpty() || !session_info.duid.isEmpty();
+}
+
+void QmlBackend::endForRestart()
+{
+    quit_timer->stop();
+    if (session)
+        session->Stop();
+    else
+        QTimer::singleShot(0, this, &QmlBackend::startAgain);
+}
+
+void QmlBackend::startAgain()
+{
+    if (!lifecycle.StreamsAgain() || session)
+        return;
+    StreamSessionConnectInfo info;
+    lifecycle.WithChosen(settings_qml, [this, &info] {
+        info = StreamSessionConnectInfo(session_info.settings, session_info.target, session_info.host, session_info.nickname,
+            session_info.regist_key, session_info.morning, session_info.initial_login_pin, session_info.duid, session_info.auto_regist,
+            session_info.fullscreen, session_info.zoom, session_info.stretch);
+    });
+    info.just_left = lifecycle.LastConnected();
+    createSession(info);
+    if (session)
+        return;
+    lifecycle.Failed();
+    quitAfter(StreamLifecycle::failure_ms);
+    emit sessionError(tr("Couldn't start the stream"), tr("Go back and try it from the console's card."));
 }
 
 void QmlBackend::sessionGoHome()
@@ -1982,16 +2074,10 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
 void QmlBackend::stopAutoConnect()
 {
     endWait();
-    if(wakeup_mac.GetValue())
-    {
-        wakeup_start_timer->stop();
-        wakeup_mac = {};
-        if(wakeup_start)
-        {
-            wakeup_start = false;
-            teardownSession();
-        }
-    }
+    const bool waiting = wakeup_start;
+    clearWakeupWait();
+    if(waiting)
+        stopSession(false);
     emit autoConnectChanged();
 }
 
@@ -2473,7 +2559,7 @@ void QmlBackend::applyStartupWindowSizing()
         return;
 
     const auto &connect_info = session_info;
-    if (window->windowState() == Qt::WindowFullScreen)
+    if (window->windowState() == Qt::WindowFullScreen || window->keepsStreamWindow())
         return;
 
     if(settings->GetWindowType() == WindowType::CustomResolution)
@@ -2604,9 +2690,8 @@ QString QmlBackend::openPsnLink()
 
 QString QmlBackend::openPlaceboOptionsLink()
 {
-    QUrl url = QUrl("https://libplacebo.org/options/");
+    const QUrl url("https://libplacebo.org/options/");
     QDesktopServices::openUrl(url);
-    url = psnLoginUrl();
     return QString(url.toEncoded());
 }
 

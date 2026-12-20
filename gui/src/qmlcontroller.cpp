@@ -1,4 +1,5 @@
 #include "qmlcontroller.h"
+#include "keyrepeat.h"
 
 #include <QTimer>
 #include <QKeyEvent>
@@ -61,7 +62,10 @@ QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObje
                 pressed_key = k.second;
                 sendKey(pressed_key);
                 repeat_running = 0;
-                repeat_timer->start(250);
+                if (KeyRepeats(pressed_key))
+                    repeat_timer->start(250);
+                else
+                    repeat_timer->stop();
             } else if (old_pressed && !pressed && pressed_key == k.second) {
                 repeat_timer->stop();
                 repeat_running = 1;

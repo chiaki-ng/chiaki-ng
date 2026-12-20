@@ -96,6 +96,7 @@ class Controller : public QObject
 		ControllerManager *manager;
 		int id;
 		libchiaking::controllers::OrientationTracker orientation_tracker;
+		bool tilt_correction = true;
 		ChiakiControllerState state;
 		bool updating_mapping_button;
 		QHash<int, int> mapping_axis_rest;
@@ -165,6 +166,7 @@ class Controller : public QObject
 		bool HasMotionSensors();
 		bool HasTouchpad();
 		void resetMotionControls();
+		void CorrectTilt(bool enabled);
 
 	signals:
 		void StateChanged();

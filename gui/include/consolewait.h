@@ -38,6 +38,8 @@ class ConsoleWait : public QObject
 
 		explicit ConsoleWait(QObject *parent = nullptr, int retry_ms = RETRY_MS, int limit_ms = LIMIT_MS);
 		void Start(const Request &request);
+		// For the console set to connect at launch, if any. One that was asked for goes before it
+		void StartSet(const HostMAC &mac);
 		// Found, or no longer wanted
 		void Stop();
 		// The way over the internet is being prepared, which must not be started twice

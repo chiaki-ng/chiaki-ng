@@ -137,6 +137,10 @@ public:
     int pictureAnalysis() const { return picture_analysis.loadRelaxed(); }
     void setPictureAnalysis(int analysis);
     QVariantList pictureLevels() const { return picture_levels; }
+    // What the measured brightness says is wrong, or empty
+    QString pictureNote() const { return picture_note; }
+    // What drawing a frame costs, smoothed
+    double renderMs() const { return static_cast<double>(render_cost_us.loadRelaxed()) / 1000.0; }
     bool measuresBrightness() const { return measures_brightness; }
     QString describePlaceboDiscardReason(qint64 now_us) const;
 
@@ -150,6 +154,8 @@ public:
     void setWindowAdjustable(bool adjustable) { is_window_adjustable = adjustable; }
 
     void fullscreenTime();
+    void restoreMainWindow();
+    bool keepsStreamWindow() const { return keeps_stream_window; }
     void normalTime();
 
     bool isStreamWindowAdjustable() { return is_stream_window_adjustable; }
@@ -164,6 +170,8 @@ public:
     Q_INVOKABLE void releaseInput();
     Q_INVOKABLE void requestOverlayUpdate();
     Q_INVOKABLE void setOverlayInteractionActive(bool active);
+    // By a part of the window, and says where it is then
+    Q_INVOKABLE QPointF moveMarker(double x, double y);
     Q_INVOKABLE void setStatsOverlayActive(bool active);
     Q_INVOKABLE void noteLoadingTransitionComplete();
     Q_INVOKABLE void presentStartupWarmupFrame(unsigned width, unsigned height, bool hdr);
@@ -316,6 +324,8 @@ private:
     bool playback_started = false;
     bool preserve_playback_timeline = false;
     bool was_maximized = false;
+    // Between two streams, or while a failure is read, the window stays as the stream had it
+    bool keeps_stream_window = false;
     bool amd_card = false;
     bool nvidia_card = false;
     bool direct_stream = false;
@@ -426,6 +436,8 @@ private:
     StatsOverlayWidget *stats_overlay_widget = nullptr;
     bool stats_overlay_visible = false;
     QVariantList picture_levels;
+    QString picture_note;
+    QAtomicInteger<qint64> render_cost_us = 0;
     QAtomicInteger<int> picture_analysis = 0;
     QAtomicInteger<int> measure_light = 0;
     QAtomicInteger<int> light_reset = 0;

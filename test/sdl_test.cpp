@@ -389,6 +389,42 @@ private slots:
 		SDL_DetachVirtualJoystick(id);
 	}
 
+	void a_controller_that_stops_playing_goes_still()
+	{
+		Motors pro_motors, motors;
+		const auto pro_id = Attach(0x057e, 0x2009, &pro_motors), id = Attach(0x045e, 0x028e, &motors);
+		auto *manager = ControllerManager::GetInstance();
+		QTRY_VERIFY(manager->GetAvailableControllers().contains(static_cast<int>(pro_id)) && manager->GetAvailableControllers().contains(static_cast<int>(id)));
+		auto *pro = manager->OpenController(static_cast<int>(pro_id));
+		auto *controller = manager->OpenController(static_cast<int>(id));
+		QList<RumblePlayer::Target> targets = {{static_cast<int>(pro_id), pro, true}};
+		RumblePlayer player([&] { return targets; });
+		PushLeft(player);
+		QTRY_VERIFY(!pro_motors.effects.empty());
+		targets.clear();
+		QTRY_VERIFY(pro_motors.effects.back() == still);
+
+		const QList<RumblePlayer::Target> ordinary = {{static_cast<int>(id), controller, true}};
+		targets = ordinary;
+		player.SetConsoleRumble(200, 0);
+		QTRY_COMPARE(motors.left, Uint16(51400));
+		targets.clear();
+		QTRY_COMPARE(motors.left, Uint16(0));
+		// What the console says meanwhile counts when it plays again
+		player.SetConsoleRumble(0, 0);
+		QTest::qWait(50);
+		motors.most_left = 0;
+		targets = {{static_cast<int>(id), controller, false}};
+		PushLeft(player);
+		QTest::qWait(100);
+		QCOMPARE(motors.most_left, Uint16(0));
+		player.Stop();
+		pro->Unref();
+		controller->Unref();
+		SDL_DetachVirtualJoystick(pro_id);
+		SDL_DetachVirtualJoystick(id);
+	}
+
 	void a_connection_that_never_takes_hd_rumble_gets_ordinary_rumble()
 	{
 		Motors motors;
@@ -422,6 +458,16 @@ private slots:
 		// The bits that keep the motors to rumble are off
 		QCOMPARE(motors.effects[1][0] & 0x03, 0);
 		QCOMPARE(motors.effects[1][38] & 0x04, 0);
+
+		// Its own trigger strength holds through all of that
+		ControllerManager::GetInstance()->SetDualSenseIntensity(0);
+		controller->SetTriggerStrength(TriggerStrength::Weak);
+		motors.effects.clear();
+		controller->SetHapticRumble(0x8000, 0x4000, RumbleMix::duration_ms);
+		controller->SetHapticRumble(0, 0, RumbleMix::duration_ms);
+		QCOMPARE(motors.effects.size(), size_t(2));
+		QVERIFY(motors.effects[0][36]);
+		QCOMPARE(motors.effects[1][36], motors.effects[0][36]);
 
 		// What the patched SDL publishes about the triggers goes to the console
 		Press(controller, id, SDL_GAMEPAD_BUTTON_SOUTH);

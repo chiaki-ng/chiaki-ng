@@ -1,4 +1,5 @@
 #include "qmlmainwindow.h"
+#include "statspanel.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
 #include "qmlqrprovider.h"
@@ -121,66 +122,7 @@ public:
         setFocusPolicy(Qt::NoFocus);
         setAutoFillBackground(false);
 
-        auto *outer = new QHBoxLayout(this);
-        outer->setContentsMargins(0, 0, 6, 0);
-        outer->setSpacing(0);
-        outer->addStretch(1);
-
-        auto *panel = new QFrame(this);
-        panel->setObjectName(QStringLiteral("statsPanel"));
-        panel->setStyleSheet(QStringLiteral(
-            "#statsPanel {"
-            "  background: rgba(0, 0, 0, 140);"
-            "  border-radius: 10px;"
-            "}"
-            "QLabel { color: white; }"));
-        panel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Minimum);
-
-        auto *panelLayout = new QVBoxLayout(panel);
-        panelLayout->setContentsMargins(14, 12, 14, 12);
-        panelLayout->setSpacing(8);
-
-        auto makeRow = [panelLayout](const QString &title, const QColor &valueColor, QFont titleFont, QFont valueFont, QLabel *&valueLabel) {
-            auto *row = new QWidget(panelLayout->parentWidget());
-            auto *rowLayout = new QHBoxLayout(row);
-            rowLayout->setContentsMargins(0, 0, 0, 0);
-            rowLayout->setSpacing(8);
-            auto *titleLabel = new QLabel(title, row);
-            titleLabel->setFont(titleFont);
-            titleLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            titleLabel->setMinimumWidth(110);
-            auto *value = new QLabel(row);
-            value->setFont(valueFont);
-            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            value->setStyleSheet(QStringLiteral("color: %1;").arg(valueColor.name()));
-            value->setTextInteractionFlags(Qt::NoTextInteraction);
-            valueLabel = value;
-            rowLayout->addWidget(titleLabel);
-            rowLayout->addWidget(value, 1);
-            panelLayout->addWidget(row);
-            return row;
-        };
-
-        QFont titleFont;
-        titleFont.setPixelSize(15);
-        QFont valueFont;
-        valueFont.setPixelSize(18);
-        valueFont.setBold(true);
-
-        bitrateRow = makeRow(tr("Mbps"), QColor(QStringLiteral("#00a7ff")), titleFont, valueFont, bitrateValue);
-        queueRow = makeRow(tr("queue depth avg"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, queueDepthValue);
-        pendingRow = makeRow(tr("pending frame age"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, pendingAgeValue);
-        packetLossRow = makeRow(tr("packet loss"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, packetLossValue);
-        droppedFramesRow = makeRow(tr("dropped frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, droppedFramesValue);
-        lostFramesRow = makeRow(tr("lost frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, lostFramesValue);
-
-        detailsValue = new QLabel(panel);
-        detailsValue->setFont(titleFont);
-        detailsValue->setTextFormat(Qt::RichText);
-        detailsValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        panelLayout->addWidget(detailsValue);
-
-        outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
+        panel = new StatsPanel(this);
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
@@ -202,10 +144,12 @@ public:
             updateTransientParent();
             syncGeometry();
             refresh();
+            // Showing it can take the focus from the stream, and nothing else may lose it for this
+            const bool owner_focused = owner && owner->isActive();
             if (!isVisible())
                 show();
             updateTransientParent();
-            if (owner)
+            if (owner_focused)
                 owner->requestActivate();
         } else {
             if (QWindow *overlay_window = windowHandle())
@@ -250,66 +194,46 @@ public:
     void refresh()
     {
         StreamSession *session = current_session;
-        const bool hasSession = session != nullptr;
-
-        bitrateRow->setVisible(hasSession);
-        if (hasSession)
-            bitrateValue->setText(QString::number(session->GetMeasuredBitrate(), 'f', 1));
-        else
-            bitrateValue->clear();
-
-        queueRow->setVisible(true);
-        queueDepthValue->setText(QString::number(owner ? owner->queueDepthAverage() : 0.0, 'f', 1));
-        pendingRow->setVisible(true);
-        pendingAgeValue->setText(tr("%1 ms").arg((owner ? owner->pendingFrameAge() : 0.0) * 1000.0, 0, 'f', 0));
-
-        packetLossRow->setVisible(hasSession);
-        if (hasSession) {
-            const double packetLoss = session->GetAveragePacketLoss();
-            packetLossValue->setText(QStringLiteral("%1%").arg((packetLoss * 100.0), 0, 'f', 1));
-        } else {
-            packetLossValue->clear();
+        StatsData data;
+        const auto add = [&data](const QString &name, const QString &value, bool warn = false) {
+            data.rows.append(QVariantMap{{"name", name}, {"value", value}, {"warn", warn}});
+        };
+        if (session) {
+            data.bitrate = QString::number(session->GetMeasuredBitrate(), 'f', 1);
+            add(tr("packet loss"), QStringLiteral("%1%").arg(session->GetAveragePacketLoss() * 100.0, 0, 'f', 1), session->GetPacketLossWarning() >= 0);
+            add(tr("lost frames"), QString::number(session->GetFramesLost()));
         }
-
-        const int droppedFrames = owner ? owner->droppedFrames() : 0;
-        droppedFramesValue->setText(QString::number(droppedFrames));
-        droppedFramesRow->setVisible(droppedFrames > 0);
-
-        lostFramesRow->setVisible(hasSession);
-        if (hasSession)
-            lostFramesValue->setText(QString::number(session->GetFramesLost()));
-        else
-            lostFramesValue->clear();
-
-        QString details;
-        if (hasSession && backend && backend->qmlSettings()->detailedStreamStats()) {
-            for (const auto &entry : session->GetConnectionDetails() + (owner ? owner->pictureLevels() : QVariantList())) {
-                const auto row = entry.toMap();
-                details += QStringLiteral("<div>%1 <b><font color=\"#90caf9\">%2</font></b></div>")
-                    .arg(row.value("name").toString().toHtmlEscaped(), row.value("value").toString().toHtmlEscaped());
-            }
+        if (owner) {
+            if (owner->droppedFrames() > 0)
+                add(tr("dropped frames"), QString::number(owner->droppedFrames()));
+            add(tr("queued frames"), QString::number(owner->queueDepthAverage(), 'f', 1));
+            add(tr("frame age"), tr("%1 ms").arg(owner->pendingFrameAge() * 1000.0, 0, 'f', 0));
         }
-        detailsValue->setVisible(!details.isEmpty());
-        detailsValue->setText(details);
+        if (session && owner && backend && backend->qmlSettings()->detailedStreamStats()) {
+            if (owner->renderMs() > 0)
+                data.details.append(QVariantMap{{"name", tr("render")}, {"value", tr("%1 ms").arg(owner->renderMs(), 0, 'f', 1)}});
+            data.details += session->GetConnectionDetails() + owner->pictureLevels();
+            data.graphs = session->GetHistory().Graphs();
+            data.note = owner->pictureNote();
+        }
+        panel->SetData(data);
+        placePanel();
     }
 
+protected:
+    void resizeEvent(QResizeEvent *) override { placePanel(); }
+
 private:
+    void placePanel()
+    {
+        panel->SetMaximumHeight(height() - 24);
+        panel->move(width() - panel->width() - 12, (height() - panel->height()) / 2);
+    }
+
+    StatsPanel *panel = nullptr;
     QPointer<QmlMainWindow> owner;
     QPointer<QmlBackend> backend;
     QPointer<StreamSession> current_session;
-    QWidget *bitrateRow = nullptr;
-    QWidget *queueRow = nullptr;
-    QWidget *pendingRow = nullptr;
-    QWidget *packetLossRow = nullptr;
-    QWidget *droppedFramesRow = nullptr;
-    QWidget *lostFramesRow = nullptr;
-    QLabel *bitrateValue = nullptr;
-    QLabel *queueDepthValue = nullptr;
-    QLabel *pendingAgeValue = nullptr;
-    QLabel *packetLossValue = nullptr;
-    QLabel *droppedFramesValue = nullptr;
-    QLabel *lostFramesValue = nullptr;
-    QLabel *detailsValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread
@@ -2569,8 +2493,6 @@ QmlMainWindow::QmlMainWindow(const StreamSessionConnectInfo &connect_info)
         setVideoMode(VideoMode::Zoom);
     else if (connect_info.stretch)
         setVideoMode(VideoMode::Stretch);
-
-    connect(session, &StreamSession::SessionQuit, qGuiApp, &QGuiApplication::quit);
 }
 
 QmlMainWindow::~QmlMainWindow()
@@ -2848,12 +2770,21 @@ void QmlMainWindow::setPictureAnalysis(int analysis)
     emit pictureAnalysisChanged();
 }
 
+QPointF QmlMainWindow::moveMarker(double x, double y)
+{
+    const QPointF at(qBound(0.0, marker_x.load(std::memory_order_relaxed) + x, 1.0), qBound(0.0, marker_y.load(std::memory_order_relaxed) + y, 1.0));
+    marker_x.store(static_cast<float>(at.x()), std::memory_order_relaxed);
+    marker_y.store(static_cast<float>(at.y()), std::memory_order_relaxed);
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+    return at;
+}
+
 void QmlMainWindow::explainMissingLightLevels()
 {
     if (measures_brightness)
         return;
     picture_levels = {QVariantMap{{"name", tr("brightness in nits")}, {"value", render_backend == RenderBackend::OpenGL
-        ? tr("needs Vulkan (Settings > Video > Renderer Backend)") : tr("not supported by this graphics driver")}}};
+        ? tr("needs Vulkan (Settings > Video > Renderer)") : tr("not supported by this graphics driver")}}};
     emit pictureLevelsChanged();
 }
 
@@ -2866,7 +2797,7 @@ void QmlMainWindow::showLightLevels(const LightLevels &levels)
     const auto nits = [](double value) { return tr("%1 nits").arg(value, 0, 'f', value < 10 ? 1 : 0); };
     add(tr("picture"), levels.hdr ? tr("HDR") : tr("SDR"));
     if (picture_analysis.loadRelaxed())
-        add(tr("at the marker"), nits(levels.marker));
+        rows.append(QVariantMap{{"name", tr("at the marker")}, {"value", nits(levels.marker)}, {"marker", true}});
     add(tr("peak"), nits(levels.peak));
     add(tr("average"), nits(levels.average));
     if (levels.hdr)
@@ -2874,6 +2805,8 @@ void QmlMainWindow::showLightLevels(const LightLevels &levels)
     add(tr("highest peak (MaxCLL)"), nits(levels.max_cll));
     add(tr("highest average (MaxFALL)"), nits(levels.max_fall));
     picture_levels = rows;
+    picture_note = levels.SdrBrightness()
+        ? tr("Bright areas stop at SDR white. The PS5's TV may be off or in SDR, or the game may not use HDR.") : QString();
     emit pictureLevelsChanged();
 }
 
@@ -5022,7 +4955,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             // Vulkan driver or a third-party Vulkan layer looks; keep OpenGL until switched back
             settings->SetRenderBackend(RenderBackend::OpenGL);
             fallbackToOpenGL(tr("chiaki-ng closed while starting Vulkan last time, so it now uses OpenGL. "
-                                "You can switch back under Settings > Video > Renderer Backend."));
+                                "You can switch back under Settings > Video > Renderer."));
             goto renderer_backend_ready;
         }
         settings->SetVulkanStartupPending(true);
@@ -5229,7 +5162,7 @@ renderer_backend_ready:
 
     backend = new QmlBackend(settings, this);
     stats_overlay_widget = new StatsOverlayWidget(this, backend);
-    connect(backend, &QmlBackend::sessionChanged, this, [this, exit_app_on_stream_exit](StreamSession *s) {
+    connect(backend, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
         const bool preserve_startup_warmup = s && startup_warmup_preserve_next_session_change;
         startup_warmup_preserve_next_session_change = false;
         session = s;
@@ -5320,10 +5253,7 @@ renderer_backend_ready:
             }
             startup_video_visible_pending.storeRelease(0);
         }
-        if(session && exit_app_on_stream_exit)
-        {
-            connect(session, &StreamSession::SessionQuit, qGuiApp, &QGuiApplication::quit);
-        }
+        keeps_stream_window = !s && backend->keepsStreamWindow();
         if(!session)
         {
             {
@@ -5336,21 +5266,18 @@ renderer_backend_ready:
             armQuickNeedSync("session_disconnected");
             quick_need_render.storeRelaxed(1);
             setStreamMaxFPS(60);
-            setStreamWindowAdjustable(false);
-            if(qEnvironmentVariable("XDG_CURRENT_DESKTOP") != "gamescope")
-            {
-                if(!this->settings->GetGeometry().isEmpty())
-                {
-                    setGeometry(this->settings->GetGeometry());
-                    normalTime();
-                }
-                else
-                    showMaximized();
-            }
+            if(!keeps_stream_window)
+                restoreMainWindow();
             scheduleUpdate(true, UpdateRequestReason::SceneChanged);
         }
     });
     connect(backend, &QmlBackend::windowTypeUpdated, this, &QmlMainWindow::updateWindowType);
+    connect(backend, &QmlBackend::streamWindowReleased, this, [this] {
+        if(std::exchange(keeps_stream_window, false))
+            restoreMainWindow();
+    });
+    backend->setQuitsAfterStream(exit_app_on_stream_exit || direct_stream);
+    connect(backend, &QmlBackend::quitRequested, qGuiApp, &QGuiApplication::quit, Qt::QueuedConnection);
 
     if (render_backend == RenderBackend::OpenGL) {
         render_thread = QGuiApplication::instance()->thread();
@@ -5441,6 +5368,20 @@ void QmlMainWindow::drainRenderThread()
     QMetaObject::invokeMethod(quick_render, []() {}, Qt::BlockingQueuedConnection);
 }
 
+void QmlMainWindow::restoreMainWindow()
+{
+    setStreamWindowAdjustable(false);
+    if(qEnvironmentVariable("XDG_CURRENT_DESKTOP") == "gamescope")
+        return;
+    if(!settings->GetGeometry().isEmpty())
+    {
+        setGeometry(settings->GetGeometry());
+        normalTime();
+    }
+    else
+        showMaximized();
+}
+
 void QmlMainWindow::normalTime()
 {
     if(windowState() == Qt::WindowFullScreen)
@@ -5455,7 +5396,7 @@ void QmlMainWindow::normalTime()
         setMinimumSize(QSize(0, 0));
     }
     QTimer::singleShot(1000, this, [this]{
-        if(session)
+        if(session || keeps_stream_window)
             setStreamWindowAdjustable(true);
         else
         {
@@ -5468,7 +5409,7 @@ void QmlMainWindow::fullscreenTime()
 {
     if(windowState() == Qt::WindowFullScreen)
         return;
-    if(session)
+    if(session || keeps_stream_window)
         setStreamWindowAdjustable(false);
     else
         setWindowAdjustable(false);
@@ -7745,6 +7686,9 @@ void QmlMainWindow::render()
         const qint64 render_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         if (render_after_us >= render_call_begin_us) {
             logLatencyStats("render_image", render_after_us - render_call_begin_us);
+            const qint64 smoothed_us = render_cost_us.loadRelaxed();
+            const qint64 cost_us = render_after_us - render_call_begin_us;
+            render_cost_us.storeRelaxed(smoothed_us > 0 ? (smoothed_us * 15 + cost_us) / 16 : cost_us);
             if (render_entry_us_local > 0 && render_after_us >= render_entry_us_local)
                 logLatencyStats("render_work", render_after_us - render_entry_us_local);
         }
@@ -7871,7 +7815,7 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::FocusOut:
         // The releases of keys held now go to another window
         if (session)
-            session->ReleaseTypedKeys();
+            session->ReleaseKeys();
         break;
     case QEvent::TouchBegin:
     case QEvent::TouchUpdate:
@@ -7909,14 +7853,14 @@ bool QmlMainWindow::event(QEvent *event)
                 QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::destroySwapchain, this), Qt::BlockingQueuedConnection);
         break;
     case QEvent::Move:
-        if(!session && isWindowAdjustable())
+        if(!session && !keeps_stream_window && isWindowAdjustable())
             settings->SetGeometry(geometry());
         else if(session && settings->GetWindowType() == WindowType::AdjustableResolution && isStreamWindowAdjustable())
             settings->SetStreamGeometry(geometry());
         updateStatsOverlayGeometry();
         break;
     case QEvent::Resize:
-        if(!session && isWindowAdjustable())
+        if(!session && !keeps_stream_window && isWindowAdjustable())
             settings->SetGeometry(geometry());
         else if(session && settings->GetWindowType() == WindowType::AdjustableResolution && isStreamWindowAdjustable())
             settings->SetStreamGeometry(geometry());

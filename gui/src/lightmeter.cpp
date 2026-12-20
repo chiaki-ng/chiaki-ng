@@ -26,10 +26,11 @@ namespace
 		uint32_t samples;
 		uint32_t above;
 		uint32_t marker;
+		uint32_t near_white;
 	};
 }
 
-static constexpr const char *sample_fields[] = {"level_peak", "level_total", "level_samples", "level_above", "level_marker"};
+static constexpr const char *sample_fields[] = {"level_peak", "level_total", "level_samples", "level_above", "level_marker", "level_near_white"};
 static_assert(sizeof(Sample) == std::size(sample_fields) * sizeof(uint32_t));
 
 // Both shaders read the picture's encoded RGB as nits
@@ -135,12 +136,22 @@ void LightMeter::Collect(pl_gpu gpu)
 		if(!pl_buf_read(gpu, slot.buffer, 0, &sample, sizeof(sample)) || !sample.samples)
 			continue;
 		const double samples = sample.samples;
+		const auto now = std::chrono::steady_clock::now();
+		// The console can change between SDR and HDR, which starts the judgement again
+		if(!levels.measurements || levels.hdr != slot.hdr)
+		{
+			first_measured = now;
+			levels.most_above_percent = levels.most_near_white_percent = 0;
+		}
 		levels.measurements++;
 		levels.hdr = slot.hdr;
+		levels.seconds = std::chrono::duration<double>(now - first_measured).count();
 		levels.peak = std::bit_cast<float>(sample.peak);
 		levels.average = sample.total / total_scale / samples;
 		levels.above_percent = sample.above * 100.0 / samples;
 		levels.marker = std::bit_cast<float>(sample.marker);
+		levels.most_above_percent = std::max(levels.most_above_percent, levels.above_percent);
+		levels.most_near_white_percent = std::max(levels.most_near_white_percent, sample.near_white * 100.0 / samples);
 		levels.max_cll = std::max(levels.max_cll, levels.peak);
 		levels.max_fall = std::max(levels.max_fall, levels.average);
 	}
@@ -239,6 +250,8 @@ void LightMeter::Measure(const pl_hook_params &params)
 		atomicAdd(level_samples, 1u);
 		if(top > white_nits * 1.05)
 			atomicAdd(level_above, 1u);
+		else if(top > white_nits * 0.9)
+			atomicAdd(level_near_white, 1u);
 	}
 	if(gl_GlobalInvocationID.xy == uvec2(0u))
 	{

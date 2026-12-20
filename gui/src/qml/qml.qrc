@@ -5,6 +5,18 @@
     <file>Main.qml</file>
     <file>MainView.qml</file>
     <file>StreamView.qml</file>
+    <file>StreamMenu.qml</file>
+    <file>DialogTabs.qml</file>
+    <file>DialogPage.qml</file>
+    <file>StreamLoading.qml</file>
+    <file>StreamBlocked.qml</file>
+    <file>StreamMarkerCard.qml</file>
+    <file>StreamLayer.qml</file>
+    <file>StreamLayers.qml</file>
+    <file>StreamDialogHost.qml</file>
+    <file>StreamQuestion.qml</file>
+    <file>StreamTextQuestion.qml</file>
+    <file>StreamMenuRow.qml</file>
     <file>StreamMenuWindow.qml</file>
     <file>ConfirmDialog.qml</file>
     <file>RemindDialog.qml</file>

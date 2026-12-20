@@ -14,11 +14,16 @@ FocusScope {
     property bool failed: false
     property bool canCancel: false
     property alias buttonText: button.text
+    // Takes the focus for something shown in place of the button
+    property var takeFocus: null
     // The button is pressed, also with Circle, Escape and the right mouse button
     signal cancelled()
 
     function restoreFocus() {
-        (canCancel ? button : waiting).forceActiveFocus(Qt.TabFocusReason);
+        if (takeFocus)
+            takeFocus();
+        else
+            (canCancel ? button : waiting).forceActiveFocus(Qt.TabFocusReason);
     }
 
     StackView.onActivated: restoreFocus()

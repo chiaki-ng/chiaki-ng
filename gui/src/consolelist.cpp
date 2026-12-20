@@ -227,3 +227,15 @@ bool SetConsoleAddress(Settings *settings, const HostMAC &mac, const QString &ad
 		settings->SetManualHost(ManualHost(-1, wanted, true, mac));
 	return true;
 }
+
+void KeepPsnId(Settings *settings, const QByteArray &regist_key, bool ps5, const QString &duid)
+{
+	if(!ps5 || duid.isEmpty() || regist_key.isEmpty())
+		return;
+	for(RegisteredHost registered : settings->GetRegisteredHosts())
+		if(registered.GetRPRegistKey() == regist_key && registered.GetDeviceUid().isEmpty())
+		{
+			registered.SetDeviceUid(duid);
+			settings->AddRegisteredHost(registered);
+		}
+}

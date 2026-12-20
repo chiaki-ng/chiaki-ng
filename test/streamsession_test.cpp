@@ -9,11 +9,14 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QSemaphore>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QKeyEvent>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QTest>
 
 #include <array>
@@ -24,6 +27,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <thread>
 
 #include <QLoggingCategory>
 
@@ -61,6 +65,31 @@ namespace
 		description.audio.mapping = {0, 1};
 		description.profiles.push_back({1280, 720, std::vector<std::byte>(16, std::byte{0x42})});
 		return description;
+	}
+
+	// What StreamView.qml does on the session's signals, taken from the file itself
+	QByteArray SessionHandlers()
+	{
+		QFile file(STREAM_VIEW);
+		if(!file.open(QIODevice::ReadOnly))
+			return {};
+		const QByteArray source = file.readAll();
+		QByteArrayList blocks;
+		for(qsizetype at = 0; (at = source.indexOf("Connections {", at)) >= 0;)
+		{
+			qsizetype end = source.indexOf('{', at);
+			int depth = 0;
+			do
+			{
+				depth += source[end] == '{' ? 1 : source[end] == '}' ? -1 : 0;
+				end++;
+			} while(depth && end < source.size());
+			const QByteArray block = source.mid(at, end - at);
+			if(block.contains("target: Chiaki.session"))
+				blocks << QByteArray(block).replace("Chiaki.", "chiaki.");
+			at = end;
+		}
+		return blocks.join(",\n");
 	}
 
 	// One session on a scripted link, as the backend would run it
@@ -125,6 +154,7 @@ class StreamSessionTest : public QObject
 				QVERIFY(quit.wait(wait_ms));
 				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE);
 				QCOMPARE(quit[0][1].toString(), QString("busy"));
+				QVERIFY(session.GetFailureText().contains("already using"));
 			}
 		}
 
@@ -351,6 +381,194 @@ class StreamSessionTest : public QObject
 			}
 		}
 
+		void StreamingAgainSaysThisAppJustLeft()
+		{
+			for(const bool just_left : {false, true})
+			{
+				Fixture f;
+				std::optional<play::ConsoleHandover> handover;
+				f.info.starter = [&handover, start = f.info.starter](media::MediaSink &sink, play::SessionEvents &events, const play::Preferences &preferences) {
+					handover = preferences.handover;
+					return start(sink, events, preferences);
+				};
+				f.info.just_left = just_left;
+				f.link->then([](ScriptedLink &link) { link.connect(); });
+				{
+					StreamSession session(f.info);
+					session.Start();
+					QTRY_VERIFY_WITH_TIMEOUT(session.WasConnected(), wait_ms);
+				}
+				QVERIFY(handover == (just_left ? play::ConsoleHandover::just_left : play::ConsoleHandover::fresh));
+			}
+		}
+
+		void OnlyStreamsFromOutsideUseTheRemoteSettings()
+		{
+			Fixture f;
+			QVERIFY(!f.info.remote);
+			const StreamSessionConnectInfo away(&*f.settings, CHIAKI_TARGET_PS5_1, "203.0.113.9", "Test", {}, {}, {}, {}, false, false, false, false);
+			QVERIFY(away.remote);
+			const StreamSessionConnectInfo internet(&*f.settings, CHIAKI_TARGET_PS5_1, "192.168.1.20", "Test", {}, {}, {}, "an id", false, false, false, false);
+			QVERIFY(internet.remote);
+		}
+
+		void TheStatisticsNameWhatTheConsoleGranted()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				auto description = Description();
+				description.picture = media::GrantedPicture{.codec = media::VideoCodec::h265, .width = 1920, .height = 1080, .max_fps = 60, .bitrate_kbps = 30000};
+				link.describe(description);
+			});
+			{
+				StreamSession session(f.info);
+				session.Start();
+				const auto value = [&](const QString &name) {
+					for(const QVariant &row : session.GetConnectionDetails())
+						if(row.toMap()["name"] == name)
+							return row.toMap()["value"].toString();
+					return QString();
+				};
+				QTRY_COMPARE_WITH_TIMEOUT(value("stream"), QString("1920×1080, 60 fps, HEVC"), wait_ms);
+				QCOMPARE(value("bitrate limit"), QString("30.0 Mbps"));
+				QVERIFY(!value("audio buffer").isEmpty());
+				QTRY_VERIFY_WITH_TIMEOUT(session.GetHistory().Samples().size() >= 2, wait_ms);
+				QCOMPARE(session.GetPacketLossWarning(), -1.0);
+			}
+		}
+
+		void TheStartIsShownStepByStep()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.progress(play::ConnectStep::requesting_session);
+				link.progress(play::ConnectStep::opening_control);
+				link.progress(play::ConnectStep::starting_stream);
+				link.connect();
+			});
+			{
+				StreamSession session(f.info);
+				QStringList steps;
+				QList<int> stages;
+				connect(&session, &StreamSession::ConnectStepChanged, this, [&] {
+					steps.append(session.GetConnectStep());
+					stages.append(session.GetConnectStage());
+				});
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+				QVERIFY(steps.contains("Requesting the session"));
+				QVERIFY(steps.contains("Starting the stream"));
+				QVERIFY(std::ranges::is_sorted(stages));
+				QCOMPARE(stages.last(), 3);
+				QVERIFY(session.WasConnected());
+			}
+		}
+
+		void TheConsoleIsAskedToRestBeforeTheStreamCloses()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			{
+				StreamSession session(f.info);
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				QSignalSpy quit(&session, &StreamSession::SessionQuit);
+				QSignalSpy refused(&session, &StreamSession::RestRefused);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+
+				// The connection has to stay open a moment for the request to get through
+				QElapsedTimer open;
+				open.start();
+				session.GoToBed();
+				session.Stop();
+				QVERIFY(quit.wait(wait_ms));
+				QVERIFY2(open.elapsed() >= 300, qPrintable(QString::number(open.elapsed())));
+				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
+				QCOMPARE(f.link->count("rest"), size_t(1));
+				QCOMPARE(refused.size(), 0);
+			}
+		}
+
+		void ARefusedRestRequestIsReported()
+		{
+			Fixture f;
+			QSemaphore reached, go;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			f.link->then([&](ScriptedLink &) {
+				reached.release();
+				go.acquire();
+			});
+			{
+				StreamSession session(f.info);
+				QSignalSpy refused(&session, &StreamSession::RestRefused);
+				QSignalSpy quit(&session, &StreamSession::SessionQuit);
+				session.Start();
+				QVERIFY(reached.tryAcquire(1, wait_ms));
+				// The computer is going to sleep first, so it's too late to ask
+				session.StopForSleep(false);
+				session.GoToBed();
+				go.release();
+				QVERIFY(quit.wait(wait_ms));
+				QCOMPARE(refused.size(), 1);
+			}
+		}
+
+		void TheSessionEndsBeforeTheComputerSleeps()
+		{
+			for(const bool rest : {true, false})
+			{
+				Fixture f;
+				f.link->then([](ScriptedLink &link) { link.connect(); });
+				{
+					StreamSession session(f.info);
+					QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+					QSignalSpy refused(&session, &StreamSession::RestRefused);
+					QSignalSpy quit(&session, &StreamSession::SessionQuit);
+					session.Start();
+					QVERIFY(connected.wait(wait_ms));
+					session.StopForSleep(rest);
+					QVERIFY(quit.wait(wait_ms));
+					QCOMPARE(f.link->count("rest"), size_t(rest));
+					QCOMPARE(f.link->count("stop_for_sleep"), size_t(1));
+					QCOMPARE(refused.size(), 0);
+				}
+			}
+		}
+
+		void OneHeldKeyKeepsItsStickWhenTheOppositeOneIsLetGo()
+		{
+			Fixture f;
+			f.info.keyboard_controller_enabled = true;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			const auto keys = f.info.key_map;
+			const auto left = keys.key(static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN));
+			const auto right = keys.key(static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP));
+			{
+				StreamSession session(f.info);
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+				const auto press = [&](Qt::Key key, bool down) {
+					QKeyEvent event(down ? QEvent::KeyPress : QEvent::KeyRelease, key, Qt::NoModifier);
+					session.HandleKeyboardEvent(&event);
+				};
+				const auto stick = [&] {
+					const auto samples = f.link->controller_samples(controllers::SeatNumber::first());
+					return samples.empty() ? 0 : int(samples.back().left_x);
+				};
+				press(left, true);
+				QTRY_COMPARE_WITH_TIMEOUT(stick(), -0x7fff, wait_ms);
+				press(right, true);
+				QTRY_COMPARE_WITH_TIMEOUT(stick(), 0x7fff, wait_ms);
+				press(right, false);
+				QTRY_COMPARE_WITH_TIMEOUT(stick(), -0x7fff, wait_ms);
+				press(left, false);
+				QTRY_COMPARE_WITH_TIMEOUT(stick(), 0, wait_ms);
+			}
+		}
+
 		void TypedKeysAreLetGoOfWhenInputIsBlocked()
 		{
 			Fixture f;
@@ -376,6 +594,151 @@ class StreamSessionTest : public QObject
 			}
 		}
 
+		void AStickHeldByAKeyIsLetGoOfWithTheFocus()
+		{
+			Fixture f;
+			f.info.keyboard_controller_enabled = true;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			const auto right = f.info.key_map.key(static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP));
+			{
+				StreamSession session(f.info);
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+				const auto stick = [&] {
+					const auto samples = f.link->controller_samples(controllers::SeatNumber::first());
+					return samples.empty() ? 0 : int(samples.back().left_x);
+				};
+				QKeyEvent event(QEvent::KeyPress, right, Qt::NoModifier);
+				session.HandleKeyboardEvent(&event);
+				QTRY_COMPARE_WITH_TIMEOUT(stick(), 0x7fff, wait_ms);
+				// The release goes to the window that has the focus by then
+				session.ReleaseKeys();
+				QTRY_COMPARE_WITH_TIMEOUT(stick(), 0, wait_ms);
+			}
+		}
+
+		void ATimeLimitIsExplainedWithoutBeingAnError()
+		{
+			using Reason = play::ConsoleQuit::Reason;
+			for(const Reason reason : {Reason::time_limit_reached, Reason::trial_ended, Reason::stopped})
+			{
+				Fixture f;
+				f.link->then([](ScriptedLink &link) { link.connect(); });
+				f.link->then([reason](ScriptedLink &link) { link.quit(play::ConsoleQuit{reason}); });
+				{
+					StreamSession session(f.info);
+					QSignalSpy quit(&session, &StreamSession::SessionQuit);
+					session.Start();
+					QVERIFY(quit.wait(wait_ms));
+					QVERIFY(!chiaki_quit_reason_is_error(quit[0][0].value<ChiakiQuitReason>()));
+					QCOMPARE(session.GetFailureText().isEmpty(), reason == Reason::stopped);
+				}
+			}
+		}
+
+		void ASessionThatNeverStartedStillEndsOnce()
+		{
+			for(const bool sleep : {false, true})
+			{
+				Fixture f;
+				StreamSession session(f.info);
+				QSignalSpy quit(&session, &StreamSession::SessionQuit);
+				if(sleep)
+					session.StopForSleep(true);
+				else
+					session.Stop();
+				session.Stop();
+				session.Start();
+				QTRY_COMPARE_WITH_TIMEOUT(quit.size(), 1, wait_ms);
+				QTest::qWait(100);
+				QCOMPARE(quit.size(), 1);
+				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
+			}
+		}
+
+		void SleepingWhileConnectingCancelsTheStart()
+		{
+			Fixture f;
+			QSemaphore started;
+			f.link->then([&](ScriptedLink &) { started.release(); });
+			{
+				StreamSession session(f.info);
+				QSignalSpy quit(&session, &StreamSession::SessionQuit);
+				session.Start();
+				QVERIFY(started.tryAcquire(1, wait_ms));
+				session.StopForSleep(true);
+				QVERIFY(quit.wait(wait_ms));
+				QCOMPARE(f.link->count("rest"), size_t(0));
+				QCOMPARE(f.link->count("stop_for_sleep"), size_t(0));
+			}
+		}
+
+		void ARefusedMicrophoneCanBeTriedAgain()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			{
+				StreamSession session(f.info);
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+				const auto unmute = [&] {
+#ifdef Q_OS_MACOS
+					// As if the system had allowed it, without asking it
+					MacMicRequestCb(AUTHORIZED, NewMacMicRequest(&session));
+					QCoreApplication::processEvents();
+#else
+					session.SetMuted(false);
+#endif
+				};
+				// Refused until the console has described its sound. Not in a QTRY, which would ask twice.
+				for(int i = 0; i < wait_ms / 10 && session.GetMuted(); i++)
+				{
+					QTest::qWait(10);
+					unmute();
+				}
+				QVERIFY(!session.GetMuted());
+				QVERIFY(session.GetMicProblem().isEmpty());
+				// The core only remembers the last few requests and counts older ones as refused
+				for(int i = 0; i < 64; i++)
+					static_cast<void>(f.core->Chiaki().play().live()->microphone().connect());
+				QSignalSpy muted(&session, &StreamSession::MutedChanged);
+				QTRY_VERIFY_WITH_TIMEOUT(!session.GetMicProblem().isEmpty(), wait_ms);
+				QVERIFY(session.GetMuted());
+				QCOMPARE(muted.size(), 1);
+
+				const size_t asked = f.link->count("microphone_connect");
+				session.SetMuted(false);
+				QVERIFY(!session.GetMuted());
+				QTRY_VERIFY_WITH_TIMEOUT(f.link->count("microphone_connect") > asked, wait_ms);
+				QVERIFY(session.GetMicProblem().isEmpty());
+			}
+		}
+
+#ifdef Q_OS_MACOS
+		void TheMicrophoneAnswerCanComeAfterTheStream()
+		{
+			Fixture f;
+			std::optional<StreamSession> session;
+			session.emplace(f.info);
+			void *request = NewMacMicRequest(&*session);
+			session.reset();
+			// The next stream, in the same place, must not get the answer meant for the last
+			session.emplace(f.info);
+			std::thread answer(MacMicRequestCb, DENIED, request);
+			answer.join();
+			QCoreApplication::processEvents();
+			QVERIFY(session->GetMicProblem().isEmpty());
+
+			MacMicRequestCb(DENIED, NewMacMicRequest(&*session));
+			QTRY_VERIFY_WITH_TIMEOUT(!session->GetMicProblem().isEmpty(), wait_ms);
+		}
+#endif
+
 		void TheConsolesKeyboardIsAnswered()
 		{
 			Fixture f;
@@ -385,7 +748,7 @@ class StreamSessionTest : public QObject
 			});
 			{
 				StreamSession session(f.info);
-				QSignalSpy opened(&session, &StreamSession::ConsoleKeyboardOpened);
+				QSignalSpy opened(&session, &StreamSession::consoleKeyboardOpened);
 				session.Start();
 				QVERIFY(opened.wait(wait_ms));
 				QCOMPARE(opened[0][0].toString(), QString("old"));
@@ -393,6 +756,58 @@ class StreamSessionTest : public QObject
 				session.finishConsoleKeyboard("new", true);
 				QTRY_COMPARE_WITH_TIMEOUT(f.link->count("keyboard_accept"), size_t(1), wait_ms);
 				QCOMPARE(f.link->count("keyboard_text"), size_t(1));
+			}
+		}
+
+		// A handler whose name matches no signal is only a warning, and then nothing happens
+		void TheStreamScreensHandlersHearTheSession()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.open_keyboard("old");
+			});
+			{
+				StreamSession session(f.info);
+				QQmlEngine engine;
+				QQmlComponent component(&engine);
+				const QByteArray handlers = SessionHandlers();
+				QVERIFY(handlers.contains("onConsoleKeyboardOpened"));
+				QVERIFY(handlers.contains("onConnectedChanged"));
+				// The app's own handlers, with what they reach for written down instead of shown
+				component.setData("import QtQml\n"
+					"QtObject {\n"
+					"	id: screen\n"
+					"	required property QtObject session\n"
+					"	property string opened: consoleKeyboardDialog.initialText\n"
+					"	property string typed: consoleKeyboardDialog.item.value\n"
+					"	property alias closes: consoleKeyboardDialog.closes\n"
+					"	property bool sessionLoading: true\n"
+					"	property int micNotices: 0\n"
+					"	property QtObject chiaki: QtObject { id: chiaki; property QtObject session: screen.session; property QtObject settings: QtObject { property int audioVideoDisabled: 2 } }\n"
+					"	property QtObject menu: QtObject { id: menuController; function close() {} }\n"
+					"	property QtObject timer: QtObject { id: micNoticeTimer; function restart() { screen.micNotices++ } }\n"
+					"	property QtObject keyboard: QtObject {\n"
+					"		id: consoleKeyboardDialog\n"
+					"		property string initialText\n"
+					"		property bool asking: false\n"
+					"		property bool shown: false\n"
+					"		property int closes: 0\n"
+					"		property QtObject item: QtObject { property string value; property bool editing: false }\n"
+					"		function open() { shown = true }\n"
+					"		function close() { shown = false; closes++ }\n"
+					"	}\n"
+					"	property list<QtObject> handlers: [\n" + handlers + "\n	]\n"
+					"}\n", QUrl());
+				const std::unique_ptr<QObject> screen(component.createWithInitialProperties({{"session", QVariant::fromValue<QObject *>(&session)}}));
+				QVERIFY2(screen, qPrintable(component.errorString()));
+				session.Start();
+				QTRY_COMPARE_WITH_TIMEOUT(screen->property("opened").toString(), QString("old"), wait_ms);
+				QTRY_COMPARE_WITH_TIMEOUT(screen->property("sessionLoading").toBool(), false, wait_ms);
+				emit session.consoleKeyboardTextChanged("older");
+				QCOMPARE(screen->property("typed").toString(), QString("older"));
+				emit session.consoleKeyboardClosed();
+				QCOMPARE(screen->property("closes").toInt(), 1);
 			}
 		}
 
@@ -435,8 +850,10 @@ class StreamSessionTest : public QObject
 				QVERIFY(quit.wait(wait_ms));
 				QCOMPARE(failed.size(), 1);
 				QCOMPARE(failed[0][0].value<PsnFailure>(), PsnFailure::ConsoleUnreachable);
-				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
+				// With its own reason, or nobody would be told
+				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED);
 				QCOMPARE(quit[0][1].toString(), QString("The console could not be reached"));
+				QVERIFY(session.GetFailureText().contains("over the internet"));
 			}
 		}
 

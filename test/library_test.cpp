@@ -178,6 +178,45 @@ class LibraryTest : public QObject
 			QCOMPARE(over.size(), 1);
 		}
 
+		void AConsoleAskedForGoesBeforeTheOneSet()
+		{
+			ConsoleWait wait;
+			wait.StartSet(HostMAC());
+			QVERIFY(!wait.IsWaiting());
+			// The app waits for the one that is set until the command line names another
+			wait.StartSet(Mac(1));
+			QCOMPARE(wait.GetRequest().mac, Mac(1));
+			wait.Start({Mac(2), "local", {WindowType::Zoom, "1234"}});
+			QCOMPARE(wait.GetRequest().mac, Mac(2));
+			// Whichever comes first
+			wait.StartSet(Mac(1));
+			QCOMPARE(wait.GetRequest().mac, Mac(2));
+			QCOMPARE(wait.GetRequest().route, QString("local"));
+			QCOMPARE(wait.GetRequest().options.passcode, QString("1234"));
+		}
+
+		void AGuessedIdIsNeverKept()
+		{
+			Settings settings("psnid");
+			const auto with_key = [](uint8_t last, bool ps5, char key) {
+				return RegisteredHost(ps5 ? CHIAKI_TARGET_PS5_1 : CHIAKI_TARGET_PS4_10, Mac(last), "Den", QByteArray(16, key), QByteArray(16, 'b'), 2, 0, {}, {});
+			};
+			settings.AddRegisteredHost(with_key(1, true, 'p'));
+			settings.AddRegisteredHost(with_key(2, false, 'q'));
+			settings.AddRegisteredHost(with_key(3, true, 'r'));
+			// A lone PS4 is taken to be the main one to play it, and nothing more
+			const PsnHost main("main", "Main PS4 Console", false);
+			QVERIFY(PsnHostOf(Mac(2), PairConsoles(settings.GetRegisteredHosts(), {main})).has_value());
+			KeepPsnId(&settings, QByteArray(16, 'q'), false, "main");
+			QCOMPARE(settings.GetRegisteredHost(Mac(2)).GetDeviceUid(), QString());
+			KeepPsnId(&settings, QByteArray(16, 'p'), true, "uid1");
+			QCOMPARE(settings.GetRegisteredHost(Mac(1)).GetDeviceUid(), QString("uid1"));
+			QCOMPARE(settings.GetRegisteredHost(Mac(3)).GetDeviceUid(), QString());
+			// What is known stays
+			KeepPsnId(&settings, QByteArray(16, 'p'), true, "other");
+			QCOMPARE(settings.GetRegisteredHost(Mac(1)).GetDeviceUid(), QString("uid1"));
+		}
+
 		void ConsolesToldToWakeGoByHardwareId()
 		{
 			WakingConsoles waking(nullptr, 50);

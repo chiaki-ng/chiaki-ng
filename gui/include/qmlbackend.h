@@ -1,5 +1,6 @@
 #pragma once
 
+#include "streamlifecycle.h"
 #include "streamsession.h"
 #include "corelibrary.h"
 #include "controllermapper.h"
@@ -86,6 +87,9 @@ class QmlBackend : public QObject
     Q_PROPERTY(QmlMainWindow* window READ qmlWindow CONSTANT)
     Q_PROPERTY(QmlSettings* settings READ qmlSettings CONSTANT)
     Q_PROPERTY(StreamSession* session READ qmlSession NOTIFY sessionChanged)
+    Q_PROPERTY(bool restartingSession READ restartingSession NOTIFY sessionChanged)
+    Q_PROPERTY(bool triesNewSettings READ triesNewSettings NOTIFY sessionChanged)
+    Q_PROPERTY(QVariantMap streamProfile READ streamProfile NOTIFY sessionChanged)
     Q_PROPERTY(QList<QmlController*> controllers READ qmlControllers NOTIFY controllersChanged)
     Q_PROPERTY(bool discoveryEnabled READ discoveryEnabled WRITE setDiscoveryEnabled NOTIFY discoveryEnabledChanged)
     Q_PROPERTY(QVariantList hosts READ hosts NOTIFY hostsChanged)
@@ -225,6 +229,20 @@ public:
     // A chiaki-ng:// link from outside: checked here, then asked about by streamLinkRequested
     void openLink(const QString &text);
     Q_INVOKABLE void stopSession(bool sleep);
+    // Streams from the same console again with the settings as they are now, ending a running stream first
+    // With changes, a list of {setting, value}, these are tried first and saved once a stream has connected with them
+    Q_INVOKABLE void restartSession(const QVariantList &changes = {});
+    Q_INVOKABLE void restartWithSavedSettings();
+    // The player is done with the failure screen
+    Q_INVOKABLE void dismissStreamMessage();
+    // Whether an ended session is about to be followed by another, after a restart or sleep
+    bool restartingSession() const { return lifecycle.StreamsAgain(); }
+    // Whether the last start used settings that aren't saved yet
+    bool triesNewSettings() const { return lifecycle.TriesNewSettings(); }
+    bool keepsStreamWindow() const { return lifecycle.KeepsWindow(); }
+    void setQuitsAfterStream(bool quits) { lifecycle.SetQuitsAfterStream(quits); }
+    // Which of the video settings the stream uses: {ps5, remote}
+    QVariantMap streamProfile() const;
     Q_INVOKABLE void sessionGoHome();
     Q_INVOKABLE void enterPin(const QString &pin);
     Q_INVOKABLE QUrl psnLoginUrl() const;
@@ -307,6 +325,9 @@ signals:
     void psnCredsExpired();
     void autoConnectChanged();
     void wakeupStartInitiated();
+    // Nothing needs the window as the stream had it any more
+    void streamWindowReleased();
+    void quitRequested();
     void wakeupStartFailed();
     void windowTypeUpdated(WindowType type);
 
@@ -410,6 +431,15 @@ private:
     // The login PIN typed for this session, saved once the stream has held with it
     QString typed_pin;
     StreamSessionConnectInfo session_info = {};
+    void startAgain();
+    bool canRestart() const;
+    void endForRestart();
+    void resumeFailed();
+    void clearWakeupWait();
+    // Closes the app then, if it waits for a message to be read
+    void quitAfter(int ms);
+    StreamLifecycle lifecycle;
+    QTimer *quit_timer = {};
     SystemdInhibit *sleep_inhibit = {};
 #ifdef Q_OS_MACOS
     MacWakeSleep *mac_wake_sleep = {};
@@ -485,7 +515,6 @@ private:
     bool controller_mapping_reset_requested = false;
     bool controller_mapping_in_progress = false;
     bool enable_analog_stick_mapping = false;
-    bool resume_session = false;
     bool settings_allocd = false;
     HostMAC wakeup_mac = {};
     bool wakeup_start = false;

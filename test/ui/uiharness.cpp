@@ -3,10 +3,12 @@
 // Opens the app's real screens without a window, a console or the user's settings, sends the keys a
 // controller sends and says where the focus went.
 
+#include "keyrepeat.h"
 #include "mockbackend.h"
 #include "qmlqrprovider.h"
 #include "qmlsvgprovider.h"
 
+#include <algorithm>
 #include <QAccessible>
 #include <QApplication>
 #include <QCommandLineParser>
@@ -71,12 +73,21 @@ static constexpr KeyName key_names[] = {
 	{"l1", Qt::Key_PageUp}, {"r1", Qt::Key_PageDown}, {"options", Qt::Key_Menu}, {"l3", Qt::Key_F1}, {"r3", Qt::Key_F2},
 	{"streammenu", Qt::Key_O, Qt::ControlModifier}};
 
+// Windows that hang from the screens wait for this one to show
+class RenderControl : public QQuickRenderControl
+{
+	public:
+		QWindow *shown = nullptr;
+		QWindow *renderWindow(QPoint *) override { return shown; }
+};
+
 class Harness
 {
 	public:
 		Harness(QSize size) : size(size), window(&control)
 		{
 			window.setColor(QColor("#0e1621"));
+			window.setObjectName("main");
 			window.setGeometry(0, 0, size.width(), size.height());
 			window.contentItem()->setSize(size);
 		}
@@ -163,9 +174,19 @@ class Harness
 		{
 			QKeyEvent press(QEvent::KeyPress, key, modifiers, scan_code, 0, 0);
 			QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, scan_code, 0, 0);
-			QCoreApplication::sendEvent(&window, &press);
-			QCoreApplication::sendEvent(&window, &release);
+			QQuickWindow *receiver = modifiers == Qt::NoModifier ? Front() : &window;
+			QCoreApplication::sendEvent(receiver, &press);
+			QCoreApplication::sendEvent(receiver, &release);
 		}
+
+		// The window keys go to, as QmlController picks it: one of its own with the OpenGL renderer
+		QQuickWindow *Front() const
+		{
+			auto *front = qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow());
+			return front && front->isVisible() ? front : const_cast<QQuickWindow *>(&window);
+		}
+
+		QQuickItem *Focus() const { return Front()->activeFocusItem(); }
 
 		void Click(QPointF at)
 		{
@@ -173,7 +194,7 @@ class Harness
 			{
 				QMouseEvent event(type, at, at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
 					type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-				QCoreApplication::sendEvent(&window, &event);
+				QCoreApplication::sendEvent(Front(), &event);
 			}
 			Settle(350);
 		}
@@ -181,6 +202,9 @@ class Harness
 		QImage Grab()
 		{
 			Settle(50);
+			// Qt can't draw a window of its own without a screen
+			if(Front() != &window)
+				return {};
 			QRhiReadbackResult result;
 			control.beginFrame();
 			control.sync();
@@ -208,12 +232,12 @@ class Harness
 		}
 
 		// The dialog or list that has the focus, since nothing behind it can be reached, or else everything
-		QQuickItem *Front() const
+		QQuickItem *Scope() const
 		{
-			for(QQuickItem *item = window.activeFocusItem(); item; item = item->parentItem())
+			for(QQuickItem *item = Focus(); item; item = item->parentItem())
 				if(item->inherits("QQuickPopupItem"))
 					return item;
-			return window.contentItem();
+			return Front()->contentItem();
 		}
 
 		QList<QQuickItem *> Stops() const
@@ -227,8 +251,20 @@ class Harness
 				for(QQuickItem *child : item->childItems())
 					walk(child);
 			};
-			walk(Front());
+			walk(Scope());
 			return stops;
+		}
+
+		QList<QQuickItem *> AllItems() const
+		{
+			QList<QQuickItem *> items;
+			std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+				items.append(item);
+				for(QQuickItem *child : item->childItems())
+					walk(child);
+			};
+			walk(Front()->contentItem());
+			return items;
 		}
 
 		QRectF Area(const QQuickItem *item) const { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
@@ -253,16 +289,51 @@ class Harness
 		// A focused control the player can't see is as bad as none
 		QString FocusProblem() const
 		{
-			const QQuickItem *item = window.activeFocusItem();
-			if(!item || item == window.contentItem())
+			const QQuickItem *item = Focus();
+			if(!item || item == Front()->contentItem())
 				return "focus is lost";
 			if(!IsStop(item))
 				return "focus is on something that isn't a control";
 			const QRectF area = Area(item);
-			const QRectF seen = area.intersected(QRectF(QPointF(), QSizeF(size)));
+			const QRectF seen = area.intersected(QRectF(QPointF(), QSizeF(Front()->size())));
 			if(seen.height() < std::min(area.height(), double(size.height())) * 0.6 || seen.width() < std::min(area.width(), double(size.width())) * 0.6)
 				return "the focused control is off the screen";
 			return {};
+		}
+
+		// What is drawn last at a point, as Qt orders it
+		static QQuickItem *DrawnAt(QQuickItem *item, QPointF scene)
+		{
+			// A button's shadow is made in an item beside it
+			if(!item->isVisible() || item->opacity() < 0.05 || item->inherits("QQuickShaderEffectSource"))
+				return nullptr;
+			const bool inside = item->contains(item->mapFromScene(scene));
+			if(item->clip() && !inside)
+				return nullptr;
+			QList<QQuickItem *> children = item->childItems();
+			std::stable_sort(children.begin(), children.end(), [](const QQuickItem *a, const QQuickItem *b) { return a->z() < b->z(); });
+			qsizetype i = children.size() - 1;
+			for(; i >= 0 && children[i]->z() >= 0; i--)
+				if(QQuickItem *drawn = DrawnAt(children[i], scene))
+					return drawn;
+			if(inside && item->flags().testFlag(QQuickItem::ItemHasContents))
+				return item;
+			for(; i >= 0; i--)
+				if(QQuickItem *drawn = DrawnAt(children[i], scene))
+					return drawn;
+			return nullptr;
+		}
+
+		// What lies over the focused control, if anything does
+		QQuickItem *Covering() const
+		{
+			QQuickItem *focus = Focus();
+			// Its own open list may
+			const QObject *list = focus ? focus->property("popup").value<QObject *>() : nullptr;
+			if(!focus || (list && list->property("visible").toBool()))
+				return nullptr;
+			QQuickItem *drawn = DrawnAt(Front()->contentItem(), Area(focus).center());
+			return !drawn || drawn == focus || focus->isAncestorOf(drawn) || drawn->isAncestorOf(focus) ? nullptr : drawn;
 		}
 
 		// Walks every direction from every control that can be reached, and returns how many problems there are
@@ -273,52 +344,102 @@ class Harness
 			const auto report = [&](const QString &text) { out << "PROBLEM " << text << "\n"; problems++; };
 			if(const QString problem = FocusProblem(); !problem.isEmpty())
 			{
-				report("on opening: " + problem + ": " + Describe(window.activeFocusItem()));
+				report("on opening: " + problem + ": " + Describe(Focus()));
 				const QList<QQuickItem *> stops = Stops();
 				if(stops.isEmpty())
 					return problems;
 				stops.first()->forceActiveFocus(Qt::TabFocusReason);
 				Settle(350);
 			}
-			QList<QPointer<QQuickItem>> queue{window.activeFocusItem()};
-			QSet<QQuickItem *> reached{window.activeFocusItem()};
-			out << "START " << Describe(queue.first()) << "\n";
-			for(int i = 0; i < queue.size() && i < 400; i++)
+			QList<QPointer<QQuickItem>> queue{Focus()};
+			// A list deletes the rows that scroll away, and others can come to their addresses
+			struct Known
 			{
-				const QPointer<QQuickItem> from = queue[i];
-				for(const auto &[name, key] : directions)
+				QHash<QQuickItem *, QPointer<QQuickItem>> items;
+				void insert(QQuickItem *item) { items[item] = item; }
+				bool contains(QQuickItem *item) const { return item && items.value(item) == item; }
+			};
+			Known reached, seen;
+			reached.insert(Focus());
+			int reached_count = 1;
+			// How each control was reached, to get back to one that a tab change has hidden since
+			QList<std::pair<int, Qt::Key>> routes{{-1, Qt::Key_unknown}};
+			const auto bring = [&](int at) {
+				if(queue[at] && IsStop(queue[at]) && Focus() == queue[at])
+					return true;
+				if(queue[at] && queue[at]->isVisible() && queue[at]->isEnabled())
 				{
-					// Reached once, it counts: one choice of a row is only a tab stop while it has the focus
-					if(!from || !from->isVisible() || !from->isEnabled())
-						break;
-					from->forceActiveFocus(Qt::TabFocusReason);
+					queue[at]->forceActiveFocus(Qt::TabFocusReason);
 					Settle(20);
-					const QString before = Describe(from);
-					Press(key);
-					Settle(20);
-					QQuickItem *to = window.activeFocusItem();
-					if(to == from)
-						continue;
-					out << "  " << before << " --" << name << "--> " << Describe(to) << "\n";
-					if(to && reached.contains(to))
-						continue;
-					// Scrolling may still be bringing it into view
-					Settle(350);
-					to = window.activeFocusItem();
-					if(const QString problem = FocusProblem(); !problem.isEmpty())
+					if(queue[at] && Focus() == queue[at])
+						return true;
+				}
+				QList<Qt::Key> keys;
+				for(int i = at; routes[i].first >= 0; i = routes[i].first)
+					keys.prepend(routes[i].second);
+				for(const int pause : {20, 200})
+				{
+					if(!queue[0] || !queue[at])
+						return false;
+					queue[0]->forceActiveFocus(Qt::TabFocusReason);
+					Settle(pause);
+					for(const Qt::Key key : std::as_const(keys))
 					{
-						report(name + QString(" from ") + before + ": " + problem + ": " + Describe(to));
-						continue;
+						Press(key);
+						Settle(pause);
 					}
-					if(!reached.contains(to))
+					if(queue[at] && Focus() == queue[at])
+						return true;
+				}
+				return false;
+			};
+			out << "START " << Describe(queue.first()) << "\n";
+			const auto sweep = [&] {
+				for(int i = 0; i < queue.size() && i < 400; i++)
+				{
+					const QPointer<QQuickItem> from = queue[i];
+					for(const auto &[name, key] : directions)
 					{
-						reached.insert(to);
-						queue.append(to);
+						if(!bring(i))
+							break;
+						for(QQuickItem *stop : Stops())
+							seen.insert(stop);
+						const QString before = Describe(from);
+						Press(key);
+						Settle(20);
+						QQuickItem *to = Focus();
+						if(to == from)
+							continue;
+						out << "  " << before << " --" << name << "--> " << Describe(to) << "\n";
+						if(to && reached.contains(to))
+							continue;
+						// Scrolling may still be bringing it into view
+						Settle(350);
+						to = Focus();
+						if(const QString problem = FocusProblem(); !problem.isEmpty())
+						{
+							report(name + QString(" from ") + before + ": " + problem + ": " + Describe(to));
+							continue;
+						}
+						if(!reached.contains(to))
+						{
+							reached.insert(to);
+							reached_count++;
+							queue.append(to);
+							routes.append({i, key});
+						}
 					}
 				}
-			}
-			for(QQuickItem *stop : Stops())
+			};
+			sweep();
+			// Walking changes choices, which can show controls where it has already been
+			if(std::any_of(seen.items.begin(), seen.items.end(), [&](const QPointer<QQuickItem> &stop) { return stop && !reached.contains(stop); }))
+				sweep();
+			// Only those that still exist can be looked at
+			for(QQuickItem *stop : AllItems())
 			{
+				if(!seen.contains(stop))
+					continue;
 				// A control's own parts, such as a combo box's text, come with it
 				bool part = false;
 				for(QQuickItem *parent = stop; parent; parent = parent->parentItem())
@@ -326,13 +447,14 @@ class Harness
 				if(!part)
 					report("can't be reached: " + Describe(stop));
 			}
-			out << "REACHED " << reached.size() << " controls, " << problems << " problems\n";
+			bring(0);
+			out << "REACHED " << reached_count << " controls, " << problems << " problems\n";
 			return problems;
 		}
 
 		QQuickItem *root = nullptr;
 		QSize size;
-		QQuickRenderControl control;
+		RenderControl control;
 		QQuickWindow window;
 
 	private:
@@ -344,6 +466,10 @@ class Harness
 
 int main(int argc, char **argv)
 {
+	// Qt keeps --session and what follows it for itself, so read them before it does
+	QStringList arguments;
+	for(int i = 0; i < argc; i++)
+		arguments << QString::fromLocal8Bit(argv[i]);
 	// Before anything can read the user's own settings
 	QTemporaryDir folder;
 	if(!folder.isValid())
@@ -370,20 +496,32 @@ int main(int argc, char **argv)
 	parser.setApplicationDescription("Drives the app's screens with controller keys. Steps run in order:\n"
 		"  <key>            up down left right cross circle square triangle l1 r1 options l3 r3 streammenu\n"
 		"  <key>*<n>        the key n times\n"
+		"  hold:<key>       holds the key for a second, which repeats directions, l1 and r1\n"
 		"  open:<function>  calls a function of Main.qml, such as open:showSettingsDialog\n"
-		"  emit:<signal>    calls a signal or function of the backend that takes no arguments\n"
+		"  emit:<signal>    emits a signal of the backend; texts it takes follow as emit:<signal>|<text>|<text>\n"
 		"  set:<name>=<v>   changes one of the app's settings\n"
 		"  pad:<id>,<name>  maps this controller instead, such as pad:0x045e:0x02fd,Xbox\n"
 		"  key:<key>        presses a key on a keyboard, such as key:G or key:Escape\n"
 		"  press:<input>    presses a button of it by its number, such as press:b4, and lets go\n"
-		"  hold:<input>     presses it and keeps it down\n"
+		"  hold:<input>     presses it and keeps it down, when it isn't one of the keys above\n"
 		"  click:<x>,<y>    clicks there with the mouse\n"
 		"  wait:<ms>        lets time pass\n"
+		"  pace:<ms>        how long each key after this is given, to press one while something still moves; 350 at first\n"
+		"  state            says who holds the input, where the focus is and what was called\n"
+		"  bg:<colour>      puts a colour where the stream's picture is, such as bg:white\n"
 		"  shot:<file>      saves a picture\n"
 		"  audit            walks every direction from every control and lists what can't be reached\n"
-		"  focus:<text>     fails unless the focused control's description contains the text\n"
-		"  type:<text>      types into the focused field, once Cross has opened it\n"
+		"  focus:<text>     fails unless the focused control's description contains the text and nothing is drawn over it\n"
+		"  unfocused        fails unless no control has the focus, as while the game has the input\n"
+		"  grabs:<n>        fails unless the app holds the input n times; 0 gives it to the game\n"
+		"  session:<n>=<v>  changes a value of the stream\n"
+		"  end[:<t>|<x>]    ends the stream, with a title and text as a failure\n"
+		"  setting:<n>=<v>  fails unless the setting is saved as this\n"
+		"  started:<n>=<v>  fails unless the last stream that was started again used this setting\n"
+		"  keyboard:<text>  opens the console's keyboard during a stream\n"
+		"  window:<n>=<v>   changes a value of the window, such as window:videoMode=2\n"
 		"  called:<name>    fails unless a screen called this function of the backend\n"
+		"  type:<text>      types into the focused field, once Cross has opened it\n"
 		"  quick:<key>*<n>  the key held down, as fast as a controller repeats it\n"
 		"  is:<expression>  fails unless this is true in Main.qml, such as is:!confirmDialog.visible\n"
 		"  js:<expression>  runs this in Main.qml and says what comes of it\n"
@@ -393,12 +531,14 @@ int main(int argc, char **argv)
 	QCommandLineOption size_option("size", "The window's size", "WxH", "1280x800");
 	QCommandLineOption empty_option("empty", "Without consoles, controllers and invitations");
 	QCommandLineOption session_option("session", "While a stream runs");
+	QCommandLineOption connecting_option("connecting", "While a stream starts and has no picture yet");
+	QCommandLineOption opengl_option("opengl", "With the OpenGL renderer, which draws the stream's menu and dialogs in windows of their own");
 	QCommandLineOption first_option("first-run", "With the questions a new user is asked");
 	QCommandLineOption quiet_option("quiet", "Says only what is wrong");
 	QCommandLineOption catalogue_option("catalogue", "With the texts of this .qm file", "file");
-	parser.addOptions({catalogue_option, size_option, empty_option, session_option, first_option, quiet_option});
+	parser.addOptions({catalogue_option, size_option, empty_option, session_option, connecting_option, opengl_option, first_option, quiet_option});
 	parser.addPositionalArgument("steps", "What to do", "[steps...]");
-	parser.process(app);
+	parser.process(arguments);
 
 	QTranslator translator;
 	if(parser.isSet(catalogue_option))
@@ -440,13 +580,44 @@ int main(int argc, char **argv)
 		engine.addImageProvider(QStringLiteral("qr"), new QmlQrProvider);
 		if(!parser.isSet(empty_option))
 			backend.Populate();
-		if(parser.isSet(session_option))
-			backend.StartSession();
+		if(parser.isSet(opengl_option))
+			backend.window.renderer = 1;
 		Harness harness(QSize(size.value(0).toInt(), size.value(1).toInt()));
+		if(parser.isSet(opengl_option))
+		{
+			backend.window.setGeometry(0, 0, harness.size.width(), harness.size.height());
+			backend.window.show();
+			harness.control.shown = &backend.window;
+		}
 		if(!harness.Load(engine))
 			return harness.broken ? 1 : no_graphics;
+		if(parser.isSet(connecting_option))
+			backend.window.loading_done = false;
+		if(parser.isSet(session_option))
+		{
+			// The app's screens are up before a stream starts
+			backend.StartSession(!parser.isSet(connecting_option));
+			harness.Settle(600);
+		}
 		const auto fail = [&](const QString &text) { out << "FAIL " << text << "\n"; failures++; };
+		// An option that does nothing would let every step after it pass for the wrong reason
+		const auto shows = [&](const char *type) {
+			for(const QQuickItem *item : harness.AllItems())
+				if(item->isVisible() && QByteArray(item->metaObject()->className()).startsWith(type))
+					return true;
+			return false;
+		};
+		if(parser.isSet(session_option) && !shows("StreamView"))
+			fail("--session shows no stream");
+		if(parser.isSet(connecting_option) && (!parser.isSet(session_option) || !backend.session || backend.session->property("connected").toBool()))
+			fail("--connecting changes nothing without --session");
+		if(parser.isSet(opengl_option) && !parser.isSet(session_option))
+			fail("--opengl changes nothing without --session");
+		if(parser.isSet(first_option) && !shows("QQuickOverlay"))
+			fail("--first-run asks nothing");
 		const bool quiet = parser.isSet(quiet_option);
+		// How long a key is given, in ms
+		int pace = 350;
 		for(const QString &step : parser.positionalArguments())
 		{
 			const QString name = step.section(':', 0, 0);
@@ -459,7 +630,12 @@ int main(int argc, char **argv)
 			}
 			else if(name == "emit")
 			{
-				if(!QMetaObject::invokeMethod(&backend, value.toLatin1().constData()))
+				const QStringList parts = value.split('|');
+				const QByteArray signal = parts[0].toLatin1();
+				const bool sent = parts.size() == 3 ? QMetaObject::invokeMethod(&backend, signal.constData(), Q_ARG(QString, parts[1]), Q_ARG(QString, parts[2]))
+					: parts.size() == 2 ? QMetaObject::invokeMethod(&backend, signal.constData(), Q_ARG(QString, parts[1]))
+					: QMetaObject::invokeMethod(&backend, signal.constData());
+				if(!sent)
 					fail("no signal " + value);
 				harness.Settle(500);
 			}
@@ -469,12 +645,34 @@ int main(int argc, char **argv)
 					fail("no setting " + value);
 				harness.Settle(50);
 			}
+			else if(name == "pace")
+				pace = value.toInt();
+			else if(name == "state")
+				out << "state grabs=" << backend.window.input_grabs << " focus=" << harness.Describe(harness.Focus()) << " calls=" << backend.calls.join(' ') << "\n";
+			else if(name == "bg")
+			{
+				QQmlComponent component(&engine);
+				component.setData("import QtQuick\nRectangle { z: -100 }", {});
+				auto *background = qobject_cast<QQuickItem *>(component.create());
+				background->setProperty("color", QColor(value));
+				background->setParentItem(harness.window.contentItem());
+				background->setSize(harness.size);
+				harness.Settle(50);
+			}
+			else if(name == "hold" && std::any_of(std::begin(key_names), std::end(key_names), [&](const KeyName &k) { return value == QLatin1String(k.name); }))
+			{
+				// As QmlController does in the second a button is down
+				const KeyName *key = std::find_if(std::begin(key_names), std::end(key_names), [&](const KeyName &k) { return value == QLatin1String(k.name); });
+				harness.Send(value, 250);
+				for(int i = 0; i < 10 && KeyRepeats(key->key); i++)
+					harness.Send(value, 80);
+			}
 			else if(name == "type")
 			{
 				for(const QChar character : value)
 				{
 					QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, character);
-					QCoreApplication::sendEvent(&harness.window, &press);
+					QCoreApplication::sendEvent(harness.Front(), &press);
 				}
 				harness.Settle(50);
 			}
@@ -514,8 +712,59 @@ int main(int argc, char **argv)
 				failures += harness.Audit();
 			else if(name == "focus")
 			{
-				if(!harness.Describe(harness.window.activeFocusItem()).contains(value))
-					fail("the focus is on " + harness.Describe(harness.window.activeFocusItem()) + ", not " + value);
+				if(!harness.Describe(harness.Focus()).contains(value))
+					fail("the focus is on " + harness.Describe(harness.Focus()) + ", not " + value);
+				else if(const QQuickItem *over = harness.Covering())
+					fail("something covers " + harness.Describe(harness.Focus()) + ": " + harness.Describe(over));
+			}
+			else if(name == "unfocused")
+			{
+				if(harness.FocusProblem().isEmpty())
+					fail("the focus is still on " + harness.Describe(harness.Focus()));
+			}
+			else if(name == "grabs")
+			{
+				// While nothing holds the input it goes to the game
+				if(backend.window.input_grabs != value.toInt())
+					fail("the input is held " + QString::number(backend.window.input_grabs) + " times, not " + value);
+			}
+			else if(name == "session")
+			{
+				QObject *session = backend.session;
+				if(!session || !session->setProperty(value.section('=', 0, 0).toLatin1().constData(), value.section('=', 1)))
+					fail("no session value " + value);
+				harness.Settle(400);
+			}
+			else if(name == "end")
+			{
+				// The stream ends by itself; with end:<title>|<text> it failed
+				backend.EndSession(value.section('|', 0, 0), value.section('|', 1));
+				harness.Settle(500);
+			}
+			else if(name == "setting")
+			{
+				const QString now = qml_settings.property(value.section('=', 0, 0).toLatin1().constData()).toString();
+				if(now != value.section('=', 1))
+					fail("the setting is " + now + ", not " + value);
+			}
+			else if(name == "started")
+			{
+				const QString with = backend.started_with.value(value.section('=', 0, 0)).toString();
+				if(with != value.section('=', 1))
+					fail("the stream started with " + with + ", not " + value);
+			}
+			else if(name == "keyboard")
+			{
+				// The console asks for text
+				if(backend.session)
+					emit backend.session->consoleKeyboardOpened(value);
+				harness.Settle(400);
+			}
+			else if(name == "window")
+			{
+				if(!backend.window.setProperty(value.section('=', 0, 0).toLatin1().constData(), value.section('=', 1)))
+					fail("no window value " + value);
+				harness.Settle(400);
 			}
 			else if(name == "called")
 			{
@@ -542,7 +791,7 @@ int main(int argc, char **argv)
 				harness.Settle(350);
 			}
 			else if(name == "where")
-				out << "AT " << harness.Describe(harness.window.activeFocusItem()) << " " << harness.FocusProblem() << "\n";
+				out << "AT " << harness.Describe(harness.Focus()) << " " << harness.FocusProblem() << "\n";
 			else if(name == "calls")
 				out << "CALLS " << std::exchange(backend.calls, {}).join(' ') << "\n";
 			else
@@ -550,14 +799,17 @@ int main(int argc, char **argv)
 				const int times = std::max(1, step.section('*', 1).toInt());
 				for(int i = 0; i < times; i++)
 				{
-					if(!harness.Send(step.section('*', 0, 0)))
+					// The app's window takes this key before any screen sees it
+					if(step.section('*', 0, 0) == "streammenu")
+						emit backend.window.menuRequested();
+					if(!harness.Send(step.section('*', 0, 0), pace))
 					{
 						fail("no step " + step);
 						break;
 					}
 					if(!quiet)
-						out << step.section('*', 0, 0) << " -> " << harness.Describe(harness.window.activeFocusItem()) << "\n";
-					if(const QString problem = harness.FocusProblem(); !problem.isEmpty() && !quiet)
+						out << step.section('*', 0, 0) << " -> " << harness.Describe(harness.Focus()) << "\n";
+					if(const QString problem = harness.FocusProblem(); !problem.isEmpty() && !quiet && !(backend.session && !backend.window.input_grabs))
 						out << "  note: " << problem << "\n";
 				}
 			}

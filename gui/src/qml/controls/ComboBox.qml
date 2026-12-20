@@ -11,6 +11,57 @@ ComboBox {
     implicitContentWidthPolicy: ComboBox.WidestText
     // Set on pages that move focus by position: called with an arrow key in place of following the focus chain
     property var navigate: null
+    implicitHeight: 44
+    topInset: 0
+    bottomInset: 0
+    topPadding: 0
+    bottomPadding: 0
+    leftPadding: 16
+    rightPadding: 40
+    font.pixelSize: Theme.fontCallout
+
+    // A small glass menu, as the fields beside it
+    background: Rectangle {
+        implicitWidth: 120
+        implicitHeight: 44
+        radius: 14
+        color: control.hovered || control.visualFocus || control.popup.visible ? Theme.controlHover : Theme.control
+        border.width: control.visualFocus ? 2 : 1
+        border.color: control.visualFocus ? Theme.accent : Theme.edge
+        opacity: control.enabled ? 1 : 0.45
+    }
+
+    // WidestText only measures the entries for a text input
+    contentItem: TextInput {
+        text: control.displayText
+        enabled: false
+        readOnly: true
+        autoScroll: false
+        clip: true
+        font: control.font
+        color: Theme.text
+        verticalAlignment: TextInput.AlignVCenter
+        opacity: control.enabled ? 1 : 0.45
+    }
+
+    indicator: Icon {
+        x: control.width - width - 14
+        y: Math.round((control.height - height) / 2)
+        name: "back"
+        size: 14
+        rotation: -90
+        color: Theme.secondaryText
+        opacity: control.enabled ? 1 : 0.45
+    }
+
+    popup.leftPadding: 6
+    popup.rightPadding: 6
+    popup.background: Rectangle {
+        radius: 14
+        color: Theme.sheet
+        border.width: 1
+        border.color: Theme.edgeHover
+    }
 
     Keys.onPressed: (event) => {
         if (navigate && !popup.visible && event.key >= Qt.Key_Left && event.key <= Qt.Key_Down) {
@@ -53,6 +104,9 @@ ComboBox {
         id: entry
         required property int index
         width: ListView.view ? ListView.view.width : implicitWidth
+        implicitHeight: 44
+        leftPadding: 10
+        rightPadding: 10
         highlighted: control.highlightedIndex === index
         hoverEnabled: control.hoverEnabled
         text: control.textAt(index)
@@ -65,10 +119,28 @@ ComboBox {
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
         }
+        background: Rectangle {
+            radius: 10
+            color: entry.highlighted ? Theme.selection : "transparent"
+        }
     }
 
     Keys.onReleased: (event) => {
         if (event.key == Qt.Key_Return)
             event.accepted = true;
+    }
+
+    // Over a stream the list stays inside the dialog
+    popup.onAboutToShow: {
+        let dialog = parent;
+        while (dialog && !dialog.overStream)
+            dialog = dialog.parent;
+        if (!dialog)
+            return;
+        if (popup.background.color !== undefined)
+            popup.background.color = "#1d2735";
+        const top = dialog.mapToItem(null, 0, 0).y;
+        popup.topMargin = top + 12;
+        popup.bottomMargin = Window.height - top - dialog.height + 12;
     }
 }

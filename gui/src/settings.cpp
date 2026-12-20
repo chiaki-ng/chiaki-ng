@@ -1644,7 +1644,7 @@ float Settings::GetPlaceboColorAdjustmentContrast() const
 
 void Settings::SetPlaceboColorAdjustmentContrast(float contrast)
 {
-	placebo_settings.setValue("placebo_settings/contrast", QString("%1").arg(contrast, 0, 'f', 1));
+	placebo_settings.setValue("placebo_settings/contrast", QString("%1").arg(contrast, 0, 'f', 2));
 }
 
 float Settings::GetPlaceboColorAdjustmentSaturation() const
@@ -1674,7 +1674,7 @@ float Settings::GetPlaceboColorAdjustmentGamma() const
 
 void Settings::SetPlaceboColorAdjustmentGamma(float gamma)
 {
-	placebo_settings.setValue("placebo_settings/gamma", QString("%1").arg(gamma, 0, 'f', 1));
+	placebo_settings.setValue("placebo_settings/gamma", QString("%1").arg(gamma, 0, 'f', 2));
 }
 
 float Settings::GetPlaceboColorAdjustmentTemperature() const

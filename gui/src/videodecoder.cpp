@@ -3,6 +3,7 @@
 #include "videodecoder.h"
 #include "exception.h"
 
+#include <utility>
 #include <QMutexLocker>
 #include <QThread>
 
@@ -199,6 +200,7 @@ bool VideoDecoder::Decode(Packet &packet)
 	av_packet->time_base = synthetic_time_base;
 	synthetic_packet_pts += synthetic_duration_pts;
 
+	timer.Sent(av_packet->pts, chiaki_time_now_monotonic_us());
 	bool sent = false;
 	while(!sent)
 	{
@@ -268,6 +270,8 @@ VideoDecoderFrame VideoDecoder::PullFrame(int32_t *frames_lost)
 			break;
 		}
 	}
+	if(frame)
+		timer.Got(frame->pts, chiaki_time_now_monotonic_us());
 	*frames_lost = this->frames_lost;
 	bool recovered = false;
 	if(frame && frame_recovered)

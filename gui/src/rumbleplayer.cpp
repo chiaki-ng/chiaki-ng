@@ -6,6 +6,8 @@
 
 #include <QMutexLocker>
 
+#include <utility>
+
 // Shorter than the least time between two commands to a controller
 #define RUMBLE_INTERVAL_MS 10
 // This many refusals in a row mean the connection doesn't take HD rumble any more
@@ -39,7 +41,10 @@ void RumblePlayer::SetConsoleRumble(uint8_t left, uint8_t right)
 		return;
 	const int64_t now = static_cast<int64_t>(chiaki_time_now_monotonic_ms());
 	for(const auto &target : targets())
-		outputs[target.id].mix.SetConsole(left, right, now);
+		outputs[target.id];
+	// Also for those that don't play now, which would come back with what the console wanted before
+	for(auto &output : outputs)
+		output.mix.SetConsole(left, right, now);
 	Wake();
 }
 
@@ -59,8 +64,19 @@ void RumblePlayer::Play()
 	// Before looking at the haptics, so what arrives after that wakes this again
 	awake.store(false);
 	bool playing = false;
+	const auto before = std::exchange(played, {});
 	for(const auto &target : targets())
+	{
 		playing |= PlayOn(target, now);
+		played[target.id] = target;
+	}
+	for(const auto &target : before)
+	{
+		if(played.contains(target.id) || !LetGo(target, now))
+			continue;
+		playing = true;
+		played[target.id] = target;
+	}
 	if(playing)
 		awake.store(true);
 	else if(!awake.load())
@@ -118,6 +134,17 @@ bool RumblePlayer::PlayOn(const Target &target, int64_t now)
 	return haptics_playing || console_waiting || output.mix.Playing() || output.hd.Playing() || output.hd_unsilenced;
 }
 
+bool RumblePlayer::LetGo(const Target &target, int64_t now)
+{
+	Output &output = outputs[target.id];
+	StopHD(output, target.controller, now);
+	// Only if it runs, as even a zero could disturb haptics that play natively
+	if(output.mix.Playing())
+		target.controller->SetHapticRumble(0, 0, RumbleMix::duration_ms);
+	output.mix.Silence();
+	return output.hd_unsilenced;
+}
+
 void RumblePlayer::PlayHD(Output &output, Controller *controller, const RumbleSides &tone, int64_t now)
 {
 	if(controller->SetHDRumble(tone))
@@ -152,6 +179,9 @@ void RumblePlayer::StopHD(Output &output, Controller *controller, int64_t now)
 void RumblePlayer::Stop()
 {
 	stopped.store(true);
+	const int64_t now = static_cast<int64_t>(chiaki_time_now_monotonic_ms());
+	for(const auto &target : std::as_const(played))
+		LetGo(target, now);
 	for(const auto &target : targets())
 	{
 		Quiet(target);

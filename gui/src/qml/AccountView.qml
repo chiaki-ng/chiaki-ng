@@ -98,6 +98,7 @@ PageScaffold {
                     }
                     Label {
                         Layout.fillWidth: true
+                        visible: Chiaki.settings.psnAccountId.length > 0
                         text: qsTr("Account ID: %1").arg(Chiaki.settings.streamerMode ? qsTr("hidden in streamer mode") : Chiaki.settings.psnAccountId)
                         font.pixelSize: Theme.fontCaption
                         color: Theme.tertiaryText

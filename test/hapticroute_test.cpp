@@ -19,6 +19,10 @@ class HapticRouteTest : public QObject
 			QVERIFY(HapticRoute::OverUsb(wired));
 			QVERIFY(HapticRoute::TakesDevice(wired, dualsense));
 			QVERIFY(!HapticRoute::TakesDevice(wired, "Built-in Output"));
+#ifndef Q_OS_LINUX
+			QVERIFY(HapticRoute::TakesDevice(wired, "Speakers (Wireless Controller)"));
+			QVERIFY(!HapticRoute::TakesDevice({}, "Speakers (Wireless Controller)"));
+#endif
 			QVERIFY(!HapticRoute::OverUsb(wireless));
 			QVERIFY(!HapticRoute::OverUsb({}));
 		}

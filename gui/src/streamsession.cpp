@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <streamsession.h>
+#include "playfailure.h"
 #include <settings.h>
 #include <controllermanager.h>
 
@@ -10,6 +11,7 @@
 #include <QCoreApplication>
 #include <QKeyEvent>
 #include <QMutexLocker>
+#include <QPointer>
 #include <QtMath>
 #include <QVarLengthArray>
 #include <atomic>
@@ -312,6 +314,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	{
 		video_profile = chiaki_target_is_ps5(target) ? settings->GetVideoProfileRemotePS5(): settings->GetVideoProfileRemotePS4();
 		hdr_when_supported = settings->GetHdrRemotePS5();
+		remote = true;
 	}
 	// Chosen in the console's editor, for the registered console these keys belong to
 	for(const auto &registered : settings->GetRegisteredHosts())
@@ -336,6 +339,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->keyboard_controller_enabled = keyboard_controller_enabled_setting;
 	this->keyboard_types = settings->GetKeyboardTypesOnConsole() && chiaki_target_is_ps5(target);
 	this->reconnect_after_drop = settings->GetReconnectAfterDrop();
+	this->packet_loss_limit = settings->GetWifiDroppedNotif();
 	// The console's own keyboard is the one a controller can type on
 	this->console_text_here = settings->GetConsoleTextHere() || ControllerManager::GetInstance()->GetAvailableControllers().isEmpty();
 	this->audio_3d = settings->GetAudio3d();
@@ -388,9 +392,6 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		this->dpad_touch_shortcut4 = 1 << (this->dpad_touch_shortcut4 - 1);
 }
 
-#ifdef Q_OS_MACOS
-static void MacMicRequestCb(Authorization authorization, void *user);
-#endif
 #if CHIAKI_GUI_ENABLE_SETSU
 static void SessionSetsuCb(SetsuEvent *event, void *user);
 #endif
@@ -430,6 +431,7 @@ static play::Preferences PreferencesOf(const StreamSessionConnectInfo &connect_i
 	preferences.internet = *internet;
 	// The app reconnects by itself, showing the user what is going on
 	preferences.reconnect_after_drop = connect_info.reconnect_after_drop;
+	preferences.handover = connect_info.just_left ? play::ConsoleHandover::just_left : play::ConsoleHandover::fresh;
 	preferences.controls = play::ControlsRequest(play::ControllerChoice::console_default, play::FeedbackStyle::standard, connect_info.console_text_here);
 	return preferences;
 }
@@ -481,6 +483,7 @@ static ChiakiQuitReason QuitReasonOf(const play::Outcome &outcome)
 	{
 		switch(outcome.quit()->reason())
 		{
+			// The failure text tells the last two apart from a stream that was simply left
 			case Reason::stopped:
 			case Reason::time_limit_reached:
 			case Reason::trial_ended:
@@ -692,6 +695,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		PS_TOUCHPAD_MAX_Y = PS4_TOUCHPAD_MAX_Y;
 	}
 
+	packet_loss_limit = connect_info.packet_loss_limit;
 	keyboard_state.set_idle();
 	touch_state.set_idle();
 	touch_tracker=QMap<int, uint8_t>();
@@ -979,7 +983,11 @@ void StreamSession::RunSession(platform::StopToken stop)
 		const PsnFailure failure = started.error().kind() == play::StartRefusal::Kind::cancelled ? PsnFailure::None
 			: started.error().kind() == play::StartRefusal::Kind::console_unreachable ? PsnFailure::ConsoleUnreachable : PsnFailure::Other;
 		// A refusal comes back at once and would come back the same, so there's no point retrying
-		QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure, false); }, Qt::QueuedConnection);
+		const QString explained = PlayFailureText(started.error(), !duid.isEmpty());
+		QMetaObject::invokeMethod(this, [this, reason, text, failure, explained] {
+			failure_text = explained;
+			SessionEnded(reason, text, failure, false);
+		}, Qt::QueuedConnection);
 		return;
 	}
 	const auto active = std::move(started.value());
@@ -1020,13 +1028,16 @@ void StreamSession::Stop()
 	StopVibration();
 	mic_active.storeRelaxed(false);
 	start_stop.request_stop();
-	// Between two attempts there is no session whose end would be reported
-	if(retry_timer->isActive())
+	// Before the first attempt and between two there is no session whose end would be reported
+	if(!session_thread || retry_timer->isActive())
 	{
 		retry_timer->stop();
-		QMetaObject::invokeMethod(this, [this] { emit SessionQuit(CHIAKI_QUIT_REASON_STOPPED, QString()); }, Qt::QueuedConnection);
+		QMetaObject::invokeMethod(this, [this] { ReportQuit(CHIAKI_QUIT_REASON_STOPPED, QString()); }, Qt::QueuedConnection);
 		return;
 	}
+	// Leaving again would close the connection before the rest request got through. A second Stop does.
+	if(std::exchange(leaving, false))
+		return;
 	if(const auto active = ActiveSession())
 		static_cast<void>(active->leave());
 }
@@ -1034,7 +1045,18 @@ void StreamSession::Stop()
 void StreamSession::GoToBed()
 {
 	if(const auto active = ActiveSession())
-		static_cast<void>(active->leave(play::Leave::rest_console));
+		leaving = active->leave(play::Leave::rest_console);
+}
+
+void StreamSession::StopForSleep(bool rest_console)
+{
+	// A start that hasn't got through has nobody to say goodbye to, and is only cancelled
+	if(const auto active = connected ? ActiveSession() : nullptr)
+	{
+		active->leave_for_host_sleep(rest_console);
+		leaving = true;
+	}
+	Stop();
 }
 
 void StreamSession::ToggleMute()
@@ -1047,7 +1069,7 @@ void StreamSession::ToggleMute()
 #ifdef Q_OS_MACOS
 		if(!mic_authorization)
 		{
-			macMicPermission(MacMicRequestCb, this);
+			macMicPermission(MacMicRequestCb, NewMacMicRequest(this));
 			return;
 		}
 #endif
@@ -1065,20 +1087,26 @@ void StreamSession::ToggleMute()
 			if(!audio_in.IsOpen())
 			{
 				CHIAKI_LOGE(GetChiakiLog(), "Microphone initialization failed, leaving microphone muted");
+				SetMicProblem(tr("No microphone was found. Connect one, or choose another in the settings, and try again."));
 				return;
 			}
-			if(!active || !active->microphone().connect())
+			const auto ticket = active ? active->microphone().connect() : libchiaking::unexpected(play::InputRefusal::not_running);
+			if(!ticket)
 			{
 				CHIAKI_LOGE(GetChiakiLog(), "The console's microphone channel could not be opened");
+				SetMicProblem(tr("The console didn't accept the microphone."));
 				return;
 			}
+			mic_ticket = ticket.value();
 			mic_connected = true;
 		}
 	if(!active || !active->microphone().set_muted(!muted))
 	{
 		CHIAKI_LOGE(GetChiakiLog(), "The microphone could not be switched");
+		SetMicProblem(tr("The console didn't accept the microphone."));
 		return;
 	}
+	SetMicProblem(QString());
 	muted = !muted;
 	QMetaObject::invokeMethod(this, [this]() {
 		for(auto controller : controllers)
@@ -1260,6 +1288,14 @@ void StreamSession::ReleaseTypedKeys()
 		SendTypedKeys();
 }
 
+void StreamSession::ReleaseKeys()
+{
+	ReleaseTypedKeys();
+	keyboard_state.set_idle();
+	keyboard_sticks = {};
+	SendFeedbackState();
+}
+
 void StreamSession::TypeKey(QKeyEvent *event)
 {
 	if(event->isAutoRepeat())
@@ -1349,28 +1385,28 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 			keyboard_state.state().r2 = press_event ? 0xff : 0;
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_UP):
-			keyboard_state.state().right_y = press_event ? -0x7fff : 0;
+			keyboard_state.state().right_y = keyboard_sticks.right_y.Press(false, press_event);
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_DOWN):
-			keyboard_state.state().right_y = press_event ? 0x7fff : 0;
+			keyboard_state.state().right_y = keyboard_sticks.right_y.Press(true, press_event);
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_UP):
-			keyboard_state.state().right_x = press_event ? 0x7fff : 0;
+			keyboard_state.state().right_x = keyboard_sticks.right_x.Press(true, press_event);
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_DOWN):
-			keyboard_state.state().right_x = press_event ? -0x7fff : 0;
+			keyboard_state.state().right_x = keyboard_sticks.right_x.Press(false, press_event);
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP):
-			keyboard_state.state().left_y = press_event ? -0x7fff : 0;
+			keyboard_state.state().left_y = keyboard_sticks.left_y.Press(false, press_event);
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN):
-			keyboard_state.state().left_y = press_event ? 0x7fff : 0;
+			keyboard_state.state().left_y = keyboard_sticks.left_y.Press(true, press_event);
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP):
-			keyboard_state.state().left_x = press_event ? 0x7fff : 0;
+			keyboard_state.state().left_x = keyboard_sticks.left_x.Press(true, press_event);
 			break;
 		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN):
-			keyboard_state.state().left_x = press_event ? -0x7fff : 0;
+			keyboard_state.state().left_x = keyboard_sticks.left_x.Press(false, press_event);
 			break;
 		default:
 			if(press_event)
@@ -1585,6 +1621,7 @@ void StreamSession::UpdateGamepads()
 					ToggleMute();
 			});
 			controllers[controller_id] = controller;
+			controller->CorrectTilt(tilt_correction);
 			UpdateTunings();
 			if(tunings[controller_id].light_bar >= 0)
 				ApplyLightBar(controller);
@@ -1723,6 +1760,7 @@ void StreamSession::DpadSendFeedbackState()
 		{
 			state.set_idle();
 			keyboard_state.set_idle();
+			keyboard_sticks = {};
 		}
 	}
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
@@ -1775,6 +1813,7 @@ void StreamSession::SendFeedbackState()
 		{
 			state.set_idle();
 			keyboard_state.set_idle();
+			keyboard_sticks = {};
 		}
 	}
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
@@ -2342,7 +2381,10 @@ void StreamSession::ConnectHaptics()
 	// With only two channels the haptics would come out of the controller's speaker
 	options.least_channels = HAPTICS_CHANNELS;
 	bool found = false;
-	for(const QString &name : AudioDevice::Names(false))
+	auto names = AudioDevice::Names(false);
+	// Those that are surely one come before those that may be another controller
+	std::ranges::stable_partition(names, [](const QString &name) { return name.contains("DualSense"); });
+	for(const QString &name : std::as_const(names))
 	{
 		if(!HapticRoute::TakesDevice(pads, name))
 			continue;
@@ -2662,9 +2704,11 @@ void StreamSession::SetMicAuthorization(Authorization authorization)
 			break;
 		case DENIED:
 			CHIAKI_LOGE(GetChiakiLog(), "You have denied mic access. Please manually enable mic access in your System Preferences.");
+			SetMicProblem(tr("Microphone access is off. Allow chiaki-ng in System Settings under Privacy & Security, then try again."));
 			break;
 		case RESTRICTED:
 			CHIAKI_LOGE(GetChiakiLog(), "Access to the microphone is restricted. Please change your parental controls to allow enabling mic access if desired.");
+			SetMicProblem(tr("This Mac doesn't allow apps to use the microphone. Check Screen Time in System Settings."));
 			break;
 	}
 }
@@ -2788,6 +2832,7 @@ void StreamSession::on_state(play::SessionState state)
 		connect_timer.invalidate();
 		SetConnectionNotice(QString());
 		// A reconnected stream has been connected all along for the rest of the app
+		was_connected = true;
 		if(std::exchange(connected, true))
 			return;
 		emit ConnectedChanged();
@@ -2807,13 +2852,21 @@ void StreamSession::on_ended(const play::Outcome &outcome)
 		const bool punching = ended && (ended->step() == Step::control_holepunch || ended->step() == Step::data_holepunch);
 		failure = punching ? PsnFailure::NoRoute : PsnFailure::Other;
 	}
-	QMetaObject::invokeMethod(this, [this, reason, text, failure] { SessionEnded(reason, text, failure, true); }, Qt::QueuedConnection);
+	const bool stayed_on = outcome.rest() == play::RestOutcome::refused;
+	const QString explained = PlayFailureText(outcome);
+	QMetaObject::invokeMethod(this, [this, reason, text, failure, stayed_on, explained] {
+		failure_text = explained;
+		if(stayed_on)
+			emit RestRefused();
+		SessionEnded(reason, text, failure, true);
+	}, Qt::QueuedConnection);
 }
 
 void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_str, PsnFailure psn_failure, bool can_retry)
 {
 	if(can_retry && !stopped.load() && !connected && duid.isEmpty() && chiaki_quit_reason_is_error(reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 	{
+		SetConnectStep(tr("The console isn't ready yet, trying again"), 0);
 		retry_timer->start();
 		return;
 	}
@@ -2821,12 +2874,15 @@ void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_
 	emit ConnectedChanged();
 	if(!duid.isEmpty() && psn_failure != PsnFailure::None)
 	{
-		// The PSN view shows this failure, so the session ends without a second error on top
 		emit PsnConnectFailed(psn_failure);
-		emit SessionQuit(CHIAKI_QUIT_REASON_STOPPED, reason_str);
-		return;
 	}
-	emit SessionQuit(reason, reason_str);
+	ReportQuit(reason, reason_str);
+}
+
+void StreamSession::ReportQuit(ChiakiQuitReason reason, const QString &reason_str)
+{
+	if(!std::exchange(quit_reported, true))
+		emit SessionQuit(reason, reason_str);
 }
 
 void StreamSession::SetConnectionNotice(const QString &notice)
@@ -2839,12 +2895,23 @@ void StreamSession::SetConnectionNotice(const QString &notice)
 	}, Qt::QueuedConnection);
 }
 
+void StreamSession::SetConnectStep(const QString &step, int stage)
+{
+	QMetaObject::invokeMethod(this, [this, step, stage] {
+		if(connect_step == step && connect_stage == stage)
+			return;
+		connect_step = step;
+		connect_stage = stage;
+		emit ConnectStepChanged();
+	}, Qt::QueuedConnection);
+}
+
 void StreamSession::on_connection_waiting(bool waiting)
 {
 	SetConnectionNotice(waiting ? tr("Connection lost. Waiting for the console...") : QString());
 	// Whatever text the console was asking for is gone with the connection
 	if(waiting)
-		emit ConsoleKeyboardClosed();
+		emit consoleKeyboardClosed();
 }
 
 void StreamSession::on_connect_progress(const play::ConnectProgress &progress)
@@ -2855,6 +2922,9 @@ void StreamSession::on_connect_progress(const play::ConnectProgress &progress)
 		SetConnectionNotice(tr("Reconnecting, attempt %1...").arg(progress.attempt));
 		return;
 	}
+	const QString step = progress.wait && progress.wait->reason == libchiaking::progress::WaitReason::previous_session_closing
+		? tr("Waiting for the previous stream to close") : ConnectStepText(progress.step);
+	SetConnectStep(progress.attempt > 1 ? tr("%1, attempt %2").arg(step).arg(progress.attempt) : step, ConnectStageOf(progress.step));
 	if(duid.isEmpty())
 		return;
 	switch(progress.step)
@@ -2882,17 +2952,17 @@ void StreamSession::on_login_pin_needed(bool previous_was_wrong)
 
 void StreamSession::on_keyboard_opened(std::string_view text)
 {
-	emit ConsoleKeyboardOpened(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+	emit consoleKeyboardOpened(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
 }
 
 void StreamSession::on_keyboard_text(std::string_view text)
 {
-	emit ConsoleKeyboardTextChanged(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+	emit consoleKeyboardTextChanged(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
 }
 
 void StreamSession::on_keyboard_closed()
 {
-	emit ConsoleKeyboardClosed();
+	emit consoleKeyboardClosed();
 }
 
 void StreamSession::on_picture_blocked(bool blocked)
@@ -2903,6 +2973,7 @@ void StreamSession::on_picture_blocked(bool blocked)
 void StreamSession::on_stream_description(const media::StreamDescription &description)
 {
 	ConfigureAudio(description.audio, false);
+	QMetaObject::invokeMethod(this, [this, picture = description.picture] { granted_picture = picture; }, Qt::QueuedConnection);
 }
 
 bool StreamSession::ConfigureAudio(const media::AudioFormat &format, bool raw_pcm)
@@ -3010,6 +3081,20 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 					it.value()->ChangeLEDColor(led_state);
 		});
 	}
+	else if(const auto *motion = feedback.get<controllers::MotionSettings>())
+	{
+		QMetaObject::invokeMethod(this, [this, on = motion->tilt_correction != 0]() {
+			tilt_correction = on;
+#if CHIAKI_GUI_ENABLE_SETSU
+			orient_tracker.correct_tilt(on);
+#endif
+#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
+			sdeck_orient_tracker.correct_tilt(on);
+#endif
+			for(auto controller : controllers)
+				controller->CorrectTilt(on);
+		});
+	}
 	else if(const auto *player = feedback.get<controllers::PlayerLeds>())
 	{
 		player_index = player->player;
@@ -3029,6 +3114,7 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 	{
 		sdeck_accel_zero = AccelZero::active({sdeck_real_accel.offset().x, sdeck_real_accel.offset().y, sdeck_real_accel.offset().z}, false);
 		sdeck_orient_tracker = {};
+		sdeck_orient_tracker.correct_tilt(tilt_correction);
 		sdeck_orient_tracker.update({sdeck_state.state().gyro_x, sdeck_state.state().gyro_y, sdeck_state.state().gyro_z}, {sdeck_real_accel.offset().x, sdeck_real_accel.offset().y, sdeck_real_accel.offset().z}, sdeck_accel_zero, static_cast<uint32_t>(chiaki_time_now_monotonic_us()));
 		sdeck_orient_tracker.apply(sdeck_state.state());
 	}
@@ -3036,6 +3122,7 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 #if CHIAKI_GUI_ENABLE_SETSU
 	setsu_accel_zero = AccelZero::active({setsu_real_accel.offset().x, setsu_real_accel.offset().y, setsu_real_accel.offset().z}, false);
 	orient_tracker = {};
+	orient_tracker.correct_tilt(tilt_correction);
 	orient_tracker.update({setsu_state.state().gyro_x, setsu_state.state().gyro_y, setsu_state.state().gyro_z}, {setsu_real_accel.offset().x, setsu_real_accel.offset().y, setsu_real_accel.offset().z}, setsu_accel_zero, static_cast<uint32_t>(chiaki_time_now_monotonic_us()));
 	orient_tracker.apply(setsu_state.state());
 #endif
@@ -3139,6 +3226,23 @@ void StreamSession::UpdateConnectionDetails(const play::Statistics &statistics)
 	const auto add = [&details](const QString &name, const QString &value) {
 		details.append(QVariantMap{{"name", name}, {"value", value}});
 	};
+	if(granted_picture)
+	{
+		QStringList parts;
+		if(granted_picture->width)
+			parts << QStringLiteral("%1×%2").arg(granted_picture->width).arg(granted_picture->height);
+		if(granted_picture->max_fps)
+			parts << tr("%1 fps").arg(granted_picture->max_fps);
+		parts << (granted_picture->codec == media::VideoCodec::h264 ? QStringLiteral("H.264")
+			: granted_picture->codec == media::VideoCodec::h265 ? QStringLiteral("HEVC") : QStringLiteral("HEVC HDR"));
+		add(tr("stream"), parts.join(QStringLiteral(", ")));
+		if(granted_picture->bitrate_kbps)
+			add(tr("bitrate limit"), tr("%1 Mbps").arg(granted_picture->bitrate_kbps / 1000.0, 0, 'f', 1));
+	}
+	if(video_decoder && video_decoder->DecodeMs() > 0)
+		add(tr("decode"), tr("%1 ms").arg(video_decoder->DecodeMs(), 0, 'f', 1));
+	if(const double buffered = AudioBufferedMs(); buffered >= 0)
+		add(tr("audio buffer"), tr("%1 ms").arg(buffered, 0, 'f', 0));
 	const auto ms = [](uint64_t us) { return QString::number(static_cast<double>(us) / 1000.0, 'f', 1); };
 	if(link.round_trip.present)
 	{
@@ -3163,6 +3267,71 @@ void StreamSession::UpdateConnectionDetails(const play::Statistics &statistics)
 		return;
 	connection_details = details;
 	emit ConnectionDetailsChanged();
+}
+
+void StreamSession::SetMicProblem(const QString &problem)
+{
+	// The same problem again is news too, after another try
+	if(mic_problem.isEmpty() && problem.isEmpty())
+		return;
+	mic_problem = problem;
+	emit MicProblemChanged();
+}
+
+void StreamSession::CheckMicrophone()
+{
+	if(!mic_ticket)
+		return;
+	const auto active = ActiveSession();
+	const auto state = active ? active->microphone().state(*mic_ticket) : play::Microphone::ConnectState::rejected;
+	if(state == play::Microphone::ConnectState::pending)
+		return;
+	mic_ticket.reset();
+	if(state != play::Microphone::ConnectState::rejected)
+		return;
+	// Back to how it was before, so that unmuting asks the console again
+	mic_connected = false;
+	if(!muted)
+	{
+		muted = true;
+		for(auto controller : controllers)
+			controller->SetDualsenseMic(muted);
+		audio_in.SetPaused(muted);
+		emit MutedChanged();
+	}
+	SetMicProblem(tr("The console didn't accept the microphone."));
+}
+
+void StreamSession::UpdateWarnings(const play::Statistics &statistics, double loss)
+{
+	if(!warning_timer.isValid() || warning_timer.elapsed() >= PacketLossWarning::sample_interval_ms)
+	{
+		warning_timer.start();
+		const double before = GetPacketLossWarning();
+		packet_loss_warning.Sample(loss * 100, packet_loss_limit);
+		if(GetPacketLossWarning() != before)
+			emit PacketLossWarningChanged();
+	}
+	if(!history_timer.isValid() || history_timer.elapsed() >= StreamHistory::interval_ms)
+	{
+		history_timer.start();
+		history.Add({.bitrate_mbps = measured_bitrate,
+			.round_trip_ms = statistics.link.round_trip.present ? static_cast<double>(statistics.link.round_trip.smoothed_us) / 1000.0 : 0,
+			.loss_percent = loss * 100,
+			.decode_ms = video_decoder ? video_decoder->DecodeMs() : 0});
+	}
+}
+
+// What waits to be heard, in this app's buffer and the system's, or -1 without sound
+double StreamSession::AudioBufferedMs()
+{
+	QMutexLocker locker(&audio_out_ring_mutex);
+	if(!audio_out.IsOpen() || !audio_out_sample_size)
+		return -1;
+	// The console's sound is always 48 kHz
+	constexpr double rate = 48000;
+	const double bytes = static_cast<double>(audio_out_ring_fill + audio_out.Queued());
+	return bytes * 1000.0 / static_cast<double>(audio_out_sample_size) / rate;
 }
 
 void StreamSession::UpdateStatistics()
@@ -3194,6 +3363,8 @@ void StreamSession::UpdateStatistics()
 	}
 	pending_frames_lost = total;
 
+	UpdateWarnings(statistics, packet_loss);
+	CheckMicrophone();
 	UpdateConnectionDetails(statistics);
 
 	if(!bitrate_timer.isValid())
@@ -3311,6 +3482,7 @@ void StreamSession::HandleSetsuEvent(SetsuEvent *event)
 					CHIAKI_LOGI(GetChiakiLog(), "Setsu Motion Device %s disconnected", event->path);
 					setsu_motion_device = nullptr;
 					orient_tracker = {};
+					orient_tracker.correct_tilt(tilt_correction);
 					orient_dirty = true;
 					break;
 			}
@@ -3389,10 +3561,21 @@ class StreamSessionPrivate
 };
 
 #ifdef Q_OS_MACOS
-static void MacMicRequestCb(Authorization authorization, void *user)
+void *NewMacMicRequest(StreamSession *session)
 {
-	auto session = reinterpret_cast<StreamSession *>(user);
-	StreamSessionPrivate::SetMicAuthorization(session, authorization);
+	return new QPointer<StreamSession>(session);
+}
+
+void MacMicRequestCb(Authorization authorization, void *user)
+{
+	// The answer to the system's question comes on a thread of its own, and the stream can be long
+	// over by then. Only the main thread may look whether it is.
+	auto request = static_cast<QPointer<StreamSession> *>(user);
+	QMetaObject::invokeMethod(qApp, [request, authorization] {
+		const std::unique_ptr<QPointer<StreamSession>> session(request);
+		if(*session)
+			StreamSessionPrivate::SetMicAuthorization(*session, authorization);
+	}, Qt::QueuedConnection);
 }
 #endif
 

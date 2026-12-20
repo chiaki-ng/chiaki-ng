@@ -16,6 +16,7 @@ static ULONG MySleepCallBack(PVOID windowsWakeSleep, ULONG messageType, PVOID Se
                 Perform needed actions before system goes to sleep
             */
             windows_wake_sleep->aboutToSleep();
+            break;
 
         case PBT_APMRESUMESUSPEND:
 
@@ -42,7 +43,6 @@ static ULONG MySleepCallBack(PVOID windowsWakeSleep, ULONG messageType, PVOID Se
 
 WindowsWakeSleep::WindowsWakeSleep(QObject *parent)
     : QObject(parent)
-    , wake_state(WindowsWakeState::Awake)
 {
 #ifndef DEVICE_NOTIFY_CALLBACK
 #define DEVICE_NOTIFY_CALLBACK 2
@@ -82,14 +82,9 @@ WindowsWakeSleep::~WindowsWakeSleep()
     UnregisterSuspendResumeNotification(hPowerNotify);
 }
 
-void WindowsWakeSleep::setWakeState(WindowsWakeState state)
+void WindowsWakeSleep::readyToSleep()
 {
-    this->wake_state = state;
-}
-
-WindowsWakeState WindowsWakeSleep::getWakeState()
-{
-    return this->wake_state;
+    ready.release();
 }
 
 void WindowsWakeSleep::awake()
@@ -99,6 +94,10 @@ void WindowsWakeSleep::awake()
 
 void WindowsWakeSleep::aboutToSleep()
 {
-    setWakeState(WindowsWakeState::AboutToSleep);
+    while(ready.tryAcquire()) {}
     emit sleeping();
+    // Windows suspends once this returns, and waits about two seconds at most. The session ends on
+    // the main thread, so only another one may wait for it.
+    if(QThread::currentThread() != thread())
+        ready.tryAcquire(1, 1500);
 }

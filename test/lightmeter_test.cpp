@@ -158,6 +158,9 @@ class LightMeterTest : public QObject
 			QVERIFY2(near(first.average, (left_nits + right_nits) / 2), qPrintable(QString::number(first.average)));
 			QVERIFY2(near(first.above_percent, above), qPrintable(QString::number(first.above_percent)));
 			QVERIFY2(near(first.marker, left_nits), qPrintable(QString::number(first.marker)));
+			QVERIFY2(near(first.most_above_percent, above), qPrintable(QString::number(first.most_above_percent)));
+			// Half of each picture but the one with the highlight is at SDR white
+			QVERIFY2(near(first.most_near_white_percent, above > 0 ? 0 : 50), qPrintable(QString::number(first.most_near_white_percent)));
 
 			// The highest values stay when the picture turns dark
 			pl_gpu_finish(gpu);
@@ -169,6 +172,26 @@ class LightMeterTest : public QObject
 			QVERIFY(near(meter.Levels().peak, 0));
 			QVERIFY(near(meter.Levels().max_cll, left_nits));
 			meter.Destroy(gpu);
+		}
+
+		void SdrBrightnessTakesTimeAndAnHdrStream()
+		{
+			LightLevels levels;
+			levels.hdr = true;
+			levels.seconds = 19;
+			levels.most_near_white_percent = 5;
+			QVERIFY(!levels.SdrBrightness());
+			levels.seconds = 20;
+			QVERIFY(levels.SdrBrightness());
+			levels.most_above_percent = 0.05;
+			QVERIFY(!levels.SdrBrightness());
+			levels.most_above_percent = 0;
+			// A dark scene proves nothing
+			levels.most_near_white_percent = 0.5;
+			QVERIFY(!levels.SdrBrightness());
+			levels.most_near_white_percent = 5;
+			levels.hdr = false;
+			QVERIFY(!levels.SdrBrightness());
 		}
 
 		void ResettingForgetsWhatIsStillBeingMeasured()

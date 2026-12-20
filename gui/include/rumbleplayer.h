@@ -45,7 +45,7 @@ public:
 	void SetConsoleRumble(uint8_t left, uint8_t right);
 	// Lets go of a controller's motors, when its haptics start to play natively
 	void Quiet(const Target &target);
-	void Forget(int id) { outputs.remove(id); }
+	void Forget(int id) { outputs.remove(id); played.remove(id); }
 	// Quiets every controller and takes no more rumble or haptics, for the end of the session
 	void Stop();
 
@@ -72,6 +72,8 @@ private:
 	void Play();
 	// True while something plays, so this has to be called again
 	bool PlayOn(const Target &target, int64_t now);
+	// Ends what a controller that is no longer a target still plays; true if it has to be told again
+	bool LetGo(const Target &target, int64_t now);
 	void PlayHD(Output &output, Controller *controller, const RumbleSides &tone, int64_t now);
 	void StopHD(Output &output, Controller *controller, int64_t now);
 
@@ -83,6 +85,8 @@ private:
 	mutable QMutex haptics_mutex;
 	HapticRumble haptics;
 	QHash<int, Output> outputs;
+	// The targets the last time
+	QHash<int, Target> played;
 };
 
 #endif

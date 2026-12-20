@@ -22,6 +22,12 @@ void ConsoleWait::Start(const Request &request)
 	limit.start();
 }
 
+void ConsoleWait::StartSet(const HostMAC &mac)
+{
+	if(mac.GetValue() && !request)
+		Start({mac, QString(), {}});
+}
+
 void ConsoleWait::Stop()
 {
 	retry.stop();

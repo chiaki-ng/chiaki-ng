@@ -5,6 +5,7 @@ import QtQuick.Controls.Material
 import org.streetpea.chiaking
 
 CheckBox {
+    id: control
     property bool firstInFocusChain: false
     property bool lastInFocusChain: false
     property bool sendOutput: false
@@ -16,6 +17,25 @@ CheckBox {
         color: parent.visualFocus ? Theme.control : "transparent"
         border.width: parent.visualFocus ? 2 : 0
         border.color: Theme.accent
+    }
+
+    indicator: Rectangle {
+        x: control.text ? control.leftPadding : control.leftPadding + (control.availableWidth - width) / 2
+        y: control.topPadding + (control.availableHeight - height) / 2
+        implicitWidth: 22
+        implicitHeight: 22
+        radius: 6
+        color: control.checked ? Theme.accent : Theme.control
+        border.width: control.checked ? 0 : 1
+        border.color: Qt.rgba(1, 1, 1, 0.3)
+        opacity: control.enabled ? 1 : 0.45
+        Icon {
+            anchors.centerIn: parent
+            visible: control.checked
+            name: "check"
+            size: 16
+            color: Theme.accentText
+        }
     }
 
     Keys.onPressed: (event) => {

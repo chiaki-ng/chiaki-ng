@@ -22,7 +22,9 @@ SettingRow {
         lastStep = now;
         const size = slider.stepSize;
         const several = held > 3 ? Math.max(1, Math.round((slider.to - slider.from) / size / 25)) : 1;
-        const next = Math.round((slider.value + way * several * size) / size) * size;
+        // From between two steps it goes to the one beside it
+        const at = slider.value / size;
+        const next = ((way > 0 ? Math.floor(at + 0.001) : Math.ceil(at - 0.001)) + way * several) * size;
         const limited = Math.max(slider.from, Math.min(slider.to, next));
         if (limited !== slider.value)
             moved(limited);

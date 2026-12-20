@@ -6,6 +6,9 @@
 #include "chiakitypes.h"
 #include "hidkeyboard.h"
 #include "stickinput.h"
+#include "keyboardsticks.h"
+#include "packetlosswarning.h"
+#include "streamhistory.h"
 #include "videodecoder.h"
 
 #include <libchiaking/play.hpp>
@@ -114,6 +117,12 @@ class SdeckHapticsWorker;
 		bool enable_keyboard;
 		bool keyboard_controller_enabled;
 		bool reconnect_after_drop = false;
+		// Over the internet, which has video settings of its own
+		bool remote = false;
+		// Whether this app ended a stream of the same console moments ago, so it may still be busy with it
+		bool just_left = false;
+		// Packet loss in percent from which on the stream warns about it
+		double packet_loss_limit = 3;
 		// Text the console asks for is typed in this app instead of on the console's own keyboard
 		bool console_text_here = false;
 		bool audio_3d = false;
@@ -194,6 +203,13 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 	Q_PROPERTY(int framesLost READ GetFramesLost NOTIFY FramesLostChanged)
 	// What is wrong with the connection right now, or empty
 	Q_PROPERTY(QString connectionNotice READ GetConnectionNotice NOTIFY ConnectionNoticeChanged)
+	// Why the microphone isn't heard, or empty
+	Q_PROPERTY(QString micProblem READ GetMicProblem NOTIFY MicProblemChanged)
+	// The packet loss to warn about in percent, or -1
+	Q_PROPERTY(double packetLossWarning READ GetPacketLossWarning NOTIFY PacketLossWarningChanged)
+	// What the start is doing right now, and how far along it is from 0 to 3
+	Q_PROPERTY(QString connectStep READ GetConnectStep NOTIFY ConnectStepChanged)
+	Q_PROPERTY(int connectStage READ GetConnectStage NOTIFY ConnectStepChanged)
 	// The connection in detail, as {name, value} rows
 	Q_PROPERTY(QVariantList connectionDetails READ GetConnectionDetails NOTIFY ConnectionDetailsChanged)
 
@@ -213,6 +229,9 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		// Stopped for good: a session that fails from here on is not tried again
 		std::atomic<bool> stopped = false;
 		QThread *session_thread = nullptr;
+		bool quit_reported = false;
+		// Says that the session is over, once however it came about
+		void ReportQuit(ChiakiQuitReason reason, const QString &reason_str);
 		mutable QMutex core_session_mutex;
 		std::shared_ptr<libchiaking::play::Session> core_session;
 		std::optional<libchiaking::media::AudioDecoder> audio_decoder;
@@ -284,6 +303,23 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		RumblePlayer *rumble_player = nullptr;
 		float PS_TOUCHPAD_MAX_X, PS_TOUCHPAD_MAX_Y;
 		ChiakiControllerState keyboard_state;
+		KeyboardSticks keyboard_sticks;
+		// The core is ending the session by itself, so Stop has nothing left to ask for
+		bool leaving = false;
+		QString mic_problem;
+		std::optional<libchiaking::play::Microphone::ConnectTicket> mic_ticket;
+		PacketLossWarning packet_loss_warning;
+		double packet_loss_limit = 3;
+		QElapsedTimer warning_timer;
+		StreamHistory history;
+		// Whether the console wants motion corrected by gravity
+		bool tilt_correction = true;
+		QElapsedTimer history_timer;
+		std::optional<libchiaking::media::GrantedPicture> granted_picture;
+		QString connect_step;
+		int connect_stage = 0;
+		QString failure_text;
+		bool was_connected = false;
 		ChiakiControllerState touch_state;
 		QMap<int, uint8_t> touch_tracker;
 		int8_t mouse_touch_id;
@@ -396,6 +432,12 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool Plays(int controller_id) const { return playing.contains(controller_id); }
 		void SendTypedKeys();
 		void SetConnectionNotice(const QString &notice);
+		void SetMicProblem(const QString &problem);
+		// Once the console has answered whether it takes the microphone
+		void CheckMicrophone();
+		void UpdateWarnings(const libchiaking::play::Statistics &statistics, double loss);
+		double AudioBufferedMs();
+		void SetConnectStep(const QString &step, int stage);
 		void UpdateConnectionDetails(const libchiaking::play::Statistics &statistics);
 		void TypeKey(QKeyEvent *event);
 		void SendMicFrame(const int16_t *pcm);
@@ -470,7 +512,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 
 		void Start();
 		void Stop();
+		// Ends the session with the console going into rest mode
 		void GoToBed();
+		// The same before this computer sleeps, without what would keep it waiting
+		void StopForSleep(bool rest_console);
 	Q_INVOKABLE bool RequestIDR();
 		void ToggleMute();
 		void SetLoginPIN(const QString &pin);
@@ -479,6 +524,16 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool GetConnected() { return connected; }
 		QString GetConnectionNotice() const { return connection_notice; }
 		QVariantList GetConnectionDetails() const { return connection_details; }
+		QString GetMicProblem() const { return mic_problem; }
+		double GetPacketLossWarning() const { return packet_loss_warning.Percent().value_or(-1); }
+		// The last minute for the graphs of the detailed statistics
+		const StreamHistory &GetHistory() const { return history; }
+		QString GetConnectStep() const { return connect_step; }
+		int GetConnectStage() const { return connect_stage; }
+		// Why the session couldn't start or ended early, and what to try; empty when nothing went wrong
+		QString GetFailureText() const { return failure_text; }
+		// Whether it ever got as far as playing
+		bool WasConnected() const { return was_connected; }
 		double GetMeasuredBitrate()	{ return measured_bitrate; }
 		double GetAveragePacketLoss()	{ return average_packet_loss; }
 		quint64 DecoderFlushGeneration() const { return decoder_flush_generation.loadRelaxed(); }
@@ -496,6 +551,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void HandleKeyboardEvent(QKeyEvent *event);
 		// Lets go of every typed key, as when the window stops getting them
 		void ReleaseTypedKeys();
+		// The same for the keys that stand in for a controller
+		void ReleaseKeys();
 		// Answers the console's on-screen keyboard
 		Q_INVOKABLE void setConsoleKeyboardText(const QString &text);
 		// A PS5 mixes its sound for headphones when asked to
@@ -522,12 +579,17 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 #endif
 		void DualSenseIntensityChanged(uint8_t intensity);
 		void SessionQuit(ChiakiQuitReason reason, const QString &reason_str);
+		// The console was asked to go into rest mode and stays on
+		void RestRefused();
 		void LoginPINRequested(bool incorrect);
-		void ConsoleKeyboardOpened(const QString &text);
-		void ConsoleKeyboardTextChanged(const QString &text);
-		void ConsoleKeyboardClosed();
+		void consoleKeyboardOpened(const QString &text);
+		void consoleKeyboardTextChanged(const QString &text);
+		void consoleKeyboardClosed();
 		void ConnectionNoticeChanged();
 		void ConnectionDetailsChanged();
+		void ConnectStepChanged();
+		void MicProblemChanged();
+		void PacketLossWarningChanged();
 		void DataHolepunchProgress(bool finished);
 		void AutoRegistSucceeded(const HostMAC &mac, const QString &nickname);
 		void ConsoleLinking();
@@ -551,6 +613,13 @@ Q_DECLARE_METATYPE(ChiakiQuitReason)
 Q_DECLARE_METATYPE(PsnFailure)
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 Q_DECLARE_METATYPE(haptic_packet_t)
+#endif
+
+#ifdef Q_OS_MACOS
+// What to hand to macMicPermission with MacMicRequestCb, which gives it back. The session may be
+// deleted before the answer comes.
+void *NewMacMicRequest(StreamSession *session);
+void MacMicRequestCb(Authorization authorization, void *user);
 #endif
 
 #endif // CHIAKI_STREAMSESSION_H

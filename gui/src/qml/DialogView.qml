@@ -20,12 +20,28 @@ FocusScope {
     // Finds a place for the focus when the control that had it is gone
     property var recover: null
     default property Item mainItem: null
+    // Over a stream it is a panel, closed by whoever opened it
+    property bool overStream: false
+    property var closer: null
 
     signal accepted()
     signal rejected()
 
     function close() {
-        root.closeDialog();
+        if (closer)
+            closer();
+        else
+            root.closeDialog();
+    }
+
+    function focusInitialItem() {
+        // The chain goes on into the page behind when nothing here shows yet
+        const item = mainItem.nextItemInFocusChain();
+        let inside = item;
+        while (inside && inside !== dialog)
+            inside = inside.parent;
+        if (inside)
+            item.forceActiveFocus(Qt.TabFocusReason);
     }
 
     Keys.onEscapePressed: close()
@@ -46,13 +62,7 @@ FocusScope {
             dialog.forceActiveFocus(Qt.TabFocusReason);
             recover();
         } else if (!restoreFocusItem) {
-            // The chain goes on into the page behind when nothing here shows yet
-            let item = mainItem.nextItemInFocusChain();
-            let inside = item;
-            while (inside && inside !== dialog)
-                inside = inside.parent;
-            if (inside)
-                item.forceActiveFocus(Qt.TabFocusReason);
+            focusInitialItem();
         } else {
             restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
             restoreFocusItem = null;
@@ -69,6 +79,15 @@ FocusScope {
     AmbientBackground {
         anchors.fill: parent
         quiet: true
+        visible: !dialog.overStream
+    }
+
+    C.GlassPanel {
+        anchors.fill: parent
+        visible: dialog.overStream
+        raised: true
+        radius: Theme.radiusModal
+        color: "#f0121a26"
     }
 
     // The header: back on the left, the title beside it and the dialog's action on the right
@@ -79,7 +98,7 @@ FocusScope {
             left: parent.left
             right: parent.right
         }
-        height: 96
+        height: dialog.overStream ? 80 : 96
 
         RowLayout {
             anchors {
@@ -108,7 +127,7 @@ FocusScope {
                     textFormat: Text.PlainText
                     id: titleLabel
                     Layout.fillWidth: true
-                    font.pixelSize: 30
+                    font.pixelSize: dialog.overStream ? Theme.fontHeadline : 30
                     font.weight: Font.DemiBold
                     color: Theme.text
                     elide: Text.ElideRight
@@ -152,6 +171,8 @@ FocusScope {
             left: parent.left
             right: parent.right
             bottom: parent.bottom
+            // A list that scrolls ends above the panel's round corners
+            bottomMargin: dialog.overStream ? Theme.radiusModal : 0
         }
     }
 }

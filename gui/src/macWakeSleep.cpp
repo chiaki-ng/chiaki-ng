@@ -1,4 +1,5 @@
 #include "macWakeSleep.h"
+#include <utility>
 #include <mach/mach_port.h>
 #include <mach/mach_interface.h>
 #include <mach/mach_init.h>
@@ -56,8 +57,7 @@ void MySleepCallBack(void *macWakeSleep, io_service_t service, natural_t message
                 kIOReturnSuccess, however the system WILL still go to sleep.
 
             */
-            mac_wake_sleep->getBackend()->goToSleep();
-            IOAllowPowerChange( root_port, (long)messageArgument );
+            mac_wake_sleep->aboutToSleep((long)messageArgument);
 
             break;
 
@@ -94,6 +94,10 @@ MacWakeSleep::MacWakeSleep(QmlBackend *backend)
     : QObject(backend)
     , backend(backend)
 {
+    // The system waits up to 30 seconds
+    sleep_timeout.setSingleShot(true);
+    sleep_timeout.setInterval(5000);
+    connect(&sleep_timeout, &QTimer::timeout, this, &MacWakeSleep::allowSleep);
     // register to receive system sleep notifications
     root_port = IORegisterForSystemPower(this, &notifyPortRef, MySleepCallBack, &notifierObject );
     if ( root_port == 0 )
@@ -108,6 +112,7 @@ MacWakeSleep::MacWakeSleep(QmlBackend *backend)
 
 MacWakeSleep::~MacWakeSleep()
 {
+    allowSleep();
     // we no longer want sleep notifications:
     // remove the sleep notification port from the application runloop
 
@@ -138,6 +143,28 @@ void MacWakeSleep::simulateUserActivity()
         qCDebug(chiakiGui) << "Successfully sent controller activity to MacOS with ID:" << id;
     else
         qCCritical(chiakiGui) << "Failed sending controller activity to MacOS";  
+}
+
+void MacWakeSleep::aboutToSleep(long notification)
+{
+    allowSleep();
+    pending_sleep = notification;
+    backend->goToSleep();
+    if(!backend->qmlSession())
+    {
+        allowSleep();
+        return;
+    }
+    // Asleep now, the Mac would never send the console the rest request or the goodbye
+    connect(backend, &QmlBackend::sessionChanged, this, &MacWakeSleep::allowSleep, Qt::UniqueConnection);
+    sleep_timeout.start();
+}
+
+void MacWakeSleep::allowSleep()
+{
+    sleep_timeout.stop();
+    if(pending_sleep)
+        IOAllowPowerChange(root_port, std::exchange(pending_sleep, 0));
 }
 
 void MacWakeSleep::awake()

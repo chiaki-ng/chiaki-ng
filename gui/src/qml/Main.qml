@@ -13,8 +13,6 @@ Item {
     property bool initialAsk: false
     // When a page or a question last closed: holding Circle repeats it, and must not run on into the next
     property double lastBack: 0
-    readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
-    property bool useSeparateStreamSettingsWindows: false
     Material.theme: Material.Dark
     Material.accent: Theme.accent
     Material.background: Theme.base
@@ -51,95 +49,12 @@ Item {
             showRegistDialog(host, ps5);
     }
 
-    function openDisplaySettings() {
-        useSeparateStreamSettingsWindows = preferSeparateStreamSettingsWindows;
-        const loader = useSeparateStreamSettingsWindows ? separateDisplaySettingsLoader : displaySettingsLoader;
-        if(loader.status == Loader.Ready)
-        {
-            if(placeboSettingsRect.opacity || displaySettingsRect.opacity || colorMappingSettingsRect.opacity)
-                closeDialog();
-            displaySettingsRect.opacity = 0.8;
-            grabInput(loader);
-            if (!loader.item.restoreFocusItem) {
-                let item = loader.item.mainItem.nextItemInFocusChain();
-                if (item)
-                    item.forceActiveFocus(Qt.TabFocusReason);
-            } else {
-                loader.item.restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-                loader.item.restoreFocusItem = null;
-            }
-        }
-    }
-    function openPlaceboSettings() {
-        if (!displaySettingsRect.opacity && !placeboSettingsRect.opacity && !colorMappingSettingsRect.opacity)
-            useSeparateStreamSettingsWindows = preferSeparateStreamSettingsWindows;
-        const loader = useSeparateStreamSettingsWindows ? separatePlaceboSettingsLoader : placeboSettingsLoader;
-        if(loader.status == Loader.Ready)
-        {
-            if(placeboSettingsRect.opacity || displaySettingsRect.opacity || colorMappingSettingsRect.opacity)
-                closeDialog();
-            placeboSettingsRect.opacity = 0.8;
-            grabInput(loader);
-            if (!loader.item.restoreFocusItem) {
-                let item = loader.item.mainItem.nextItemInFocusChain();
-                if (item)
-                    item.forceActiveFocus(Qt.TabFocusReason);
-            } else {
-                loader.item.restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-                loader.item.restoreFocusItem = null;
-            }
-        }
-    }
-
     function closeDialog() {
-       if(displaySettingsRect.opacity) {
-        displaySettingsRect.opacity = 0.0;
-        const loader = useSeparateStreamSettingsWindows ? separateDisplaySettingsLoader : displaySettingsLoader;
-        loader.item.restoreFocusItem = Window.window.activeFocusItem;
-        releaseInput();
-        useSeparateStreamSettingsWindows = false;
-       }
-       else if(placeboSettingsRect.opacity) {
-        placeboSettingsRect.opacity = 0.0;
-        const loader = useSeparateStreamSettingsWindows ? separatePlaceboSettingsLoader : placeboSettingsLoader;
-        loader.item.restoreFocusItem = Window.window.activeFocusItem;
-        releaseInput();
-        useSeparateStreamSettingsWindows = false;
-       }
-       else if(colorMappingSettingsRect.opacity) {
-        releaseInput();
-        colorMappingSettingsRect.opacity = 0.0;
-        const loader = useSeparateStreamSettingsWindows ? separateColorMappingSettingsLoader : colorMappingSettingsLoader;
-        loader.item.restoreFocusItem = Window.window.activeFocusItem;
-        root.openPlaceboSettings();
-       }
-       else
         stack.pop();
        lastBack = Date.now();
     }
 
     function showMainView() {
-        if(displaySettingsRect.opacity) {
-            displaySettingsRect.opacity = 0.0;
-            const loader = useSeparateStreamSettingsWindows ? separateDisplaySettingsLoader : displaySettingsLoader;
-            loader.item.restoreFocusItem = Window.window.activeFocusItem;
-            releaseInput();
-            useSeparateStreamSettingsWindows = false;
-        }
-        else if(placeboSettingsRect.opacity) {
-            placeboSettingsRect.opacity = 0.0;
-            const loader = useSeparateStreamSettingsWindows ? separatePlaceboSettingsLoader : placeboSettingsLoader;
-            loader.item.restoreFocusItem = Window.window.activeFocusItem;
-            releaseInput();
-            useSeparateStreamSettingsWindows = false;
-        }
-        else if(colorMappingSettingsRect.opacity) {
-            colorMappingSettingsRect.opacity = 0.0;
-            const loader = useSeparateStreamSettingsWindows ? separateColorMappingSettingsLoader : colorMappingSettingsLoader;
-            loader.item.restoreFocusItem = Window.window.activeFocusItem;
-            releaseInput();
-            useSeparateStreamSettingsWindows = false;
-        }
         if (stack.depth > 1)
             stack.pop(stack.get(0));
         else
@@ -169,13 +84,14 @@ Item {
             page.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    function showConfirmDialog(title, text, callback, rejectCallback = null) {
+    function showConfirmDialog(title, text, callback, rejectCallback = null, dismissCallback = null) {
         confirmDialog.yesText = qsTr("Yes");
         confirmDialog.noText = qsTr("No");
         confirmDialog.title = title;
         confirmDialog.text = text;
         confirmDialog.callback = callback;
         confirmDialog.rejectCallback = rejectCallback;
+        confirmDialog.dismissCallback = dismissCallback;
         confirmDialog.restoreFocusItem = Window.window.activeFocusItem;
         confirmDialog.open();
     }
@@ -256,27 +172,7 @@ Item {
     }
 
     function showPlaceboColorMappingDialog() {
-        if(placeboSettingsRect.opacity)
-        {
-            root.closeDialog();
-            useSeparateStreamSettingsWindows = preferSeparateStreamSettingsWindows;
-            const loader = useSeparateStreamSettingsWindows ? separateColorMappingSettingsLoader : colorMappingSettingsLoader;
-            if(loader.status == Loader.Ready)
-            {
-                grabInput(loader);
-                colorMappingSettingsRect.opacity = 0.8;
-                if (!loader.item.restoreFocusItem) {
-                    let item = loader.item.mainItem.nextItemInFocusChain();
-                    if (item)
-                        item.forceActiveFocus(Qt.TabFocusReason);
-                } else {
-                    loader.item.restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-                    loader.item.restoreFocusItem = null;
-                }
-            }
-        }
-        else
-            stack.push(placeboColorMappingDialogComponent);
+        stack.push(placeboColorMappingDialogComponent);
     }
 
     function showLogView() {
@@ -381,146 +277,9 @@ Item {
     }
 
     Rectangle {
-        id: placeboSettingsRect
-        opacity: 0.0
-        visible: opacity && !useSeparateStreamSettingsWindows
-        height: 650
-        width: 1200
-        anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
-        color: Material.background
-        Loader {
-            anchors.fill: parent
-            id: placeboSettingsLoader
-            sourceComponent: placeboSettingsDialogComponent
-        }
-    }
-    Rectangle {
-        id: displaySettingsRect
-        opacity: 0.0
-        anchors.top: parent.top
-        anchors.horizontalCenter: parent.horizontalCenter
-        height: 500
-        width: 1200
-        visible: opacity && !useSeparateStreamSettingsWindows
-        color: Material.background
-        Loader {
-            anchors.fill: parent
-            id: displaySettingsLoader
-            sourceComponent: displaySettingsDialogComponent
-        }
-    }
-    Rectangle {
-        id: colorMappingSettingsRect
-        anchors.top: parent.top
-        anchors.horizontalCenter: parent.horizontalCenter
-        opacity: 0.0
-        height: 600
-        width: 1200
-        visible: opacity && !useSeparateStreamSettingsWindows
-        color: Material.background
-        Loader {
-            anchors.fill: parent
-            id: colorMappingSettingsLoader
-            sourceComponent: placeboColorMappingDialogComponent
-        }
-    }
-
-    Window {
-        id: separateDisplaySettingsWindow
-        visible: useSeparateStreamSettingsWindows && displaySettingsRect.opacity > 0.0
-        transientParent: Chiaki.window
-        flags: Qt.Dialog | Qt.FramelessWindowHint
-        color: Material.background
-        modality: Qt.NonModal
-        x: Math.round(root.mapToGlobal(0, 0).x)
-        y: Math.round(root.mapToGlobal(0, 0).y)
-        width: Math.round(root.width)
-        height: separateDisplaySettingsLoader.item ? Math.min(Math.round(root.height), Math.round(separateDisplaySettingsLoader.item.gridHeight + 140)) : 500
-        onVisibleChanged: if (visible) requestActivate()
-
-        Shortcut {
-            sequence: "Ctrl+O"
-            onActivated: root.closeDialog()
-        }
-
-        Shortcut {
-            sequence: StandardKey.Cancel
-            onActivated: root.closeDialog()
-        }
-
-        Loader {
-            anchors.fill: parent
-            id: separateDisplaySettingsLoader
-            sourceComponent: displaySettingsDialogComponent
-        }
-    }
-
-    Window {
-        id: separatePlaceboSettingsWindow
-        visible: useSeparateStreamSettingsWindows && placeboSettingsRect.opacity > 0.0
-        transientParent: Chiaki.window
-        flags: Qt.Dialog | Qt.FramelessWindowHint
-        color: Material.background
-        modality: Qt.NonModal
-        x: Math.round(root.mapToGlobal(0, 0).x)
-        y: Math.round(root.mapToGlobal(0, 0).y)
-        width: Math.round(root.width)
-        height: Math.min(Math.round(root.height), 650)
-        onVisibleChanged: if (visible) requestActivate()
-
-        Shortcut {
-            sequence: "Ctrl+O"
-            onActivated: root.closeDialog()
-        }
-
-        Shortcut {
-            sequence: StandardKey.Cancel
-            onActivated: root.closeDialog()
-        }
-
-        Loader {
-            anchors.fill: parent
-            id: separatePlaceboSettingsLoader
-            sourceComponent: placeboSettingsDialogComponent
-        }
-    }
-
-    Window {
-        id: separateColorMappingSettingsWindow
-        visible: useSeparateStreamSettingsWindows && colorMappingSettingsRect.opacity > 0.0
-        transientParent: Chiaki.window
-        flags: Qt.Dialog | Qt.FramelessWindowHint
-        color: Material.background
-        modality: Qt.NonModal
-        x: Math.round(root.mapToGlobal(0, 0).x)
-        y: Math.round(root.mapToGlobal(0, 0).y)
-        width: Math.round(root.width)
-        height: Math.min(Math.round(root.height), 600)
-        onVisibleChanged: if (visible) requestActivate()
-
-        Shortcut {
-            sequence: "Ctrl+O"
-            onActivated: root.closeDialog()
-        }
-
-        Shortcut {
-            sequence: StandardKey.Cancel
-            onActivated: root.closeDialog()
-        }
-
-        Loader {
-            anchors.fill: parent
-            id: separateColorMappingSettingsLoader
-            sourceComponent: placeboColorMappingDialogComponent
-        }
-    }
-    Rectangle {
-        anchors {
-            bottom: parent.bottom
-            horizontalCenter: parent.horizontalCenter
-            bottomMargin: 30
-        }
+        // A stream has its menu at the bottom and says where there is room
+        y: stack.currentItem && stack.currentItem.messageTop !== undefined ? stack.currentItem.messageTop : parent.height - height - 30
         z: 1
         color: Theme.sheet
         border.width: 1
@@ -604,7 +363,8 @@ Item {
         target: Chiaki
 
         function onSessionChanged() {
-            if (Chiaki.session)
+            // A stream that starts again keeps its screen
+            if (Chiaki.session && !(stack.currentItem && stack.currentItem.keepsForNextSession && stack.currentItem.keepsForNextSession()))
                 root.showStreamView();
         }
 

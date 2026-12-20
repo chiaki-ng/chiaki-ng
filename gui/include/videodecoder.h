@@ -4,6 +4,7 @@
 #define CHIAKI_VIDEODECODER_H
 
 #include "chiakitypes.h"
+#include "decodetimer.h"
 
 #include <QByteArray>
 #include <QMutex>
@@ -50,6 +51,8 @@ class VideoDecoder
 		bool Queue(std::span<const std::byte> padded_bytes, std::size_t size, uint16_t frame_index,
 				int32_t frames_lost, bool recovered, bool force = false);
 		VideoDecoderFrame PullFrame(int32_t *frames_lost);
+		// From handing a frame to the decoder to having its picture, smoothed, or 0 before the first
+		double DecodeMs() const { return timer.Ms(); }
 		AVPixelFormat GetPixelFormat() const;
 
 		// Exposed for tests. Fallbacks: time_base pkt_timebase, ctx_timebase, {1,1000000};
@@ -91,6 +94,7 @@ class VideoDecoder
 		AVBufferRef *hw_device_ctx = nullptr;
 		bool hdr_enabled = false;
 		int32_t frames_lost = 0;
+		DecodeTimer timer;
 		bool frame_recovered = false;
 		int64_t synthetic_packet_pts = 0;
 		AVRational synthetic_time_base = {1, 1000000};

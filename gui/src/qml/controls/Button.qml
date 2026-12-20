@@ -5,13 +5,38 @@ import QtQuick.Controls.Material
 import org.streetpea.chiaking
 
 Button {
+    id: control
     property bool firstInFocusChain: false
     property bool lastInFocusChain: false
     property bool sendOutput: false
 
-    Material.background: visualFocus ? Material.accent : undefined
+    implicitHeight: 44
+    topInset: 0
+    bottomInset: 0
+    leftPadding: 18
+    rightPadding: 18
+    font.pixelSize: Theme.fontCallout
+    font.weight: Font.DemiBold
 
-    Material.foreground: visualFocus ? Theme.accentText : undefined
+    background: Rectangle {
+        implicitHeight: 44
+        radius: height / 2
+        color: control.hovered || control.visualFocus ? Theme.controlHover : Theme.control
+        border.width: control.visualFocus ? 2 : 1
+        border.color: control.visualFocus ? Theme.accent : Theme.edge
+        opacity: control.enabled ? 1 : 0.45
+    }
+
+    contentItem: Text {
+        text: control.text
+        textFormat: Text.PlainText
+        font: control.font
+        color: Theme.text
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        opacity: control.enabled ? 1 : 0.45
+    }
 
     Component.onDestruction: {
         if (visualFocus) {

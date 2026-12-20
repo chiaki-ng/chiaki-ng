@@ -1,4 +1,69 @@
 # Paths chiaki-ui-harness has to walk without a failure, one per line: options, then steps.
+--session grabs:0 unfocused streammenu grabs:1 focus:Picture audit circle grabs:0 unfocused
+--opengl --session streammenu grabs:1 focus:Picture audit circle grabs:0 unfocused
+--session window:videoMode=2 streammenu up*4 focus:Zoom up focus:Size circle focus:Picture circle grabs:0
+--session streammenu streammenu grabs:0 streammenu grabs:1 r1 focus:Colour r1 focus:Sound up focus:3D circle focus:Sound l1*2 focus:Picture
+--session streammenu up cross grabs:1 focus:ComboBox circle focus:Display grabs:1 circle circle grabs:0
+--opengl --session streammenu up cross grabs:1 circle focus:Display grabs:1 circle circle grabs:0
+--session streammenu up*2 focus:Custom cross grabs:1 circle focus:Custom circle circle grabs:0
+--session keyboard:hello grabs:1 focus:hello circle grabs:0 unfocused
+"emit:error|Rest mode|Your console didn't go into rest mode. It's still on." focus:Play down "focus:Wake and play"
+--session emit:sessionStopDialogRequested grabs:1 "focus:Keep playing" audit circle grabs:0 unfocused
+--session emit:sessionStopDialogRequested right*2 "focus:Rest mode" cross called:stopSession grabs:0
+--opengl --session emit:sessionStopDialogRequested grabs:1 "focus:Keep playing" audit circle grabs:0 unfocused
+--session emit:sessionPinDialogRequested grabs:1 focus:1 audit cross*4 focus:OK cross called:enterPin grabs:0 unfocused
+--opengl --session emit:sessionPinDialogRequested grabs:1 focus:1 circle called:stopSession grabs:0
+--session keyboard:hello streammenu grabs:1 focus:hello down focus:OK up focus:hello circle grabs:0
+--session --connecting grabs:1 focus:Cancel streammenu grabs:1 focus:Picture circle focus:Cancel grabs:1 cross called:stopSession
+--session --connecting grabs:1 streammenu grabs:1 window:loadingTransitionComplete=true grabs:1 focus:Picture circle grabs:0 unfocused
+--session --connecting set:audioVideoDisabled=2 grabs:1 session:connected=true grabs:0 unfocused
+--session streammenu "emit:sessionError|Connection stopped|The connection was lost." grabs:1 "focus:Try Again" audit circle focus:Play
+--session session:packetLossWarning=4.2 "session:micProblem=The console didn't accept the microphone." grabs:0 unfocused
+--session streammenu r1*3 focus:Stream circle grabs:0 unfocused
+--session set:codecLocalPS5=1 streammenu r1*3 focus:Stream up*5 focus:Resolution left cross focus:Resolution down*5 "focus:Use the new settings" cross grabs:1 "focus:Not now" audit circle "focus:Use the new settings" grabs:1 circle*2 grabs:0
+--session set:codecLocalPS5=1 streammenu r1*3 up*5 focus:Resolution left cross down*5 cross right focus:Reconnect cross called:restartSession wait:400 grabs:1 focus:Cancel window:loadingTransitionComplete=true grabs:0 unfocused
+--opengl --session set:codecLocalPS5=1 streammenu r1*3 up*5 left cross down*5 cross grabs:1 right focus:Reconnect cross called:restartSession wait:400 grabs:1 focus:Cancel
+--session "emit:sessionError|Couldn't start the stream|The console is busy." "focus:Try Again" left focus:Back right cross called:restartSession wait:400 grabs:1 focus:Cancel
+--session set:videoPreset=0 window:videoPreset=0 streammenu r1 focus:Colour up cross focus:Colour up "focus:Reset colours" up focus:Gamma circle*2 grabs:0
+--session set:placeboColorMappingPreset=0 streammenu up*2 cross r1*7 down*2 focus:Open cross grabs:1 focus:Perceptual circle focus:Open circle focus:Custom circle*2 grabs:0 unfocused
+--opengl --session set:placeboColorMappingPreset=0 streammenu up*2 cross r1*7 down*2 focus:Open cross grabs:1 circle focus:Open circle focus:Custom circle*2 grabs:0
+# Settings chosen for a reconnect are saved once a stream has connected with them, and can be taken back when it fails
+--session set:codecLocalPS5=1 set:resolutionLocalPS5=4 streammenu r1*3 up*5 left cross down*5 cross right cross started:resolutionLocalPS5=3 setting:resolutionLocalPS5=4 "end:Couldn't start the stream|The console refused it." "focus:Try Again" left focus:previous audit left focus:Back right cross called:restartWithSavedSettings wait:400 started:resolutionLocalPS5=4 setting:resolutionLocalPS5=4 focus:Cancel grabs:1
+--session set:codecLocalPS5=1 set:resolutionLocalPS5=4 streammenu r1*3 up*5 left cross down*5 cross right cross "end:Couldn't start the stream|The console refused it." circle called:dismissStreamMessage focus:Play setting:resolutionLocalPS5=4
+# A start over PSN that fails says why before there is a stream
+emit:showPsnView "emit:sessionError|Couldn't start the stream|The console couldn't be reached over the internet." "focus:Try Again" audit circle called:dismissStreamMessage focus:Play
+emit:showPsnView "emit:sessionError|Couldn't start the stream|The console couldn't be reached over the internet." cross called:restartSession wait:400 grabs:1 focus:Cancel
+# Cancel while one stream is followed by the next
+--session "end:Connection stopped|The connection was lost." cross wait:20 cross called:stopSession wait:400
+# What is open over a stream knows of the rest; layers.txt walks every two of them
+--session --connecting streammenu up cross window:loadingTransitionComplete=true focus:ComboBox circle*3 grabs:0 unfocused
+--opengl --session --connecting streammenu up cross window:loadingTransitionComplete=true focus:ComboBox circle*3 grabs:0 unfocused
+--opengl --session streammenu pace:210 streammenu pace:350 streammenu wait:800 grabs:1 focus:Picture circle grabs:0 unfocused streammenu focus:Picture
+--session session:cantDisplay=true streammenu session:cantDisplay=false focus:Picture circle grabs:0 unfocused keyboard:hello session:cantDisplay=true focus:hello circle "focus:home screen" session:cantDisplay=false grabs:0 unfocused
+--session streammenu up cross "emit:sessionError|Lost|Gone" "focus:Try Again" cross wait:400 window:loadingTransitionComplete=true grabs:0 unfocused
+--session streammenu up cross cross emit:sessionStopDialogRequested "focus:Keep playing" right focus:Disconnect circle focus:ComboBox circle focus:Display
+--session keyboard:hello emit:sessionStopDialogRequested "focus:Keep playing" circle focus:hello circle grabs:0 unfocused
+--session streammenu up cross streammenu grabs:0 unfocused streammenu grabs:1 focus:Picture
+--opengl --session streammenu up cross streammenu grabs:0 unfocused streammenu grabs:1 focus:Picture
+# Holding Cross answers one question and not the next as well
+--session emit:sessionPinDialogRequested hold:cross cross*3 focus:OK
+--session "emit:sessionError|Lost|Gone" hold:cross called:restartSession wait:400 grabs:1 focus:Cancel
+# The microphone can't be used while the stream reconnects
+--session streammenu r1*2 up*2 focus:Microphone session:connected=false focus:Sound up "focus:3D audio" circle*2 grabs:0
+# Every tab stops at its first and last control, with all of its controls shown
+--session set:placeboDebandPreset=0 set:placeboSigmoidPreset=0 set:placeboPeakDetectionPreset=0 set:placeboColorMappingPreset=0 streammenu up*2 cross down*5 focus:Import r1 down*7 focus:Slider up*7 focus:EwaLanczos r1*2 down*7 focus:Slider r1 down*6 focus:Slider
+--session set:placeboPeakDetectionPreset=0 set:placeboColorMappingPreset=0 streammenu up*2 cross r1*6 down*10 focus:Delayed audit r1 down*4 focus:Open up*4 "focus:Use Color Mapping"
+--session set:placeboColorMappingPreset=0 open:showPlaceboColorMappingDialog down*6 focus:Slider r1 down*7 "focus:Gamut Expansion" r1*2 down*5 focus:Slider r1 down*6 focus:Slider
+--session set:placeboToneMappingFunction=0 open:showPlaceboColorMappingDialog r1*3 "focus:nothing to set" r1 "focus:Inverse Tone" l1*2 focus:Clip
+# What the console doesn't let Remote Play show
+--session session:cantDisplay=true "focus:home screen" cross called:sessionGoHome focus:Going down focus:Picture circle focus:Going session:cantDisplay=false grabs:0 unfocused
+--session set:displayTargetContrast=1000 streammenu up cross down*5 right setting:displayTargetContrast=1500 left*2 setting:displayTargetContrast=700 right setting:displayTargetContrast=1000 audit
+# From between two steps a slider goes to the one beside it
+set:displayTargetContrast=1234 open:showDisplaySettingsDialog down*3 focus:Numeric down focus:Slider right setting:displayTargetContrast=1500 set:displayTargetContrast=1234 left setting:displayTargetContrast=1000
+# L1 and R1 leave the tab alone while a list is open, here as in the settings
+open:showPlaceboSettingsDialog r1 focus:EwaLanczos cross r1 circle focus:EwaLanczos r1 "focus:CheckBox \"Enable Deinterlace"
+--session window:pictureAnalysis=1 streammenu r1*4 up focus:Measure cross focus:Done right up hold:down circle focus:Measure circle*2 grabs:0 unfocused
+--session window:pictureAnalysis=1 window:measuresBrightness=false streammenu r1*4 up focus:Brightness
 # The library: every control of a card, the route, and focus kept while consoles come and go
 right focus:Edit right focus:Wake left left focus:Play right*9 down*9 up*9 left*9
 up focus:Home right focus:Internet cross down left focus:Play cross "called:connectToHost(aabbccddee01,1)"
@@ -44,7 +109,7 @@ open:showAddConsole cross left down right*2 "focus:Look up" cross wait:300 circl
 emit:psnCredsExpired "focus:I understand" audit right focus:Back left cross called:startQrSignIn emit:showQrCode audit circle focus:Play
 # While connecting
 emit:wakeupStartInitiated wait:1700 focus:Cancel circle wait:2300 called:stopAutoConnect focus:Play
-open:showPsnView wait:1700 focus:Cancel emit:failSession wait:100 focus:OK cross wait:300 focus:Play
+open:showPsnView wait:1700 focus:Cancel emit:failSession wait:100 "focus:Try Again" left focus:Back cross wait:300 focus:Play
 open:showPsnView wait:400 emit:sessionPinDialogRequested wait:300 focus:TextField circle down focus:Cancel circle called:stopSession
 # Registering can be cancelled, which keeps what was entered, and through PlayStation the button keeps the focus
 emit:signInForTest open:showAddConsole cross cross type:12345678 circle options focus:Cancel circle called:stopRegistration focus:Cancel emit:failRegistration wait:300 "is:stack.currentItem.canRegister" circle "focus:On this"
@@ -56,7 +121,7 @@ emit:signInForTest open:showTrophies audit
 # A list keeps what was chosen with Cross, and follows what changes elsewhere
 emit:signInForTest open:showNotifications left focus:ComboBox cross down cross "focus:Bedroom" "js:stack.currentItem.targets = {}" "focus:Living Room" cross down cross "focus:Bedroom" right cross "called:joinInvitation(a,aabbccddee02)"
 emit:signInForTest open:showManualHostDialog cross type:10.0.0.7 cross down cross up cross down cross "called:addManualHost(aabbccddee02,10.0.0.7)" focus:Play
-right cross down*4 focus:ComboBox cross down cross focus:9
+right cross down*4 focus:ComboBox cross down cross wait:200 focus:9
 open:showProfileDialog focus:ComboBox cross down cross "focus:New profile" down focus:TextField
 # A question over a page that is still coming or going has the focus
 "js:root.showSignIn(false)" wait:500 emit:finishQrSignIn wait:400 focus:OK cross wait:300 focus:Play "is:!infoDialog.visible"
@@ -116,4 +181,4 @@ open:showControllerMappingDialog right down*3 focus:Triangle cross down left*3 "
 open:showControllerMappingDialog click:814,306 "is:Chiaki.controllerMapper.listening === 'a'" focus:Cross press:+a0 "is:Chiaki.controllerMapper.hint.length > 0" press:a4 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'a').inputs[0] === 'L2'" focus:Cross "is:Chiaki.controllerMapper.canUndo"
 open:showControllerMappingDialog cross wait:6600 focus:L2 "is:Chiaki.controllerMapper.listening === '' && Chiaki.controllerMapper.notice.includes('in time')"
 # Starting over asks, says what happened, and Circle leaves the buttons alone
-open:showControllerMappingDialog triangle wait:200 circle open:showSettingsDialog r1*6 down "focus:Reset Controller Mapping" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:confirmDialog.visible" circle "focus:Reset Controller Mapping" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'lefttrigger').inputs.length === 0" focus:No left cross "focus:Reset Controller Mapping" called:controllerMappingReset cross pad:0x054c:0x0ce6,DualSense wait:500 "focus:Reset Controller Mapping" "is:!confirmDialog.visible && Chiaki.controllerMapper.isDefault"
+open:showControllerMappingDialog triangle wait:200 circle open:showSettingsDialog r1*6 down "focus:Reset Controller Mapping" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:confirmDialog.visible" circle "focus:Reset Controller Mapping" "is:!Chiaki.controllerMappingInProgress" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'lefttrigger').inputs.length === 0" focus:No left cross "focus:Reset Controller Mapping" called:controllerMappingReset cross pad:0x054c:0x0ce6,DualSense wait:500 "focus:Reset Controller Mapping" "is:!confirmDialog.visible && Chiaki.controllerMapper.isDefault"

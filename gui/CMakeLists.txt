@@ -111,8 +111,13 @@ set(SOURCE_FILES
 	src/hidkeyboard.cpp
 	include/lightmeter.h
 	src/lightmeter.cpp
+	include/streamlifecycle.h
+	src/streamlifecycle.cpp
 	include/stickinput.h
 	src/stickinput.cpp
+	src/playfailure.cpp
+	src/streamhistory.cpp
+	src/statspanel.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
 	)

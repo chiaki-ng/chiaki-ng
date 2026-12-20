@@ -5,6 +5,7 @@
 
 #include "controllermapper.h"
 #include "qmlsettings.h"
+#include "streamlifecycle.h"
 
 #include <QDateTime>
 #include <QJSValue>
@@ -23,7 +24,7 @@ class MockWindow : public QWindow
 	Q_PROPERTY(bool hasVideo MEMBER has_video NOTIFY changed)
 	Q_PROPERTY(int droppedFrames MEMBER dropped_frames NOTIFY changed)
 	Q_PROPERTY(bool keepVideo MEMBER keep_video NOTIFY changed)
-	Q_PROPERTY(bool loadingTransitionComplete MEMBER loading_done NOTIFY changed)
+	Q_PROPERTY(bool loadingTransitionComplete MEMBER loading_done NOTIFY loadingTransitionCompleteChanged)
 	Q_PROPERTY(int videoMode MEMBER video_mode NOTIFY changed)
 	Q_PROPERTY(float ZoomFactor MEMBER zoom NOTIFY changed)
 	Q_PROPERTY(int videoPreset MEMBER video_preset NOTIFY changed)
@@ -32,7 +33,7 @@ class MockWindow : public QWindow
 	Q_PROPERTY(double queueDepthAverage MEMBER queue_depth NOTIFY changed)
 	Q_PROPERTY(double pendingFrameAge MEMBER frame_age NOTIFY changed)
 	Q_PROPERTY(int pictureAnalysis MEMBER analysis NOTIFY changed)
-	Q_PROPERTY(bool measuresBrightness MEMBER measures CONSTANT)
+	Q_PROPERTY(bool measuresBrightness MEMBER measures NOTIFY changed)
 	Q_PROPERTY(QVariantList pictureLevels MEMBER levels NOTIFY changed)
 
 	public:
@@ -44,8 +45,9 @@ class MockWindow : public QWindow
 
 		using QWindow::QWindow;
 		Q_INVOKABLE void grabInput() { input_grabs++; }
-		Q_INVOKABLE void releaseInput() { input_grabs--; }
+		Q_INVOKABLE void releaseInput() { if(input_grabs) input_grabs--; }
 		Q_INVOKABLE void requestOverlayUpdate() {}
+		Q_INVOKABLE QPointF moveMarker(double x, double y) { return marker += QPointF(x, y); }
 		Q_INVOKABLE void setStatsOverlayActive(bool) {}
 		Q_INVOKABLE void setOverlayInteractionActive(bool) {}
 		Q_INVOKABLE void noteLoadingTransitionComplete() {}
@@ -55,17 +57,20 @@ class MockWindow : public QWindow
 		int dropped_frames = 2, video_mode = 0, video_preset = 5, renderer = 0, analysis = 0, input_grabs = 0;
 		float zoom = -1;
 		double queue_depth = 1.2, frame_age = 4.1;
+		QPointF marker{0.5, 0.5};
 		QVariantList levels;
 
 	signals:
 		void changed();
+		void menuRequested();
+		void loadingTransitionCompleteChanged();
 };
 
 class MockSession : public QObject
 {
 	Q_OBJECT
 	Q_PROPERTY(QString host MEMBER host CONSTANT)
-	Q_PROPERTY(bool connected MEMBER connected NOTIFY connectedChanged)
+	Q_PROPERTY(bool connected MEMBER connected NOTIFY ConnectedChanged)
 	Q_PROPERTY(double measuredBitrate MEMBER bitrate NOTIFY changed)
 	Q_PROPERTY(double averagePacketLoss MEMBER loss NOTIFY changed)
 	Q_PROPERTY(bool muted MEMBER muted NOTIFY changed)
@@ -73,6 +78,10 @@ class MockSession : public QObject
 	Q_PROPERTY(int framesLost MEMBER frames_lost NOTIFY changed)
 	Q_PROPERTY(QString connectionNotice MEMBER notice NOTIFY changed)
 	Q_PROPERTY(QVariantList connectionDetails MEMBER details NOTIFY changed)
+	Q_PROPERTY(QString connectStep MEMBER step NOTIFY changed)
+	Q_PROPERTY(QString micProblem MEMBER mic_problem NOTIFY changed)
+	Q_PROPERTY(double packetLossWarning MEMBER loss_warning NOTIFY changed)
+	Q_PROPERTY(int connectStage MEMBER stage NOTIFY changed)
 
 	public:
 		using QObject::QObject;
@@ -82,16 +91,19 @@ class MockSession : public QObject
 
 		QString host = "192.168.1.20", notice;
 		bool connected = true, muted = true, cant_display = false;
-		double bitrate = 14.6, loss = 0.01;
-		int frames_lost = 3;
+		double bitrate = 14.6, loss = 0.01, loss_warning = -1;
+		QString mic_problem;
+		int frames_lost = 3, stage = 1;
+		QString step = "Requesting the session";
 		QVariantList details;
 
 	signals:
 		void changed();
-		void connectedChanged();
-		void ConsoleKeyboardOpened(const QString &text);
-		void ConsoleKeyboardTextChanged(const QString &text);
-		void ConsoleKeyboardClosed();
+		// Capitalised as the real one's
+		void ConnectedChanged();
+		void consoleKeyboardOpened(const QString &text);
+		void consoleKeyboardTextChanged(const QString &text);
+		void consoleKeyboardClosed();
 };
 
 class MockQrSignIn : public QObject
@@ -144,6 +156,9 @@ class MockBackend : public QObject
 	Q_PROPERTY(QObject* window READ windowObject CONSTANT)
 	Q_PROPERTY(QmlSettings* settings MEMBER settings CONSTANT)
 	Q_PROPERTY(QObject* session READ sessionObject NOTIFY sessionChanged)
+	Q_PROPERTY(bool restartingSession READ restartingSession CONSTANT)
+	Q_PROPERTY(bool triesNewSettings READ triesNewSettings CONSTANT)
+	Q_PROPERTY(QVariantMap streamProfile MEMBER stream_profile CONSTANT)
 	Q_PROPERTY(QVariantList controllers MEMBER controllers NOTIFY controllersChanged)
 	Q_PROPERTY(bool discoveryEnabled MEMBER discovery NOTIFY discoveryEnabledChanged)
 	Q_PROPERTY(QVariantList hosts MEMBER hosts NOTIFY hostsChanged)
@@ -190,7 +205,7 @@ class MockBackend : public QObject
 		void ChooseController(const QString &vidpid, const QString &name);
 		// Fills in consoles, a controller, invitations and trophies that exist nowhere
 		void Populate();
-		void StartSession();
+		void StartSession(bool connected = true);
 		// Things that happen to the list while a screen is open, for the harness
 		Q_INVOKABLE void loseFirstConsole();
 		Q_INVOKABLE void firstConsoleRests();
@@ -219,6 +234,15 @@ class MockBackend : public QObject
 		MockWindow window;
 		MockQrSignIn qr;
 		MockSession *session = nullptr;
+		// The app's own decisions about what follows a stream
+		StreamLifecycle lifecycle;
+		bool restartingSession() const { return lifecycle.StreamsAgain(); }
+		bool triesNewSettings() const { return lifecycle.TriesNewSettings(); }
+		// Ends the stream as the console or a lost network would; with a title it failed
+		void EndSession(const QString &title = {}, const QString &text = {});
+		// The settings the last session started with, by name
+		QVariantMap started_with;
+		QVariantMap stream_profile{{"ps5", true}, {"remote", false}};
 		QVariantList controllers, hosts, hidden_hosts, invitations;
 		QVariantMap recently_played, account_details, addresses;
 		QJSValue registration;
@@ -246,7 +270,10 @@ class MockBackend : public QObject
 		Q_INVOKABLE void forgetConsolePin(const QString &mac);
 		Q_INVOKABLE QString consoleAddress(const QString &mac) { return addresses.value(mac).toString(); }
 		Q_INVOKABLE bool setConsoleAddress(const QString &mac, const QString &value);
-		Q_INVOKABLE void stopSession(bool sleep) { calls << "stopSession"; }
+		Q_INVOKABLE void stopSession(bool sleep);
+		Q_INVOKABLE void restartSession(const QVariantList &changes = {});
+		Q_INVOKABLE void restartWithSavedSettings();
+		Q_INVOKABLE void dismissStreamMessage();
 		Q_INVOKABLE void sessionGoHome() { calls << "sessionGoHome"; }
 		Q_INVOKABLE void enterPin(const QString &pin) { calls << "enterPin"; }
 		Q_INVOKABLE QUrl psnLoginUrl() { calls << "psnLoginUrl"; return {}; }
@@ -267,9 +294,10 @@ class MockBackend : public QObject
 		Q_INVOKABLE void autoRegister() { calls << "autoRegister"; }
 		Q_INVOKABLE void startQrSignIn() { calls << "startQrSignIn"; }
 		Q_INVOKABLE void checkNatType() { calls << "checkNatType"; }
+		QHash<QString, int> takion_versions;
 		Q_INVOKABLE QVariantMap takionVersions(bool ps5) { calls << "takionVersions"; return {{"versions", ps5 ? QVariantList{9, 12, 17} : QVariantList{9}}, {"built", ps5 ? 17 : 9}}; }
-		Q_INVOKABLE int consoleTakionVersion(const QString &mac) { calls << "consoleTakionVersion"; return {}; }
-		Q_INVOKABLE void setConsoleTakionVersion(const QString &mac, int version) { calls << "setConsoleTakionVersion"; }
+		Q_INVOKABLE int consoleTakionVersion(const QString &mac) { calls << "consoleTakionVersion"; return takion_versions.value(mac); }
+		Q_INVOKABLE void setConsoleTakionVersion(const QString &mac, int version) { calls << "setConsoleTakionVersion"; takion_versions[mac] = version; }
 		Q_INVOKABLE bool renameConsole(const QString &mac, const QString &name);
 		Q_INVOKABLE void loadRecentlyPlayed(bool force = false) { calls << "loadRecentlyPlayed"; }
 		Q_INVOKABLE void continueTitle(const QString &mac, const QString &titleId, bool over_internet = false) { calls << "continueTitle"; }
@@ -287,6 +315,9 @@ class MockBackend : public QObject
 		Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir) { calls << "createSteamShortcut"; callback.call({"Added", true, true}); }
 		Q_INVOKABLE void setWebEngineHints(QObject *profile) { calls << "setWebEngineHints"; }
 		Q_INVOKABLE void clearCookies(QObject *profile) { calls << "clearCookies"; }
+
+	private:
+		void StartAgain();
 
 	signals:
 		void sessionChanged(QObject *session);

@@ -11,7 +11,13 @@ bool HapticRoute::OverUsb(const QList<Pad> &pads)
 
 bool HapticRoute::TakesDevice(const QList<Pad> &pads, const QString &name)
 {
-	if(!name.contains("DualSense") || !OverUsb(pads))
+#ifdef Q_OS_LINUX
+	const bool fits = name.contains("DualSense");
+#else
+	// Many call themselves only this here, as a DualShock 4 does, whose two channels can't play haptics
+	const bool fits = name.contains("DualSense") || name.contains("Wireless Controller");
+#endif
+	if(!fits || !OverUsb(pads))
 		return false;
 	const bool edge = name.contains("Edge");
 	const auto wired = [&pads, edge](bool plays) {

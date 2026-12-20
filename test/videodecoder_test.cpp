@@ -88,6 +88,24 @@ class VideoDecoderTest : public QObject
 			QCOMPARE(duration, 3000.0 / 90000.0);
 		}
 
+		void TimesEachPacketUntilItsOwnPicture()
+		{
+			// Hands out the first picture only after three packets, 10 ms apart
+			DecodeTimer timer;
+			QCOMPARE(timer.Ms(), 0.0);
+			for(int i = 0; i < 200; i++)
+			{
+				timer.Sent(i * 10, 1000 + i * 10000);
+				if(i >= 2)
+					timer.Got((i - 2) * 10, 1000 + i * 10000 + 1000);
+			}
+			QCOMPARE(timer.Ms(), 21.0);
+			// Pictures that were skipped or have no timestamp don't count
+			timer.Got(0, 99000000);
+			timer.Got(AV_NOPTS_VALUE, 99000000);
+			QCOMPARE(timer.Ms(), 21.0);
+		}
+
 		void ReportsWhatADecoderNeedsWhenItCannotOpen()
 		{
 			ChiakiLog log;

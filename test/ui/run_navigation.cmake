@@ -1,9 +1,18 @@
 # Runs every path in navigation.txt: cmake -DHARNESS=... -DPATHS=... -P run_navigation.cmake
 file(STRINGS "${PATHS}" lines)
 set(failed 0)
+set(number 0)
 foreach(line IN LISTS lines)
 	if(line STREQUAL "" OR line MATCHES "^#")
 		continue()
+	endif()
+	# With -DSHARD and -DSHARDS only every so many paths, so ctest can run the rest beside it
+	math(EXPR number "${number} + 1")
+	if(SHARDS)
+		math(EXPR turn "${number} % ${SHARDS}")
+		if(NOT turn EQUAL SHARD)
+			continue()
+		endif()
 	endif()
 	separate_arguments(steps UNIX_COMMAND "${line}")
 	execute_process(COMMAND "${HARNESS}" --quiet ${steps} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)

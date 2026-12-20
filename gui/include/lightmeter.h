@@ -6,6 +6,7 @@
 #include <libplacebo/shaders/custom.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 
 // What is drawn over the picture to show its brightness
@@ -29,6 +30,13 @@ struct LightLevels
 	double max_cll = 0;
 	double max_fall = 0;
 	double marker = 0;
+	// Since the last reset: the largest shares of a picture brighter than and close to SDR white, and for how long
+	double most_above_percent = 0;
+	double most_near_white_percent = 0;
+	double seconds = 0;
+
+	// An HDR stream whose bright areas all stop at SDR white, as when the console isn't in HDR itself
+	bool SdrBrightness() const { return hdr && seconds >= 20 && most_above_percent < 0.05 && most_near_white_percent >= 1; }
 };
 
 // Measures the stream's brightness on the GPU as libplacebo renders it. Belongs to the render thread.
@@ -73,6 +81,7 @@ class LightMeter
 		pl_hook hook = {};
 		Request request;
 		LightLevels levels;
+		std::chrono::steady_clock::time_point first_measured;
 		// A frame's measurement is read once the GPU is done with it, so rendering never waits
 		std::array<Slot, 4> slots;
 };

@@ -47,7 +47,7 @@ SettingsTab {
             } else {
                 reset.result = qsTr("The controller went away before it could be reset");
             }
-        }, () => Chiaki.controllerMappingQuit());
+        }, () => Chiaki.controllerMappingQuit(), () => Chiaki.controllerMappingQuit());
     }
 
     SettingsSection {

@@ -870,7 +870,7 @@ void Controller::SetDualSenseRumble(uint8_t left, uint8_t right)
 	if(!left && !right)
 	{
 		// Without the rumble bits the motors go back to playing the controller's haptics
-		state.rgucUnknown1[4] = manager->GetDualSenseIntensity();
+		state.rgucUnknown1[4] = LimitTriggers(manager->GetDualSenseIntensity(), trigger_strength);
 		state.ucEnableBits2 |= 0x40;
 		SDL_SendGamepadEffect(controller, &state, sizeof(state));
 		return;
@@ -1113,7 +1113,14 @@ void Controller::resetMotionControls()
 		return;
 	accel_zero = AccelZero::active({real_accel.offset().x, real_accel.offset().y, real_accel.offset().z}, false);
 	orientation_tracker = {};
+	orientation_tracker.correct_tilt(tilt_correction);
 	orientation_tracker.update({state.state().gyro_x, state.state().gyro_y, state.state().gyro_z}, {real_accel.offset().x, real_accel.offset().y, real_accel.offset().z}, accel_zero, static_cast<uint32_t>(last_motion_timestamp));
 	orientation_tracker.apply(state.state());
 #endif
+}
+
+void Controller::CorrectTilt(bool enabled)
+{
+	tilt_correction = enabled;
+	orientation_tracker.correct_tilt(enabled);
 }

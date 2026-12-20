@@ -1,13 +1,9 @@
 #pragma once
 
 #include <QObject>
+#include <QSemaphore>
+#include <QThread>
 #include <windows.h>
-
-typedef enum windows_wake_state_t {
-    Awake = 0,
-    AboutToSleep = 1,
-    Sleeping = 2
-} WindowsWakeState;
 
 class WindowsWakeSleep : public QObject
 {
@@ -18,8 +14,8 @@ public:
     ~WindowsWakeSleep();
     void awake();
     void aboutToSleep();
-    WindowsWakeState getWakeState();
-    void setWakeState(WindowsWakeState state);
+    // The session has said goodbye, so the computer may suspend
+    void readyToSleep();
 
 signals:
     void wokeUp();
@@ -27,5 +23,5 @@ signals:
 
 private:
     HPOWERNOTIFY hPowerNotify = {};
-    WindowsWakeState wake_state = WindowsWakeState::Awake;
+    QSemaphore ready;
 };

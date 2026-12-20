@@ -290,11 +290,77 @@ void MockBackend::ChooseController(const QString &vidpid, const QString &name)
 	emit controllerMappingInProgressChanged();
 }
 
-void MockBackend::StartSession()
+void MockBackend::StartSession(bool connected)
 {
+	// As the window does for each session
+	window.input_grabs = 0;
 	session = new MockSession(this);
+	session->connected = connected;
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
 	emit sessionChanged(session);
+}
+
+void MockBackend::EndSession(const QString &title, const QString &text)
+{
+	if(!session)
+		return;
+	if(!title.isEmpty() && !lifecycle.StreamsAgain())
+		emit sessionError(title, text);
+	const auto next = lifecycle.Ended(session->connected, !title.isEmpty(), false);
+	// As the window does for each session
+	window.loading_done = false;
+	emit window.loadingTransitionCompleteChanged();
+	session->deleteLater();
+	session = nullptr;
+	window.input_grabs = 0;
+	emit sessionChanged(nullptr);
+	if(next == StreamLifecycle::Next::Again)
+		QTimer::singleShot(50, this, &MockBackend::StartAgain);
+}
+
+void MockBackend::StartAgain()
+{
+	lifecycle.WithChosen(settings, [this] { started_with = {{"resolutionLocalPS5", settings->property("resolutionLocalPS5")}}; });
+	window.loading_done = false;
+	emit window.loadingTransitionCompleteChanged();
+	StartSession(false);
+	lifecycle.Started();
+}
+
+void MockBackend::stopSession(bool sleep)
+{
+	calls << "stopSession";
+	lifecycle.Stop();
+	QTimer::singleShot(0, this, [this] { EndSession(); });
+}
+
+void MockBackend::restartSession(const QVariantList &changes)
+{
+	calls << "restartSession";
+	if(!lifecycle.Restart(changes))
+		return;
+	if(session)
+		EndSession();
+	else
+		QTimer::singleShot(50, this, &MockBackend::StartAgain);
+}
+
+void MockBackend::restartWithSavedSettings()
+{
+	calls << "restartWithSavedSettings";
+	if(!lifecycle.RestartWithSaved())
+		return;
+	if(session)
+		EndSession();
+	else
+		QTimer::singleShot(50, this, &MockBackend::StartAgain);
+}
+
+void MockBackend::dismissStreamMessage()
+{
+	calls << "dismissStreamMessage";
+	if(lifecycle.Dismiss())
+		calls << "quit";
 }
 
 void MockBackend::AddConsoles(Settings &settings)

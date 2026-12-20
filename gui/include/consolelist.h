@@ -67,4 +67,8 @@ QString ConsoleAddress(const QList<ManualHost> &manual, const HostMAC &mac);
 // Changes that address, adds one where there was none, and removes it when empty; false when it can't be one
 bool SetConsoleAddress(Settings *settings, const HostMAC &mac, const QString &address);
 
+// Keeps the PSN id a console was played over the internet with on the registered one, which the core otherwise
+// finds by name. Not for a PS4: which one is the main one is only a guess, and the core needs no id for it.
+void KeepPsnId(Settings *settings, const QByteArray &regist_key, bool ps5, const QString &duid);
+
 #endif // CHIAKI_CONSOLELIST_H

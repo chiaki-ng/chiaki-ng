@@ -10,16 +10,10 @@ WaitingView {
     id: view
     property bool cancelling: false
     property bool registOnly: false
-    // The session ended with an error, which stays until it is read
-    property bool errorShown: false
+    takeFocus: failure.failed ? failure.focusAction : null
     text: qsTr("Contacting the console through PlayStation...")
-    buttonText: errorShown ? qsTr("OK") : qsTr("Cancel")
 
     onCancelled: {
-        if (errorShown) {
-            root.showMainView();
-            return;
-        }
         canCancel = false;
         cancelling = true;
         text = qsTr("Cancelling the connection...");
@@ -27,6 +21,9 @@ WaitingView {
     }
 
     function fail(message) {
+        // A session says itself why it failed
+        if (Chiaki.session || failure.failed)
+            return;
         canCancel = false;
         if (!cancelling) {
             failed = true;
@@ -38,7 +35,7 @@ WaitingView {
     Timer {
         interval: 1500
         running: true
-        onTriggered: if (!view.cancelling && !view.failed) view.canCancel = true
+        onTriggered: if (!view.cancelling && !view.failed && !failure.failed) view.canCancel = true
     }
 
     Timer {
@@ -47,16 +44,42 @@ WaitingView {
         onTriggered: root.showMainView()
     }
 
+    // Why it failed and what to do about it, in place of the progress. It stays until it has been read.
+    Rectangle {
+        anchors.fill: parent
+        visible: failure.failed
+        color: Theme.base
+        StreamLoading {
+            id: failure
+            anchors.fill: parent
+            onDismissed: {
+                Chiaki.dismissStreamMessage();
+                root.showMainView();
+            }
+            onRetried: Chiaki.restartSession()
+            onRetriedWithSaved: Chiaki.restartWithSavedSettings()
+        }
+    }
+
     C.MessageDialog {
         id: pinDialog
         property bool entered: false
+        property bool abandoned: false
         firstButton: pinField
+        // The session it was for is over
+        function abandon() {
+            if (!visible)
+                return;
+            abandoned = true;
+            close();
+        }
         function submit() {
             entered = true;
             close();
         }
         onAboutToShow: {
             entered = false;
+            abandoned = false;
             title = qsTr("Console Login PIN");
             text = qsTr("Enter the four digits your user on the console is locked with.");
             pinField.clear();
@@ -65,6 +88,8 @@ WaitingView {
         onOpened: pinField.readOnly = false
         onClosed: {
             Chiaki.window.releaseInput();
+            if (abandoned)
+                return;
             if (entered)
                 Chiaki.enterPin(pinField.text);
             else
@@ -140,19 +165,17 @@ WaitingView {
         function onSessionChanged() {
             if (Chiaki.session)
                 return;
-            if (view.errorShown)
-                failTimer.start();
-            else if (!failTimer.running)
+            if (!failure.failed && !failTimer.running)
                 root.showMainView();
         }
 
         function onSessionError(title, text) {
-            view.failed = true;
-            view.errorShown = true;
-            view.title = title;
-            view.text = text;
-            Chiaki.window.grabInput();
-            view.canCancel = true;
+            pinDialog.abandon();
+            view.canCancel = false;
+            failure.errorTitle = title;
+            failure.errorText = text;
+            failure.newSettings = Chiaki.triesNewSettings;
+            failure.focusAction();
         }
 
         function onSessionPinDialogRequested() {

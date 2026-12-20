@@ -10,6 +10,9 @@ C.MessageDialog {
     property var callback
     // Called by the No button, for questions where that is an answer of its own
     property var rejectCallback
+    // Called when it closes without an answer, for questions that keep something waiting
+    property var dismissCallback
+    onClosed: if (!answered && dismissCallback) dismissCallback()
     property alias yesText: yesButton.text
     property alias noText: noButton.text
     firstButton: noButton

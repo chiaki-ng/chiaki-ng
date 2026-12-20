@@ -48,6 +48,7 @@ SettingsTab {
 
                 C.CheckBox {
                     id: autoConnect
+                    anchors.verticalCenter: parent.verticalCenter
                     firstInFocusChain: true
                     lastInFocusChain: true
                     text: qsTr("Auto-Connect")
@@ -57,6 +58,7 @@ SettingsTab {
                     Keys.onPressed: (event) => consoleRow.handleKey(autoConnect, event)
                 }
                 RowButton {
+                    anchors.verticalCenter: parent.verticalCenter
                     destructive: true
                     text: qsTr("Delete")
                     onClicked: root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => {
