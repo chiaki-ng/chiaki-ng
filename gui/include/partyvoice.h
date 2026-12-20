@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#ifndef CHIAKI_PARTYVOICE_H
+#define CHIAKI_PARTYVOICE_H
+
+#include "partyvisits.h"
+#include "partyvoicemachine.h"
+
+#include <QObject>
+#include <QVariantList>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+// Party voice chat for the screens. Runs on the main thread; one at a time, whichever screen started it, and on
+// through streams that start and end.
+class PartyVoiceChat : public QObject
+{
+	Q_OBJECT
+	Q_PROPERTY(bool available READ Available NOTIFY AvailableChanged)
+	// "off", "asking" for the microphone, "joining", "connecting", "live", "leaving" or "ended"
+	Q_PROPERTY(QString phase READ Phase NOTIFY Changed)
+	// From the first step until it has ended
+	Q_PROPERTY(bool busy READ Busy NOTIFY Changed)
+	// Joining or in it, so that Mute and the rest do something
+	Q_PROPERTY(bool running READ Running NOTIFY Changed)
+	// Why the last one ended, in words, or empty
+	Q_PROPERTY(QString problem READ Problem NOTIFY Changed)
+	// It ended by itself during the stream that still runs, and nobody has looked at the reason yet
+	Q_PROPERTY(bool endedInStream READ EndedInStream NOTIFY Changed)
+	Q_PROPERTY(QString partyId READ PartyId NOTIFY Changed)
+	// "existing", "new" or "rejoin", of the running one or of the one that ended last
+	Q_PROPERTY(QString kind READ Kind NOTIFY Changed)
+	Q_PROPERTY(bool canRejoin READ CanRejoin NOTIFY Changed)
+	Q_PROPERTY(bool muted READ Muted NOTIFY Changed)
+	// Where the microphone goes: "party" or "game"
+	Q_PROPERTY(QString channel READ Channel WRITE SetChannel NOTIFY Changed)
+	// Each with "id", "name", "you", "heard", "talking", "muted", "mutedByYou" and "mutedYou"
+	Q_PROPERTY(QVariantList members READ Members NOTIFY MembersChanged)
+	// False when there is no microphone to record from, while the others are heard
+	Q_PROPERTY(bool hasMicrophone READ HasMicrophone NOTIFY Changed)
+
+	public:
+		// What is asked of the app to go to a party, for the account that is signed in right now
+		struct Account
+		{
+			QString id;
+			// party is empty to start a new one
+			std::function<PartyVisits::Open(const std::string &party)> open;
+		};
+		using SignedIn = std::function<std::optional<Account>()>;
+		// Asks for the microphone and calls back on the main thread, at once or later
+		using AskMicrophone = std::function<void(std::function<void(bool granted)>)>;
+
+		PartyVoiceChat(std::shared_ptr<VoiceSound> sound, SignedIn signed_in, AskMicrophone ask_microphone, QObject *parent = nullptr);
+
+		void SetAvailable(bool available);
+		bool Available() const { return available; }
+		QString Phase() const;
+		bool Busy() const { return machine.Busy(); }
+		bool Running() const { return machine.Running(); }
+		QString Problem() const;
+		bool EndedInStream() const { return ended_in_stream; }
+		QString PartyId() const { return QString::fromStdString(machine.PartyId()); }
+		QString Kind() const;
+		bool CanRejoin() const { return !machine.StartedParty().empty(); }
+		bool Muted() const { return machine.MicrophoneMuted(); }
+		QString Channel() const;
+		void SetChannel(const QString &channel);
+		QVariantList Members() const { return members; }
+		bool HasMicrophone() const { return has_microphone; }
+		void SetHasMicrophone(bool has);
+
+		// The one way into a party that exists, by its id, from wherever it was found
+		Q_INVOKABLE void join(const QString &party);
+		Q_INVOKABLE void startParty();
+		Q_INVOKABLE void rejoin();
+		Q_INVOKABLE void leave();
+		Q_INVOKABLE void toggleMute();
+		Q_INVOKABLE void toggleMemberMute(const QString &member);
+		Q_INVOKABLE void dismiss();
+
+		// Whether a stream runs, in which the screens say how a voice chat ended until somebody has seen it
+		void SetInStream(bool streams);
+		// Nobody here asked for its end, so the microphone of a stream mustn't come on by it
+		bool EndsByItself() const { return machine.EndsByItself(); }
+		// What the microphone of a stream follows
+		std::optional<VoiceChannel> StreamChannel() const { return machine.StreamChannel(); }
+		// A console of the account is in that party now, which takes the voice chat over
+		void ConsoleJoined(const QString &party);
+		bool HandsOver(const QString &party) const { return machine.HandsOver(party.toStdString()); }
+		// The account it was joined with, or empty
+		QString JoinedAs() const { return account_id; }
+		// That account signs out: leaves, and forgets the party it started. An empty id means whichever it is
+		void AccountLeaves(const QString &account = QString());
+		// Also while one leaves, of whichever account
+		bool UsesCore() const { return visits.Busy(); }
+		// Leaves, and calls back once nothing uses the core any more: at once when that is so already
+		void Finish(std::function<void()> finished);
+		// The same for when there is no time left to come back
+		void FinishNow(std::chrono::milliseconds patience = PartyVisits::patience);
+
+	signals:
+		void AvailableChanged();
+		void Changed();
+		void MembersChanged();
+		void StreamChannelChanged();
+		// With the reason, and whether the party had the microphone until then
+		void endedByItself(const QString &reason, bool party_heard);
+		// A console of the account has it now
+		void movedToConsole();
+
+	private:
+		void Carry(const PartyVoiceMachine::Commands &commands);
+		void Update();
+
+		PartyVoiceMachine machine;
+		SignedIn signed_in;
+		AskMicrophone ask_microphone;
+		bool available = false;
+		bool has_microphone = true;
+		bool in_stream = false;
+		bool ended_in_stream = false;
+		bool ends_by_itself = false;
+		uint64_t next_visit = 0;
+		std::optional<Account> account;
+		QString account_id;
+		QVariantList members;
+		std::optional<VoiceChannel> stream_channel;
+		std::vector<std::function<void()>> when_finished;
+		PartyVisits visits;
+};
+
+#endif // CHIAKI_PARTYVOICE_H

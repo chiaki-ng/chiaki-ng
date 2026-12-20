@@ -25,6 +25,7 @@ scripts/build-ffmpeg.sh appimage
 scripts/build-sdl3.sh appimage
 scripts/build-libplacebo.sh appimage
 scripts/build-hidapi.sh appimage
+scripts/build-libdatachannel.sh appimage
 
 # The core needs GCC 16, which the builder image doesn't have. The libraries above keep the image's own compiler, as
 # they would otherwise ask for a newer libstdc++ than older systems have; the app brings its own inside of it.

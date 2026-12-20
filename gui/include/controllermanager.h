@@ -142,7 +142,8 @@ class Controller : public QObject
 		ChiakiControllerState GetState();
 		void SetRumble(uint8_t left, uint8_t right);
 		void SetTriggerEffects(uint8_t type_left, const uint8_t *data_left, uint8_t type_right, const uint8_t *data_right);
-		void SetDualsenseMic(bool on);
+		// The lamp of the Mute button, and whether the controller keeps its microphone silent
+		void SetDualsenseMic(bool lamp, bool silent);
 		void SetHapticRumble(uint16_t left, uint16_t right, uint32_t duration_ms);
 		// A strength for each side, on the one controller whose packet is known; false when it wasn't sent
 		bool HasHDRumble();

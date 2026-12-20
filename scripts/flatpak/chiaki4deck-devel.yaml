@@ -389,6 +389,8 @@ modules:
       - type: patch
         path: sdl3-dualsense-trigger-state.patch
 
+  - libdatachannel.yaml
+
   - name: chiaki-ng
     buildsystem: cmake-ninja
     build-options:

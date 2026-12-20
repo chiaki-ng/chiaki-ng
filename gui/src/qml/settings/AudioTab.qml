@@ -47,6 +47,19 @@ SettingsTab {
     }
 
     SettingsSection {
+        visible: Chiaki.partyVoice.available
+        title: qsTr("Party Voice Chat")
+
+        SettingCheck {
+            title: qsTr("Hide my IP address")
+            detail: qsTr("Connects through PlayStation's voice server only, never directly to the others in the party. Counts from the next voice chat")
+            defaultText: qsTr("Off")
+            checked: Chiaki.settings.partyVoiceHidesAddress
+            onToggled: (checked) => Chiaki.settings.partyVoiceHidesAddress = checked
+        }
+    }
+
+    SettingsSection {
         title: qsTr("Microphone")
 
         SettingCombo {

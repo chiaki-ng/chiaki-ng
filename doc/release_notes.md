@@ -62,5 +62,6 @@ This release provides the following improvements:
 - resend the wakeup while the console wakes, fix UPnP discovery, connecting by ports and renaming consoles, and recover incomplete certificate chains for PSN
 - stop writing the login PIN to the session log
 - play together on one console: up to three others can join a stream from its menu, each with their own controller (or the keyboard), account, rumble, motion and settings
+- talk with friends in a PlayStation party on the device you stream with, from the notifications and the stream menu, also without a stream
 - update libplacebo, SDL, curl and other libraries, move every package to FFmpeg 9.0.2, and move the Flatpak to KDE runtime 6.11 and the AppImages to Qt 6.9.3
 

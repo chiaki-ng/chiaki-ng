@@ -36,6 +36,7 @@ LIBPLACEBO=7.387.0
 MOLTENVK=1.4.2
 # The version that the other systems build, with the same patches
 SDL3="$(sed -n 's/^SDL_VER=//p' "$SCRIPTS/build-sdl3.sh")"
+LIBDATACHANNEL="$(sed -n 's/^DATACHANNEL_VER=//p' "$SCRIPTS/build-libdatachannel.sh")"
 
 # Nothing installed on this Mac may be found by accident
 unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH CFLAGS CXXFLAGS LDFLAGS PKG_CONFIG_PATH
@@ -172,6 +173,25 @@ recipe_sdl3() {
 	# Tells chiaki-ng's CMake that the waveform patch is in
 	mkdir -p "$PREFIX/share/chiaki-ng"
 	touch "$PREFIX/share/chiaki-ng/sdl3-dualsense-waveform"
+}
+
+# For party voice chat: five static libraries from the script that the other systems use. Its C++ goes with the
+# app's C++ library, see recipe_libcxx
+recipe_libdatachannel() {
+	rm -rf "$WORK"
+	mkdir -p "$WORK"
+	cat > "$WORK/toolchain.cmake" <<-END
+		set(CMAKE_SYSTEM_NAME Darwin)
+		set(CMAKE_SYSTEM_PROCESSOR $ARCH)
+		set(CMAKE_OSX_ARCHITECTURES $ARCH CACHE STRING "")
+		set(CMAKE_OSX_DEPLOYMENT_TARGET $TARGET CACHE STRING "")
+		set(CMAKE_IGNORE_PREFIX_PATH "$FOREIGN")
+		set(CMAKE_C_FLAGS_INIT "-Werror=unguarded-availability")
+		set(CMAKE_CXX_FLAGS_INIT "-Werror=unguarded-availability -nostdinc++ -isystem \\"$DEPS/libcxx/include/c++/v1\\"")
+		set(CMAKE_CXX_STANDARD_LIBRARIES "-nostdlib++ \\"$DEPS/libcxx/lib/libc++.a\\" -lc++abi")
+	END
+	CMAKE_TOOLCHAIN_FILE="$WORK/toolchain.cmake" CMAKE_BUILD_PARALLEL_LEVEL="$JOBS" DOWNLOADS="$DEPS/dl" \
+		OPENSSL_ROOT_DIR="$PREFIX" INSTALL_PREFIX="$PREFIX" "$SCRIPTS/build-libdatachannel.sh" "$WORK"
 }
 
 recipe_ffmpeg() {
@@ -381,7 +401,8 @@ run() {
 	fi
 	[ "$name" != qt ] || version="$version $WEBENGINE"
 	key="$( (echo "$version $TARGET"; declare -f "recipe_$name" cmake_build for_arch gnu_host
-		[ "$name" != sdl3 ] || cat "$SCRIPTS"/flatpak/sdl3-dualsense-*.patch) | shasum -a 256)"
+		[ "$name" != sdl3 ] || cat "$SCRIPTS"/flatpak/sdl3-dualsense-*.patch
+		[ "$name" != libdatachannel ] || cat "$SCRIPTS/build-libdatachannel.sh" "$SCRIPTS"/flatpak/lib{juice,datachannel}-*.patch) | shasum -a 256)"
 	if [ "$(cat "$stamp" 2> /dev/null)" = "$key" ]; then
 		return
 	fi
@@ -413,6 +434,7 @@ for arch in arm64 x86_64; do
 	run speexdsp $arch "$SPEEXDSP"
 	run miniupnpc $arch "$MINIUPNPC"
 	run sdl3 $arch "$SDL3"
+	run libdatachannel $arch "$LIBDATACHANNEL, OpenSSL $OPENSSL, libc++ $LLVM"
 	run ffmpeg $arch "$FFMPEG"
 	run vulkan $arch "$VULKAN"
 	run glslang $arch "$GLSLANG"

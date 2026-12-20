@@ -85,6 +85,13 @@
     <file>AccountView.qml</file>
     <file>TrophiesView.qml</file>
     <file>NotificationsView.qml</file>
+    <file>PartyFriendRow.qml</file>
+    <file>PartyInviteView.qml</file>
+    <file>PartyInviting.qml</file>
+    <file>PartyMembers.qml</file>
+    <file>PartyVoiceCard.qml</file>
+    <file>PartyVoiceWords.qml</file>
+    <file>StreamVoicePanel.qml</file>
     <file>controls/Button.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>

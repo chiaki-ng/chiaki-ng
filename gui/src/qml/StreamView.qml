@@ -20,6 +20,7 @@ Item {
     readonly property int streamMenuHeight: Math.min(560, view.height)
     property bool menuOpen: false
     property real lastMenuToggle: 0
+    onMenuOpenChanged: if (!menuOpen) (useSeparateMenuWindow ? menuWindow.menuItem : inlineMenuContent.item)?.closed()
     readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !layers.top && !menuSlides && !(Chiaki.settings.audioVideoDisabled & 0x02)
     readonly property bool menuSlides: menuWindow.visible || menuView.visible
     // Where messages of the app go during a stream, clear of the menu
@@ -274,6 +275,40 @@ Item {
             Timer {
                 id: micNoticeTimer
                 interval: 8000
+            }
+        }
+
+        // How a party voice chat ended that nobody here left, or that the PS5 has now
+        Notice {
+            id: voiceNotice
+
+            Connections {
+                target: Chiaki.partyVoice
+                function onEndedByItself(reason, partyHeard) {
+                    voiceNotice.say(partyHeard ? reason + " " + qsTr("The stream's microphone is muted.") : reason);
+                }
+                function onMovedToConsole() { voiceNotice.say(qsTr("The voice chat is on your PS5 now.")); }
+            }
+            Connections {
+                target: Chiaki
+                function onSessionChanged() { voiceNotice.text = ""; }
+            }
+
+            function say(what) {
+                if (!Chiaki.session)
+                    return;
+                text = what;
+                // Starts by itself once it can be read
+                if (voiceNoticeTimer.running)
+                    voiceNoticeTimer.restart();
+            }
+
+            // Counts only while it can be read
+            Timer {
+                id: voiceNoticeTimer
+                interval: 8000
+                running: voiceNotice.visible
+                onTriggered: voiceNotice.text = ""
             }
         }
     }

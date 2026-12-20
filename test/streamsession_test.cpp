@@ -910,6 +910,7 @@ class StreamSessionTest : public QObject
 				const auto unmute = [&] {
 #ifdef Q_OS_MACOS
 					// As if the system had allowed it, without asking it
+					session.mic_asking = true;
 					MacMicRequestCb(AUTHORIZED, NewMacMicRequest(&session));
 					QCoreApplication::processEvents();
 #else
@@ -973,6 +974,7 @@ class StreamSessionTest : public QObject
 			for(int i = 0; i < wait_ms / 10 && session.GetMuted(); i++)
 			{
 				QTest::qWait(10);
+				session.mic_asking = true;
 				MacMicRequestCb(AUTHORIZED, NewMacMicRequest(&session));
 				MacMicRequestCb(AUTHORIZED, NewMacMicRequest(&session));
 				QCoreApplication::processEvents();
@@ -1239,6 +1241,199 @@ class StreamSessionTest : public QObject
 			QCOMPARE(starts.load(), 1);
 		}
 
+		void AControllersMicrophoneIsFreeForTheParty()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad dualsense(0x054c, 0x0ce6);
+			if(!dualsense.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(dualsense.Id()));
+			{
+				StreamSession session(f.info);
+				session.UpdateGamepads();
+				// As ever: the lamp is on and the controller keeps its microphone silent
+				QCOMPARE(dualsense.microphone_lamp, 1);
+				QVERIFY(dualsense.microphone_silent > 0);
+				session.SetVoiceChannel(VoiceChannel::Party, false);
+				QCOMPARE(dualsense.microphone_lamp, 0);
+				QCOMPARE(dualsense.microphone_silent, 0);
+				session.SetVoiceChannel(VoiceChannel::Party, true);
+				QCOMPARE(dualsense.microphone_lamp, 1);
+				QCOMPARE(dualsense.microphone_silent, 0);
+				{
+					// Plugged in meanwhile
+					VirtualPad another(0x054c, 0x0ce6);
+					QTRY_VERIFY(manager->GetAvailableControllers().contains(another.Id()));
+					session.UpdateGamepads();
+					QCOMPARE(another.microphone_lamp, 1);
+					QCOMPARE(another.microphone_silent, 0);
+				}
+				session.SetVoiceChannel(std::nullopt);
+				QCOMPARE(dualsense.microphone_lamp, 1);
+				QVERIFY(dualsense.microphone_silent > 0);
+			}
+			{
+				// A stream that starts during the voice chat
+				dualsense.microphone_silent = -1;
+				StreamSession session(f.info);
+				session.SetVoiceChannel(VoiceChannel::Party, false);
+				session.UpdateGamepads();
+				QCOMPARE(dualsense.microphone_lamp, 0);
+				QCOMPARE(dualsense.microphone_silent, 0);
+			}
+		}
+
+		void AClaimFromBeforeTheSoundIsThereHolds()
+		{
+			Fixture f;
+			f.info.start_mic_unmuted = true;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			StreamSession session(f.info);
+#ifdef Q_OS_MACOS
+			// As if the system had allowed it before
+			session.mic_authorization = true;
+#endif
+			session.SetVoiceChannel(VoiceChannel::Party);
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.audio_ready, wait_ms);
+			QCoreApplication::processEvents();
+			QVERIFY(session.GetMuted());
+			QCOMPARE(f.link->count("microphone_connect"), size_t(0));
+			QCOMPARE(session.GetMutedAfterVoice(), "on");
+			session.SetVoiceChannel(std::nullopt);
+			QVERIFY(!session.GetMuted());
+		}
+
+		void AVoiceChatThatEndsByItselfLeavesTheMicrophoneMuted()
+		{
+			Fixture f;
+			f.info.start_mic_unmuted = true;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			StreamSession session(f.info);
+#ifdef Q_OS_MACOS
+			session.mic_authorization = true;
+#endif
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.audio_ready, wait_ms);
+			QTRY_VERIFY(!session.GetMuted());
+			session.SetVoiceChannel(VoiceChannel::Party);
+			QVERIFY(session.GetMuted());
+			QCOMPARE(session.GetMutedAfterVoice(), "on");
+			session.SetVoiceChannel(std::nullopt, false, true);
+			QVERIFY(session.GetMuted());
+			session.ToggleMute();
+			QVERIFY(!session.GetMuted());
+
+			session.SetVoiceChannel(VoiceChannel::Party);
+			session.SetVoiceChannel(VoiceChannel::Game);
+			session.SetVoiceChannel(std::nullopt, false, true);
+			QVERIFY(!session.GetMuted());
+
+			// Left by the user it comes back as it was
+			session.SetVoiceChannel(VoiceChannel::Party);
+			session.SetVoiceChannel(std::nullopt);
+			QVERIFY(!session.GetMuted());
+		}
+
+#ifdef Q_OS_MACOS
+		void AClaimWhileTheSystemAsksKeepsTheMicrophoneOff()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			StreamSession session(f.info);
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.audio_ready, wait_ms);
+			QCoreApplication::processEvents();
+			// Turned on, and the system asks
+			session.mic_asking = true;
+			session.SetVoiceChannel(VoiceChannel::Party);
+			MacMicRequestCb(AUTHORIZED, NewMacMicRequest(&session));
+			QCoreApplication::processEvents();
+			QVERIFY(session.GetMuted());
+			QCOMPARE(session.GetMutedAfterVoice(), "on");
+			session.SetVoiceChannel(std::nullopt);
+			QVERIFY(!session.GetMuted());
+		}
+#endif
+
+		void TheStreamAndThePartyHearWhatTheOtherPlays()
+		{
+			Fixture f;
+			f.info.speech_processing_enabled = true;
+			f.info.audio_volume = AUDIO_VOLUME_MAX;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			StreamSession session(f.info);
+			auto shared = std::make_shared<SharedSound>();
+			session.SetSharedSound(shared);
+#ifdef Q_OS_MACOS
+			session.mic_authorization = true;
+#endif
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.audio_ready, wait_ms);
+			QCoreApplication::processEvents();
+
+			// The game, for the party's microphone
+			shared->game.SetWanted(true);
+			std::vector<int16_t> stereo(960);
+			for(size_t i = 0; i < stereo.size(); i += 2)
+			{
+				stereo[i] = 100;
+				stereo[i + 1] = 300;
+			}
+			session.PushAudioFrame(stereo.data(), 480);
+			std::vector<int16_t> heard(480);
+			shared->game.MixInto(heard);
+			QCOMPARE(heard.front(), int16_t(200));
+			QCOMPARE(heard.back(), int16_t(200));
+
+#if CHIAKI_GUI_ENABLE_SPEEX
+			// The party, for the stream's microphone, which wants it only while it is on during a voice chat
+			session.SetMuted(false);
+			QVERIFY(!session.GetMuted());
+			QVERIFY(!shared->party.IsWanted());
+			session.SetVoiceChannel(VoiceChannel::Party);
+			QVERIFY(!shared->party.IsWanted());
+			session.SetVoiceChannel(VoiceChannel::Game);
+			QVERIFY(!session.GetMuted() && shared->party.IsWanted());
+			session.audio_in.SetPaused(true);
+			const std::vector<int16_t> voices(480, 500);
+			shared->party.Put(voices);
+			session.mic_buf.current_byte = 0;
+			session.ReadMic(QByteArray(static_cast<qsizetype>(session.mic_buf.size_bytes), 0));
+			heard.assign(480, 0);
+			shared->party.MixInto(heard);
+			QCOMPARE(heard.front(), int16_t(0));
+			// The echo is looked for longer, and longer still for a device that takes much at a time
+			const auto tail_ms = [&session] {
+				int32_t size = 0;
+				speex_echo_ctl(session.echo_state, SPEEX_ECHO_GET_IMPULSE_RESPONSE_SIZE, &size);
+				return size / 48;
+			};
+			QCOMPARE(tail_ms(), 200);
+			shared->party_buffer_ms = 100;
+			session.mic_buf.current_byte = 0;
+			session.ReadMic(QByteArray(static_cast<qsizetype>(session.mic_buf.size_bytes), 0));
+			QCOMPARE(tail_ms(), 380);
+			session.SetVoiceChannel(std::nullopt);
+			QVERIFY(!shared->party.IsWanted());
+			// Which costs nobody anything without a voice chat
+			QCOMPARE(tail_ms(), 100);
+#endif
+		}
+
 		void AHostWithNoAccountFollowsTheProfileOntoPsn()
 		{
 			Fixture f;
@@ -1342,6 +1537,29 @@ class StreamSessionTest : public QObject
 				QCOMPARE(session.GetMuted(), muted);
 				emit session.controllers[dualsense.Id()]->MicButtonPush();
 				QCOMPARE(session.GetMuted(), !muted);
+
+				// A party voice chat on this computer has the microphone, and the button changes what comes back
+				if(session.GetMuted())
+					emit session.controllers[dualsense.Id()]->MicButtonPush();
+				QVERIFY(!session.GetMuted());
+				session.SetVoiceChannel(VoiceChannel::Party);
+				QVERIFY(session.GetMuted());
+				QCOMPARE(session.GetVoiceChannel(), "party");
+				QCOMPARE(session.GetMutedAfterVoice(), "on");
+				emit session.controllers[dualsense.Id()]->MicButtonPush();
+				QVERIFY(session.GetMuted());
+				QCOMPARE(session.GetMutedAfterVoice(), "muted");
+				session.SetVoiceChannel(VoiceChannel::Game);
+				QVERIFY(!session.GetMuted());
+				session.SetVoiceChannel(VoiceChannel::Party);
+				session.SetVoiceChannel(std::nullopt);
+				QVERIFY(session.GetMuted());
+				session.SetVoiceChannel(VoiceChannel::Party);
+				emit session.controllers[dualsense.Id()]->MicButtonPush();
+				QVERIFY(session.GetMuted());
+				session.SetVoiceChannel(std::nullopt);
+				QVERIFY(!session.GetMuted());
+				QVERIFY(session.GetVoiceChannel().isEmpty());
 			}
 		}
 

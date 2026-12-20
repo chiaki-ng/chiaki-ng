@@ -25,6 +25,12 @@
     <file>ui/back.svg</file>
     <file>ui/bell.svg</file>
     <file>ui/check.svg</file>
+    <file>ui/invite.svg</file>
+    <file>ui/mic.svg</file>
+    <file>ui/mic-off.svg</file>
+    <file>ui/speaker.svg</file>
+    <file>ui/speaker-off.svg</file>
+    <file>ui/talking.svg</file>
     <file>ui/clock.svg</file>
     <file>ui/close.svg</file>
     <file>ui/consoles.svg</file>

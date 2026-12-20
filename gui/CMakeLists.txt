@@ -124,6 +124,19 @@ set(SOURCE_FILES
 	include/stickinput.h
 	src/stickinput.cpp
 	src/playfailure.cpp
+	src/partyvoicemachine.cpp
+	src/microphoneclaim.cpp
+	src/partyvisits.cpp
+	src/partyvoice.cpp
+	src/partyvoicecore.cpp
+	src/partyinvites.cpp
+	include/partyinvites.h
+	include/partyvoicecore.h
+	src/voiceaudio.cpp
+	src/echocanceller.cpp
+	include/partyvisits.h
+	include/partyvoice.h
+	include/voiceaudio.h
 	src/streamhistory.cpp
 	src/statspanel.cpp
 	include/systemdinhibit.h
@@ -133,6 +146,9 @@ set(RESOURCE_FILES "")
 
 if(APPLE)
 	list(APPEND RESOURCE_FILES "chiaking.icns")
+	if(CHIAKI_PARTY_VOICE)
+		list(APPEND RESOURCE_FILES "${CMAKE_SOURCE_DIR}/LICENSES/party-voice-libraries.txt")
+	endif()
 elseif(WIN32)
 	configure_file(
 		${CMAKE_CURRENT_SOURCE_DIR}/chiaking.rc.in
@@ -238,6 +254,9 @@ install(TARGETS chiaki
 		RUNTIME DESTINATION bin
 		BUNDLE DESTINATION bin)
 install(FILES chiaking.desktop DESTINATION share/applications)
+if(CHIAKI_PARTY_VOICE)
+	install(FILES "${CMAKE_SOURCE_DIR}/LICENSES/party-voice-libraries.txt" DESTINATION share/licenses/chiaki-ng)
+endif()
 install(FILES chiaking.png DESTINATION share/icons/hicolor/512x512/apps)
 install(FILES io.github.streetpea.Chiaki4deck.appdata.xml DESTINATION share/metainfo)
 

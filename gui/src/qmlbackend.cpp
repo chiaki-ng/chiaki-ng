@@ -1,3 +1,4 @@
+#include "partyvoicecore.h"
 #include "qmlbackend.h"
 #include "invitationlist.h"
 #include "keepuntil.h"
@@ -51,8 +52,11 @@ static bool detailedVerboseTelemetryEnabled()
 }
 
 #define CHIAKI_NOISY_DEBUG() if (!detailedVerboseTelemetryEnabled()) {} else qCDebug(chiakiGui)
-// How long the app waits for a stream to end when it has to close
+// How long the app waits for a stream to end when it has to close, and for a voice chat
 #define LEAVE_WAIT_MS 5000
+#define VOICE_LEAVE_WAIT_MS 2000
+// For a stream while a voice chat leaves as well, whose connection can take a few seconds more to close
+#define LEAVE_BOTH_WAIT_MS 3000
 #define LOGIN_PIN_HOLD_MS 5000
 
 static void logDecoderDeliveryStats(qint64 now_us, int32_t frames_lost, bool recovered)
@@ -378,7 +382,15 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     , settings(settings)
     , settings_qml(new QmlSettings(settings, this))
     , window(window)
+    , party_voice(MakePartyVoice([this] { return core.get(); }, [this] { return this->settings; }, shared_sound))
+    , party_invites([this] { return InvitingAccount(core.get()); })
+    , after_leaving([this](const QString &account) { signOutNow(account); }, [this] { openProfile(); })
 {
+    // Also when only the mute changes, which the lamp of a DualSense shows
+    connect(party_voice.get(), &PartyVoiceChat::Changed, this, [this] {
+        if (session)
+            session->SetVoiceChannel(party_voice->StreamChannel(), party_voice->Muted(), party_voice->EndsByItself());
+    });
     qt_msg_handler = qInstallMessageHandler(msg_handler);
 
     const char *uri = "org.streetpea.chiaking";
@@ -396,16 +408,19 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     invitation_timer->start(120000);
     // The core saved the account to Settings before saying so: tell the screens and list its consoles
     connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this](const QString &online_id, const QString &account_id) {
-        forgetAccount();
         // Only this sign-in brings its account; the core's saves carry tokens alone
         this->settings->SetPsnAccountId(account_id);
         this->settings->SetPsnOnlineId(online_id);
-        emit settings_qml->psnAuthTokenChanged();
-        emit settings_qml->psnRefreshTokenChanged();
-        emit settings_qml->psnAuthTokenExpiryChanged();
-        emit settings_qml->psnAccountIdChanged();
-        updatePsnHosts();
-        emit psnTokenChanged();
+        after_leaving.KeepSignIn();
+        onceVoiceLeft([this] {
+            forgetAccount();
+            emit settings_qml->psnAuthTokenChanged();
+            emit settings_qml->psnRefreshTokenChanged();
+            emit settings_qml->psnAuthTokenExpiryChanged();
+            emit settings_qml->psnAccountIdChanged();
+            updatePsnHosts();
+            emit psnTokenChanged();
+        });
     });
 
     QObject *frame_obj = new QObject();
@@ -440,6 +455,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings, &Settings::CurrentProfileChanged, this, &QmlBackend::profileChanged);
     connect(&discovery_manager, &DiscoveryManager::HostsUpdated, this, &QmlBackend::updateDiscoveryHosts);
     core = std::make_unique<CoreLibrary>(settings);
+    party_voice->SetAvailable(core->IsOpen() && core->Chiaki().party_voice().available());
     discovery_manager.SetCore(core.get());
     discovery_manager.SetSettings(settings);
     setDiscoveryEnabled(true);
@@ -579,6 +595,9 @@ QmlBackend::~QmlBackend()
 {
     teardownSession();
     // Children outlive members, but what runs on the core has to end before it closes
+    party_voice->FinishNow();
+    after_leaving.Quit();
+    party_invites.Stop();
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
     stopAccountConsolesListing();
@@ -625,6 +644,7 @@ void QmlBackend::teardownSession()
     // 3) Safe now: schedule the deferred delete and drop the member.
     session->deleteLater();
     session = nullptr;
+    party_voice->SetInStream(false);
 }
 
 QmlMainWindow *QmlBackend::qmlWindow() const
@@ -700,6 +720,13 @@ QList<QmlController*> QmlBackend::qmlControllers() const
 
 void QmlBackend::profileChanged()
 {
+    // A voice chat leaves with the core it was joined with, which can take a few seconds
+    after_leaving.OpenProfile();
+    onceVoiceLeft([this] { after_leaving.Run(); });
+}
+
+void QmlBackend::openProfile()
+{
     QString profile = settings->GetCurrentProfile();
     Settings *settings_copy = new Settings(profile);
     sign_in_renewal.Cancel();
@@ -734,6 +761,8 @@ void QmlBackend::profileChanged()
     stopTrophyWork();
     forgetAccountDetails();
     stopInvitationWork();
+    party_voice->AccountLeaves();
+    party_invites.Stop();
     cancelRegistrations();
     lifecycle.Stop();
     clearWakeupWait();
@@ -744,6 +773,7 @@ void QmlBackend::profileChanged()
     session_info = {};
     core.reset();
     core = std::make_unique<CoreLibrary>(settings);
+    party_voice->SetAvailable(core->IsOpen() && core->Chiaki().party_voice().available());
     // Another profile may be another account, with other games and consoles
     psn_hosts.clear();
     recent_titles.clear();
@@ -1139,6 +1169,9 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     try {
         session = new StreamSession(session_info, this);
+        session->SetSharedSound(shared_sound);
+        session->SetVoiceChannel(party_voice->StreamChannel(), party_voice->Muted());
+        party_voice->SetInStream(true);
     } catch (const Exception &e) {
         emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
         return;
@@ -1375,11 +1408,19 @@ void QmlBackend::leaveApp()
     console_wait.Stop();
     sign_in_renewal.Cancel();
     if (!session) {
-        emit quitRequested();
+        // The screens stay until the voice chat has left, but not for long
+        const auto quit = std::make_shared<bool>(false);
+        const auto quit_once = [this, quit] {
+            if (!std::exchange(*quit, true))
+                emit quitRequested();
+        };
+        QTimer::singleShot(VOICE_LEAVE_WAIT_MS, this, quit_once);
+        party_voice->Finish(quit_once);
         return;
     }
+    party_voice->leave();
     session->Stop();
-    QTimer::singleShot(LEAVE_WAIT_MS, this, [this] {
+    QTimer::singleShot(party_voice->UsesCore() ? LEAVE_BOTH_WAIT_MS : LEAVE_WAIT_MS, this, [this] {
         lifecycle.Leave(true);
         emit quitRequested();
     });
@@ -1872,7 +1913,13 @@ void QmlBackend::stopSession(bool sleep)
 
 QVariantMap QmlBackend::streamProfile() const
 {
-    return {{"ps5", chiaki_target_is_ps5(session_info.target)}, {"remote", session_info.remote}};
+    // Which of the registered consoles it is
+    QString mac;
+    for (const auto &host : settings->GetRegisteredHosts()) {
+        if (!session_info.regist_key.isEmpty() && host.GetRPRegistKey() == session_info.regist_key)
+            mac = host.GetServerMAC().ToString();
+    }
+    return {{"ps5", chiaki_target_is_ps5(session_info.target)}, {"remote", session_info.remote}, {"mac", mac}};
 }
 
 void QmlBackend::restartSession(const QVariantList &changes)
@@ -2944,6 +2991,9 @@ void QmlBackend::forgetAccount()
     stopTrophyWork();
     forgetAccountDetails();
     stopInvitationWork();
+    // The voice chat belongs to the account it was joined with
+    party_voice->AccountLeaves();
+    party_invites.Stop();
     stopPsnHostsUpdate();
     psn_hosts.clear();
     recent_titles.clear();
@@ -2961,6 +3011,15 @@ void QmlBackend::forgetAccount()
 
 void QmlBackend::signOut()
 {
+    // Leaving a voice chat still takes the sign-in
+    after_leaving.SignOut(settings->GetPsnAccountId());
+    onceVoiceLeft([this] { after_leaving.Run(); });
+}
+
+void QmlBackend::signOutNow(const QString &account)
+{
+    if (settings->GetPsnAccountId() != account)
+        return;
     forgetAccount();
     core->SignOut();
     emit settings_qml->psnRefreshTokenChanged();
@@ -3049,7 +3108,18 @@ void QmlBackend::joinInvitation(const QString &key, const QString &mac)
     const auto found = InvitationOf(game_invitations, key);
     if (found == game_invitations.end())
         return;
-    const auto invitation = *found;
+    joinOnConsole(key, found->kind == consoles::GameInvitation::Kind::party, mac);
+}
+
+void QmlBackend::movePartyVoice(const QString &mac)
+{
+    if (party_voice->Running() && !party_voice->PartyId().isEmpty())
+        joinOnConsole(party_voice->PartyId(), true, mac);
+}
+
+// The key is the id of the game session or party
+void QmlBackend::joinOnConsole(const QString &key, bool party, const QString &mac)
+{
     const auto console = core->FindConsole(MacFromHex(mac));
     const auto user = core->PsnAppUser();
     if (!console || !user) {
@@ -3062,11 +3132,11 @@ void QmlBackend::joinInvitation(const QString &key, const QString &mac)
     }
     emit invitationJoinProgress(key, QStringLiteral("joining"), QString());
     invitation_action_stop = {};
-    invitation_action_future = QtConcurrent::run([this, library = core.get(), console, user, invitation, key, mac, run = invitation_run, stop = invitation_action_stop.token()] {
-        const bool party = invitation.kind == consoles::GameInvitation::Kind::party;
+    invitation_action_future = QtConcurrent::run([this, library = core.get(), console, user, party, key, mac, run = invitation_run, stop = invitation_action_stop.token()] {
+        const auto session_id = key.toStdString();
         const auto joined = party
-            ? library->Chiaki().consoles().join_party_on(*console, *user, invitation.session_id, nullptr, stop)
-            : library->Chiaki().consoles().join_on(*console, *user, invitation.session_id, nullptr, stop);
+            ? library->Chiaki().consoles().join_party_on(*console, *user, session_id, nullptr, stop)
+            : library->Chiaki().consoles().join_on(*console, *user, session_id, nullptr, stop);
         if (stop.stop_requested())
             return;
         QString error;
@@ -3090,6 +3160,8 @@ void QmlBackend::joinInvitation(const QString &key, const QString &mac)
                 return;
             }
             emit invitationJoinProgress(key, QStringLiteral("joined"), QString());
+            if (party)
+                party_voice->ConsoleJoined(key);
             // A game joined on the console is played by streaming it; a party only moves its voice chat there
             if (party || session)
                 return;
@@ -3385,8 +3457,16 @@ void QmlBackend::refreshAuth()
 // A web browser sign-in is saved
 void QmlBackend::accountSignedIn()
 {
-    forgetAccount();
-    updatePsnHosts();
+    after_leaving.KeepSignIn();
+    onceVoiceLeft([this] {
+        forgetAccount();
+        updatePsnHosts();
+    });
+}
+
+void QmlBackend::onceVoiceLeft(std::function<void()> then)
+{
+    party_voice->Finish(std::move(then));
 }
 
 void QmlBackend::updatePsnHosts()

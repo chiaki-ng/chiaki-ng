@@ -13,18 +13,54 @@ FocusScope {
     id: menu
     // Also while a question covers it
     property bool open: true
-    property int tab: 0
+    property string tab: "picture"
+    // Never changes, so that a tab that comes or goes leaves the others as they are. One that goes while it is
+    // open leads to the tab in "then", or else to the first
     readonly property var tabs: [
-        {name: qsTr("Picture"), panel: picturePanel},
-        {name: qsTr("Color"), panel: colourPanel},
-        {name: qsTr("Sound"), panel: soundPanel},
-        {name: qsTr("Stream"), panel: streamPanel},
-        {name: qsTr("Statistics"), panel: statisticsPanel},
-        {name: qsTr("Players"), panel: playersPanel}
+        {key: "picture", name: qsTr("Picture"), panel: picturePanel},
+        {key: "color", name: qsTr("Color"), panel: colourPanel},
+        {key: "sound", name: qsTr("Sound"), panel: soundPanel},
+        {key: "stream", name: qsTr("Stream"), panel: streamPanel},
+        {key: "statistics", name: qsTr("Statistics"), panel: statisticsPanel},
+        {key: "players", name: qsTr("Players"), panel: playersPanel},
+        // Then to the microphone, which the stream has again
+        {key: "voice", name: qsTr("Voice Chat"), panel: voicePanel, then: "sound"}
     ]
+    // Those that aren't there now
+    readonly property var absent: Chiaki.partyVoice.running || Chiaki.partyVoice.endedInStream ? [] : ["voice"]
+    readonly property var present: tabs.map(tab => tab.key).filter(key => !absent.includes(key))
+    readonly property int place: present.indexOf(tab)
+    onPresentChanged: {
+        if (present.includes(tab))
+            return;
+        const then = tabs[placeOf(tab)].then ?? present[0];
+        if (activeFocus)
+            focusTab(then);
+        else
+            tab = then;
+    }
+    property string leftTab: tab
     onTabChanged: {
         panelView.contentY = 0;
         tabStrip.show();
+        const left = leftTab;
+        leftTab = tab;
+        leave(left);
+    }
+
+    // The menu closed
+    function closed() {
+        leave(tab);
+    }
+
+    // How a voice chat ended was there to be read
+    function leave(key) {
+        if (key === "voice" && Chiaki.partyVoice.endedInStream)
+            Chiaki.partyVoice.dismiss();
+    }
+
+    function placeOf(key) {
+        return tabs.findIndex(tab => tab.key === key);
     }
 
     signal closeRequested()
@@ -60,22 +96,22 @@ FocusScope {
 
     // A panel that isn't a list of rows moves in itself what it can
     function ownPanel() {
-        const item = panelRepeater.itemAt(tab)?.item;
-        return item && item.controls ? item : null;
+        const item = panelRepeater.itemAt(placeOf(tab))?.item;
+        return item && item.handleKey ? item : null;
     }
 
-    function focusTab(index) {
-        const item = tabRepeater.itemAt(Math.max(0, Math.min(index, tabs.length - 1)));
+    function focusTab(key) {
+        const item = tabRepeater.itemAt(placeOf(key));
         if (item)
             item.forceActiveFocus(Qt.TabFocusReason);
     }
 
     function panelControls() {
-        const loader = panelRepeater.itemAt(tab);
+        const loader = panelRepeater.itemAt(placeOf(tab));
         if (!loader || !loader.item)
             return [];
-        if (loader.item.controls)
-            return loader.item.controls();
+        if (ownPanel())
+            return ownPanel().controls();
         return loader.item.children
             .filter(row => row.visible && row.control && row.control.visible && row.control.enabled)
             .map(row => row.control);
@@ -84,7 +120,10 @@ FocusScope {
     function focusControl(control) {
         const top = control.mapToItem(panels, 0, 0).y - 12;
         const bottom = top + control.height + 24;
-        if (top < panelView.contentY)
+        // With what is above the first one, such as a line without a control
+        if (control === panelControls()[0])
+            panelView.contentY = Math.max(0, bottom - panelView.height);
+        else if (top < panelView.contentY)
             panelView.contentY = Math.max(0, top);
         else if (bottom > panelView.contentY + panelView.height)
             panelView.contentY = Math.min(panelView.contentHeight - panelView.height, bottom - panelView.height);
@@ -92,10 +131,7 @@ FocusScope {
     }
 
     function dockItems() {
-        const items = [disconnectButton, homeButton];
-        for (let i = 0; i < tabRepeater.count; ++i)
-            items.push(tabRepeater.itemAt(i));
-        return items;
+        return [disconnectButton, homeButton].concat(present.map(key => tabRepeater.itemAt(placeOf(key))));
     }
 
     // The controls leave the keys they don't use to this
@@ -136,10 +172,10 @@ FocusScope {
                 dock[dockAt + 1].forceActiveFocus(Qt.TabFocusReason);
             break;
         case Qt.Key_PageUp:
-            focusTab(tab - 1);
+            focusTab(present[Math.max(0, place - 1)]);
             break;
         case Qt.Key_PageDown:
-            focusTab(tab + 1);
+            focusTab(present[Math.min(present.length - 1, place + 1)]);
             break;
         case Qt.Key_Escape:
             // From a control to its tab, and from there back to the game
@@ -263,14 +299,15 @@ FocusScope {
         id: dockTab
         required property int index
         required property var modelData
-        readonly property bool selected: menu.tab === index
+        readonly property bool selected: menu.tab === modelData.key
+        visible: menu.present.includes(modelData.key)
         text: modelData.name
         implicitHeight: 44
         implicitWidth: tabLabel.implicitWidth + 36
         focusPolicy: Qt.StrongFocus
         hoverEnabled: true
-        onActiveFocusChanged: if (activeFocus) menu.tab = index
-        onClicked: menu.tab = index
+        onActiveFocusChanged: if (activeFocus) menu.tab = modelData.key
+        onClicked: menu.tab = modelData.key
         // Into the panel above
         Keys.onPressed: (event) => {
             if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
@@ -331,7 +368,7 @@ FocusScope {
             Text {
                 id: titleText
                 anchors.verticalCenter: parent.verticalCenter
-                text: menu.tabs[menu.tab].name
+                text: menu.tabs[menu.placeOf(menu.tab)].name
                 font.pixelSize: 22
                 font.weight: Font.DemiBold
                 color: Theme.text
@@ -403,7 +440,7 @@ FocusScope {
                 id: panels
                 width: panelView.width
                 height: {
-                    const loader = panelRepeater.count > menu.tab ? panelRepeater.itemAt(menu.tab) : null;
+                    const loader = panelRepeater.count === menu.tabs.length ? panelRepeater.itemAt(menu.placeOf(menu.tab)) : null;
                     return loader && loader.item ? loader.item.implicitHeight : 0;
                 }
                 Repeater {
@@ -413,7 +450,7 @@ FocusScope {
                         required property int index
                         required property var modelData
                         width: panels.width
-                        visible: menu.tab === index
+                        visible: menu.tab === modelData.key
                         sourceComponent: modelData.panel
                     }
                 }
@@ -481,7 +518,7 @@ FocusScope {
             ControllerHint {
                 id: previousHint
                 button: "L1"
-                opacity: menu.tab > 0 ? 1 : 0.35
+                opacity: menu.place > 0 ? 1 : 0.35
             }
 
             // Scrolls to the chosen tab when they don't all fit
@@ -496,7 +533,7 @@ FocusScope {
                 onContentWidthChanged: show()
                 Behavior on contentX { NumberAnimation { duration: Theme.motionFast } }
                 function show() {
-                    const item = tabRepeater.itemAt(menu.tab);
+                    const item = tabRepeater.itemAt(menu.placeOf(menu.tab));
                     if (!item)
                         return;
                     // With a piece of the one beside it
@@ -518,7 +555,7 @@ FocusScope {
             ControllerHint {
                 id: nextHint
                 button: "R1"
-                opacity: menu.tab < menu.tabs.length - 1 ? 1 : 0.35
+                opacity: menu.place < menu.present.length - 1 ? 1 : 0.35
                 Layout.rightMargin: 6
             }
         }
@@ -787,13 +824,15 @@ FocusScope {
                     onMoved: (value) => Chiaki.settings.audioVolume = value
                 }
             }
+            PartyVoiceWords { id: voiceWords }
             StreamMenuRow {
                 width: parent.width
                 label: qsTr("Microphone")
-                detail: Chiaki.session ? Chiaki.session.micProblem : ""
+                detail: !Chiaki.session ? "" : Chiaki.session.micProblem || voiceWords.streamNote(Chiaki.session)
                 Toggle {
                     enabled: !!Chiaki.session && Chiaki.session.connected
-                    on: !!Chiaki.session && !Chiaki.session.muted
+                    // What the person gets back while the party has it
+                    on: !!Chiaki.session && (Chiaki.session.voiceChannel === "party" ? Chiaki.session.afterVoice === "on" : !Chiaki.session.muted)
                     onToggled: if (Chiaki.session) Chiaki.session.muted = !Chiaki.session.muted
                 }
             }
@@ -818,6 +857,13 @@ FocusScope {
             menuOpen: menu.open
             onFocusWanted: (control) => menu.focusControl(control)
             onLeaveRequested: menu.focusTab(menu.tab)
+        }
+    }
+
+    Component {
+        id: voicePanel
+        StreamVoicePanel {
+            onFocusWanted: (control) => control ? menu.focusControl(control) : menu.focusTab(menu.tab)
         }
     }
 

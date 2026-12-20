@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "echocanceller.h"
 #include <streamsession.h>
 #include "playfailure.h"
 #include <settings.h>
@@ -676,11 +677,10 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	speech_processing_enabled = connect_info.speech_processing_enabled;
 	if(speech_processing_enabled)
 	{
-		echo_state = speex_echo_state_init(MICROPHONE_SAMPLES, MICROPHONE_SAMPLES * 10);
 		preprocess_state = speex_preprocess_state_init(MICROPHONE_SAMPLES, MICROPHONE_SAMPLES * 100);
 		int32_t noise_suppress_level = -1 * connect_info.noise_suppress_level;
 		int32_t echo_suppress_level = -1 * connect_info.echo_suppress_level;
-		speex_preprocess_ctl(preprocess_state, SPEEX_PREPROCESS_SET_ECHO_STATE, echo_state);
+		FitEchoState();
 		speex_preprocess_ctl(preprocess_state, SPEEX_PREPROCESS_SET_NOISE_SUPPRESS, &noise_suppress_level);
 		speex_preprocess_ctl(preprocess_state, SPEEX_PREPROCESS_GET_NOISE_SUPPRESS, &noise_suppress_level);
 		CHIAKI_LOGI(GetChiakiLog(), "Noise suppress level is %i dB", noise_suppress_level);
@@ -907,6 +907,8 @@ StreamSession::~StreamSession()
 		audio_out_overflow_logged = false;
 	}
 	audio_in.Close();
+	if(shared_sound)
+		shared_sound->party.SetWanted(false);
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	StopSdeckHaptics();
@@ -1134,12 +1136,100 @@ void StreamSession::ToggleMute()
 {
 	if(!allow_unmute)
 		return;
+	if(const auto on = microphone_claim.Press(MicrophoneNow()))
+		SwitchMicrophone(*on);
+	else // Only what comes back after the voice chat
+		emit MutedChanged();
+	microphone_claim.Pressed(MicrophoneNow());
+}
+
+void StreamSession::ShowMute(Controller *controller) const
+{
+	const auto channel = microphone_claim.Channel();
+	// The party may be recording from this controller, so it isn't kept silent while a voice chat runs
+	controller->SetDualsenseMic(channel == VoiceChannel::Party ? party_muted : muted, !channel && muted);
+}
+
+void StreamSession::ShowMute() const
+{
+	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+		if(!players->IsSeated(it.key()))
+			ShowMute(it.value());
+}
+
+#if CHIAKI_GUI_ENABLE_SPEEX
+// The party's voices come back later than the game, as they wait in a queue of their own. A longer filter takes more
+// of the processor, so it is there only while they can be heard
+void StreamSession::FitEchoState()
+{
+	const int buffer_ms = shared_sound ? shared_sound->party_buffer_ms.load() : 10;
+	const int tail_ms = microphone_claim.Channel() ? EchoCanceller::TailMs(buffer_ms) : 100;
+	if(std::exchange(echo_tail_ms, tail_ms) == tail_ms)
+		return;
+	if(echo_state)
+		speex_echo_state_destroy(echo_state);
+	echo_state = speex_echo_state_init(MICROPHONE_SAMPLES, 48 * tail_ms);
+	speex_preprocess_ctl(preprocess_state, SPEEX_PREPROCESS_SET_ECHO_STATE, echo_state);
+}
+#endif
+
+void StreamSession::SetVoiceChannel(std::optional<VoiceChannel> channel, bool party_muted, bool by_itself)
+{
+	const bool lamp_changes = std::exchange(this->party_muted, party_muted) != party_muted;
+	if(channel == microphone_claim.Channel())
+	{
+		if(channel && lamp_changes)
+			ShowMute();
+		return;
+	}
+	const auto on = microphone_claim.Claim(channel, MicrophoneNow(), by_itself);
+#if CHIAKI_GUI_ENABLE_SPEEX
+	if(speech_processing_enabled)
+		FitEchoState();
+#endif
+	if(on)
+		SwitchMicrophone(*on);
+	ShowMute();
+	WantPartySound();
+	emit MutedChanged();
+}
+
+MicrophoneChoice StreamSession::MicrophoneNow() const
+{
+	return !muted || mic_asking ? MicrophoneChoice::On : mic_connected ? MicrophoneChoice::Muted : MicrophoneChoice::Off;
+}
+
+QString StreamSession::GetVoiceChannel() const
+{
+	const auto channel = microphone_claim.Channel();
+	return !channel ? QString() : *channel == VoiceChannel::Game ? QStringLiteral("game") : QStringLiteral("party");
+}
+
+QString StreamSession::GetMutedAfterVoice() const
+{
+	switch(microphone_claim.Own(MicrophoneNow()))
+	{
+		case MicrophoneChoice::On: return QStringLiteral("on");
+		case MicrophoneChoice::Muted: return QStringLiteral("muted");
+		case MicrophoneChoice::Off: break;
+	}
+	return QStringLiteral("off");
+}
+
+// Without asking who has the microphone
+void StreamSession::SwitchMicrophone(bool on)
+{
+	if(!on)
+		mic_asking = false;
+	if(!allow_unmute || on != muted)
+		return;
 	const auto active = ActiveSession();
 	if(!mic_connected)
 	{
 #ifdef Q_OS_MACOS
 		if(!mic_authorization)
 		{
+			mic_asking = true;
 			macMicPermission(MacMicRequestCb, NewMacMicRequest(this));
 			return;
 		}
@@ -1180,12 +1270,20 @@ void StreamSession::ToggleMute()
 	SetMicProblem(QString());
 	muted = !muted;
 	QMetaObject::invokeMethod(this, [this]() {
-		for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
-			if(!players->IsSeated(it.key()))
-				it.value()->SetDualsenseMic(muted);
+		ShowMute();
 	});
 	audio_in.SetPaused(muted);
+	WantPartySound();
 	emit MutedChanged();
+}
+
+// Its own microphone hears what a party voice chat plays beside the stream
+void StreamSession::WantPartySound()
+{
+#if CHIAKI_GUI_ENABLE_SPEEX
+	if(shared_sound)
+		shared_sound->party.SetWanted(!muted && speech_processing_enabled && microphone_claim.Channel());
+#endif
 }
 
 void StreamSession::SetLoginPIN(const QString &pin)
@@ -1368,7 +1466,7 @@ void StreamSession::TakeBack(int controller_id)
 	controller->CorrectTilt(tilt_correction);
 	ApplyLightBar(controller);
 	if(controller->IsDualSense() || controller->IsDualSenseEdge())
-		controller->SetDualsenseMic(muted);
+		ShowMute(controller);
 }
 
 bool StreamSession::DualSensePlays() const
@@ -1858,7 +1956,7 @@ void StreamSession::UpdateGamepads()
 			uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
 			uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
 			if(!players->IsSeated(controller_id))
-				controller->SetDualsenseMic(muted);
+				ShowMute(controller);
 			if(haptics_output.IsOpen())
 				continue;
 			if(waveform_controller < 0 && Plays(controller_id))
@@ -2052,8 +2150,11 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 	StopAudioOutDrainThread();
 	allow_unmute = true;
 	// Only for the first audio: a later format change must not switch the microphone
-	if(std::exchange(start_mic_unmuted, false))
-		ToggleMute();
+	if(!std::exchange(mic_started, true))
+	{
+		if(const auto on = microphone_claim.Start(start_mic_unmuted, MicrophoneNow()))
+			SwitchMicrophone(*on);
+	}
 	audio_out.Close();
 	{
 		QMutexLocker locker(&audio_out_ring_mutex);
@@ -2283,6 +2384,14 @@ bool StreamSession::ProcessMicFrame(int16_t *echo_buf)
 		QMutexLocker locker(&echo_to_cancel_mutex);
 		if(!echo_to_cancel.isEmpty())
 			echo_data = echo_to_cancel.dequeue();
+	}
+	// The voices of a party that plays beside the game
+	if(shared_sound && shared_sound->party.IsWanted())
+	{
+		FitEchoState();
+		if(echo_data.isEmpty())
+			echo_data.fill(0, static_cast<qsizetype>(MICROPHONE_SAMPLES * sizeof(int16_t)));
+		shared_sound->party.MixInto({reinterpret_cast<int16_t *>(echo_data.data()), MICROPHONE_SAMPLES});
 	}
 
 	if(!echo_data.isEmpty())
@@ -2754,6 +2863,7 @@ void StreamSession::PushAudioFrame(const int16_t *og_buf, size_t samples_count)
 		SDL_MixAudio((uint8_t *)buf.data(), reinterpret_cast<const uint8_t *>(og_buf), SDL_AUDIO_S16, buf.size(), audio_volume / float(AUDIO_VOLUME_MAX));
 	else
 		memcpy(buf.data(), og_buf, (size_t)buf.size());
+	ShareSound(buf, samples_count);
 #if CHIAKI_GUI_ENABLE_SPEEX
 	// change samples to mono for processing with SPEEX
 	if(mic_buf.buf && speech_processing_enabled && !muted)
@@ -2778,6 +2888,25 @@ void StreamSession::PushAudioFrame(const int16_t *og_buf, size_t samples_count)
 #endif
 queue_audio:
 	QueueAudioOutData(buf);
+}
+
+// For the microphone of a party voice chat, which hears the game as well
+void StreamSession::ShareSound(const QByteArray &frame, size_t samples_count)
+{
+	const size_t channels = audio_out_sample_size / sizeof(int16_t);
+	if(!shared_sound || !shared_sound->game.IsWanted() || audio_out_options.spec.freq != 48000 || !channels)
+		return;
+	const auto *samples = reinterpret_cast<const int16_t *>(frame.constData());
+	std::array<int16_t, 1024> mono;
+	samples_count = std::min(samples_count, mono.size());
+	for(size_t i = 0; i < samples_count; i++)
+	{
+		int sum = 0;
+		for(size_t channel = 0; channel < channels; channel++)
+			sum += samples[i * channels + channel];
+		mono[i] = static_cast<int16_t>(sum / static_cast<int>(channels));
+	}
+	shared_sound->game.Put({mono.data(), samples_count});
 }
 
 void StreamSession::QueueAudioOutData(const QByteArray &audio_data)
@@ -2951,13 +3080,15 @@ void StreamSession::AudioOutDrainThreadMain()
 #ifdef Q_OS_MACOS
 void StreamSession::SetMicAuthorization(Authorization authorization)
 {
+	if(authorization != AUTHORIZED)
+		mic_asking = false;
 	switch(authorization)
 	{
 		case AUTHORIZED:
 			mic_authorization = true;
-			// Asked twice, it answers twice
-			if(muted)
-				ToggleMute();
+			// Asked twice, it answers twice, and it can have been turned off again meanwhile
+			if(std::exchange(mic_asking, false))
+				SwitchMicrophone(true);
 			break;
 		case DENIED:
 			CHIAKI_LOGE(GetChiakiLog(), "You have denied mic access. Please manually enable mic access in your System Preferences.");
@@ -3578,10 +3709,9 @@ void StreamSession::MuteAgain()
 	if(!muted)
 	{
 		muted = true;
-		for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
-			if(!players->IsSeated(it.key()))
-				it.value()->SetDualsenseMic(muted);
+		ShowMute();
 		audio_in.SetPaused(muted);
+		WantPartySound();
 		emit MutedChanged();
 	}
 }

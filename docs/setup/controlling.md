@@ -252,6 +252,26 @@ Everyone then has their own buttons, sticks, motion, touchpad, rumble, trigger e
 
 If the connection drops for a moment, the players join again by themselves. After you disconnect, or restart the stream with other settings, add them again.
 
+## Party Voice Chat
+
+You can talk with friends in a PlayStation party on the device you stream with, also without a stream. Sign in to PlayStation Network by QR code, then open `Notifications` in the library:
+
+- `Join Voice Chat Here` beside a friend's invitation to a party joins its voice chat.
+- `Start a Party` starts one of your own, and `Invite Friends` invites friends to it.
+- Each member has a `Mute` button of their own. It only changes what you hear.
+
+The voice chat goes on when a stream starts or ends, until you leave, sign out, choose another profile or quit. While it runs, the stream menu has a `Voice Chat` tab with the same controls, from where you can also move the voice chat to the PS5 you are streaming from.
+
+Only one of the two hears your microphone. With `Party chat` the party hears you and the stream's microphone stays off. With `Game chat` the game hears you, the party doesn't, and you still hear the party. When you leave, the stream's microphone is again as you left it.
+
+If the voice chat ends without you leaving it, for example because the connection was lost, a message over the picture says so. The stream's microphone then stays muted if the party had it, so that the game doesn't hear what you say to the party. The `Voice Chat` tab keeps the reason, and `Rejoin Your Party` if you started the party, until you go to another tab or close the menu.
+
+On a direct connection the others in the party can learn your IP address. `Hide my IP address` in Settings->Audio, Wi-Fi goes through PlayStation's voice server only.
+
+!!! Note "No party voice chat in the app"
+
+    It needs a library that some builds don't have. If you build `chiaki-ng` yourself, see [here](../diy/buildit.md){target="_blank" rel="noopener"}.
+
 ## Using a Keyboard and Mouse
 
 Your keyboard works as a controller during a stream. See and change the key for each button in Settings->Keys. You can also choose there:

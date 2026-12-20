@@ -172,6 +172,13 @@ jobs:
         run: |
           git apply --ignore-whitespace --verbose scripts/windows-vc/libplacebo-pc.patch
 
+      - name: Build libdatachannel
+        run: |
+          $env:INSTALL_PREFIX = "${{ github.workspace }}/${{ env.dep_folder }}".Replace('\', '/')
+          $env:OPENSSL_ROOT_DIR = "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}".Replace('\', '/')
+          & "${env:ProgramFiles}\Git\bin\bash.exe" scripts/build-libdatachannel.sh build_libdatachannel
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Configure chiaki-ng
         run: |
           cmake `
@@ -194,6 +201,7 @@ jobs:
         run: |
           mkdir chiaki-ng-Win
           cp build\gui\chiaki.exe chiaki-ng-Win
+          cp LICENSES\party-voice-libraries.txt chiaki-ng-Win
           cp build\third-party\cpp-steam-tools\cpp-steam-tools.dll chiaki-ng-Win
           cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\libcrypto-*.dll" chiaki-ng-Win
           cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\libssl-*.dll" chiaki-ng-Win

@@ -35,8 +35,10 @@
 #include "exception.h"
 #include "audiodevice.h"
 #include "hapticblocks.h"
+#include "microphoneclaim.h"
 #include "rumbleplayer.h"
 #include "streamplayers.h"
+#include "sharedsound.h"
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "dualsensewave.h"
@@ -204,6 +206,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 	Q_PROPERTY(double measuredBitrate READ GetMeasuredBitrate NOTIFY MeasuredBitrateChanged)
 	Q_PROPERTY(double averagePacketLoss READ GetAveragePacketLoss NOTIFY AveragePacketLossChanged)
 	Q_PROPERTY(bool muted READ GetMuted WRITE SetMuted NOTIFY MutedChanged)
+	// "party" or "game" while a party voice chat decides about the microphone, or empty
+	Q_PROPERTY(QString voiceChannel READ GetVoiceChannel NOTIFY MutedChanged)
+	// What the microphone does again once the voice chat ends: "off", "muted" or "on"
+	Q_PROPERTY(QString afterVoice READ GetMutedAfterVoice NOTIFY MutedChanged)
 	Q_PROPERTY(bool cantDisplay READ GetCantDisplay NOTIFY CantDisplayChanged)
 	Q_PROPERTY(int framesLost READ GetFramesLost NOTIFY FramesLostChanged)
 	// What is wrong with the connection right now, or empty
@@ -251,6 +257,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool mic_connected;
 #ifdef Q_OS_MACOS
 		bool mic_authorization;
+		// Turned on and waiting for the system to allow it
+		bool mic_asking = false;
 #endif
 		bool allow_unmute;
 		int input_block;
@@ -316,6 +324,12 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		// The core is ending the session by itself, so Stop has nothing left to ask for
 		bool leaving = false;
 		QString mic_problem;
+		MicrophoneClaim microphone_claim;
+		// The user's own mute in the party, for the lamp
+		bool party_muted = false;
+		// The first audio has asked for the microphone
+		bool mic_started = false;
+		std::shared_ptr<SharedSound> shared_sound;
 		std::optional<libchiaking::play::Microphone::ConnectTicket> mic_ticket;
 		PacketLossWarning packet_loss_warning;
 		double packet_loss_limit = 3;
@@ -403,7 +417,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool audio_out_drain_requested = false;
 		unsigned int audio_buffer_size;
 #if CHIAKI_GUI_ENABLE_SPEEX
-		SpeexEchoState *echo_state;
+		SpeexEchoState *echo_state = nullptr;
+		int echo_tail_ms = 0;
 		SpeexPreprocessState *preprocess_state;
 		bool speech_processing_enabled;
 		QMutex echo_to_cancel_mutex;
@@ -466,6 +481,15 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void CheckMicrophone();
 		// After losing the microphone
 		void MuteAgain();
+		MicrophoneChoice MicrophoneNow() const;
+		void SwitchMicrophone(bool on);
+		void WantPartySound();
+		void ShowMute(Controller *controller) const;
+		void ShowMute() const;
+#if CHIAKI_GUI_ENABLE_SPEEX
+		void FitEchoState();
+#endif
+		void ShareSound(const QByteArray &frame, size_t samples_count);
 		// A device chosen in the settings can leave during the stream and come back
 		void AudioDeviceRemoved(SDL_AudioDeviceID device);
 		void ReturnToChosenAudioOut();
@@ -558,6 +582,12 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void StopForSleep(bool rest_console);
 	Q_INVOKABLE bool RequestIDR();
 		void ToggleMute();
+		// Follows a party voice chat on this computer, which has the microphone while it runs, or nothing
+		void SetVoiceChannel(std::optional<VoiceChannel> channel, bool party_muted = false, bool by_itself = false);
+		// What plays beside the stream, for the echo cancelling of both microphones
+		void SetSharedSound(std::shared_ptr<SharedSound> sound) { shared_sound = std::move(sound); }
+		QString GetVoiceChannel() const;
+		QString GetMutedAfterVoice() const;
 		void SetLoginPIN(const QString &pin);
 		void GoHome();
 		QString GetHost() { return host; }

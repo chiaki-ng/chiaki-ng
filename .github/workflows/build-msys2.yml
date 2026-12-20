@@ -86,6 +86,10 @@ jobs:
           INSTALL_PREFIX=/mingw64 scripts/build-sdl3.sh .
           INSTALL_PREFIX=/mingw64 scripts/build-hidapi.sh .
 
+      - name: Build libdatachannel
+        run: |
+          INSTALL_PREFIX=/mingw64 scripts/build-libdatachannel.sh build_libdatachannel
+
       - name: Configure chiaki-ng
         run: |
           cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release

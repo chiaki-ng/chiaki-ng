@@ -479,7 +479,7 @@ void StreamPlayers::Sync(const QSet<int> &inputs)
 			controller->ChangePlayerIndex(routes[seat].leds);
 			controller->CorrectTilt(routes[seat].tilt_correction);
 			// The microphone is player one's
-			controller->SetDualsenseMic(false);
+			controller->SetDualsenseMic(false, false);
 		}
 		Send(seat);
 	}

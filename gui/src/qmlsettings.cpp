@@ -464,6 +464,17 @@ void QmlSettings::setStartMicUnmuted(bool startMicUnmuted)
     emit startMicUnmutedChanged();
 }
 
+bool QmlSettings::partyVoiceHidesAddress() const
+{
+    return settings->GetPartyVoiceHidesAddress();
+}
+
+void QmlSettings::setPartyVoiceHidesAddress(bool hides)
+{
+    settings->SetPartyVoiceHidesAddress(hides);
+    emit partyVoiceHidesAddressChanged();
+}
+
 #if CHIAKI_GUI_ENABLE_SPEEX
 bool QmlSettings::speechProcessing() const
 {
@@ -2115,6 +2126,7 @@ void QmlSettings::refreshAllKeys()
     emit buttonsByPositionChanged();
     emit allowJoystickBackgroundEventsChanged();
     emit startMicUnmutedChanged();
+    emit partyVoiceHidesAddressChanged();
     emit showStreamStatsChanged();
     emit audio3dChanged();
     emit stickDeadZoneChanged();

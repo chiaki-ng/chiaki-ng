@@ -282,6 +282,16 @@ class Harness
 			return items;
 		}
 
+		// Whether all of it is inside the window and what scrolls it
+		bool Sees(const QQuickItem *item) const
+		{
+			const QRectF area = Area(item);
+			bool inside = QRectF(QPointF(), QSizeF(Front() == &window ? size : Front()->size())).contains(area);
+			for(const QQuickItem *parent = item->parentItem(); parent && inside; parent = parent->parentItem())
+				inside = !parent->clip() || Area(parent).adjusted(-1, -1, 1, 1).contains(area);
+			return inside;
+		}
+
 		QStringList TooWide() const
 		{
 			QStringList wide;
@@ -565,6 +575,7 @@ int main(int argc, char **argv)
 		"  focus:<text>     fails unless the focused control's description contains the text and nothing is drawn over it\n"
 		"  shows:<text>     fails unless this text is somewhere on the screen\n"
 		"  hides:<text>     fails if it is\n"
+		"  sees:<text>      fails unless this text is on the screen and not cut off by what scrolls it\n"
 		"  fits             fails if a text goes past the side of the window or of its card\n"
 		"  unfocused        fails unless no control has the focus, as while the game has the input\n"
 		"  grabs:<n>        fails unless the app holds the input n times; 0 gives it to the game\n"
@@ -810,12 +821,12 @@ int main(int argc, char **argv)
 				else if(const QQuickItem *over = harness.Covering())
 					fail("something covers " + harness.Describe(harness.Focus()) + ": " + harness.Describe(over));
 			}
-			else if(name == "shows" || name == "hides")
+			else if(name == "shows" || name == "hides" || name == "sees")
 			{
 				QString found;
 				for(const QQuickItem *item : harness.AllItems())
 				{
-					if(!item->isVisible() || Harness::Opacity(item) < 0.05)
+					if(!item->isVisible() || Harness::Opacity(item) < 0.05 || (name == "sees" && !harness.Sees(item)))
 						continue;
 					// A password field shows only dots
 					const bool secret = item->property("echoMode").toInt() != 0;
@@ -823,8 +834,8 @@ int main(int argc, char **argv)
 						if(const QString text = item->property(property).toString(); (!secret || qstrcmp(property, "text") != 0) && text.contains(value))
 							found = text;
 				}
-				if(name == "shows" && found.isEmpty())
-					fail("nothing shows " + value);
+				if(name != "hides" && found.isEmpty())
+					fail("nothing " + name + " " + value);
 				else if(name == "hides" && !found.isEmpty())
 					fail("this shows " + value + ": " + found);
 			}

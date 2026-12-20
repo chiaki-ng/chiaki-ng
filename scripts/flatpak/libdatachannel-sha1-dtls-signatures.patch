@@ -1,0 +1,91 @@
+--- a/include/rtc/configuration.hpp
++++ b/include/rtc/configuration.hpp
+@@ -78,6 +78,7 @@
+ 	bool disableAutoGathering = false;
+ 	bool forceMediaTransport = false;
+ 	bool disableFingerprintVerification = false;
++	bool allowSha1DtlsSignatures = false;
+ 
+ 	// Port range
+ 	uint16_t portRangeBegin = 1024;
+--- a/src/impl/dtlstransport.cpp
++++ b/src/impl/dtlstransport.cpp
+@@ -854,6 +854,17 @@
+ 	SSL_CTX_free(mCtx);
+ }
+ 
++void DtlsTransport::allowSha1Signatures() {
++	PLOG_DEBUG << "Accepting SHA-1 DTLS signatures";
++	std::lock_guard lock(mSslMutex);
++	mSecurityCallback = SSL_get_security_callback(mSsl);
++	SSL_set_security_callback(mSsl, SecurityCallback);
++	openssl::check(SSL_set1_sigalgs_list(
++	                   mSsl, "ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:rsa_pss_rsae_sha256:"
++	                         "rsa_pss_rsae_sha384:RSA+SHA256:RSA+SHA384:RSA+SHA512:RSA+SHA1"),
++	               "Failed to set SSL signature algorithms");
++}
++
+ void DtlsTransport::start() {
+ 	PLOG_DEBUG << "Starting DTLS transport";
+ 	registerIncoming();
+@@ -1084,6 +1095,16 @@
+ 	}
+ }
+ 
++int DtlsTransport::SecurityCallback(const SSL *ssl, const SSL_CTX *ctx, int op, int bits, int nid,
++                                    void *other, void *ex) {
++	if ((op & SSL_SECOP_OTHER_TYPE) == SSL_SECOP_OTHER_SIGALG && nid == NID_sha1)
++		return 1;
++
++	DtlsTransport *t =
++	    static_cast<DtlsTransport *>(SSL_get_ex_data(ssl, DtlsTransport::TransportExIndex));
++	return t->mSecurityCallback(ssl, ctx, op, bits, nid, other, ex);
++}
++
+ int DtlsTransport::BioMethodNew(BIO *bio) {
+ 	BIO_set_init(bio, 1);
+ 	BIO_set_data(bio, NULL);
+--- a/src/impl/dtlstransport.hpp
++++ b/src/impl/dtlstransport.hpp
+@@ -42,6 +42,10 @@
+ 
+ 	bool isClient() const { return mIsClient; }
+ 
++#if !USE_GNUTLS && !USE_MBEDTLS
++	void allowSha1Signatures();
++#endif
++
+ protected:
+ 	virtual void incoming(message_ptr message) override;
+ 	virtual bool outgoing(message_ptr message) override;
+@@ -103,6 +107,7 @@
+ 	SSL *mSsl = NULL;
+ 	BIO *mInBio, *mOutBio;
+ 	std::mutex mSslMutex;
++	int (*mSecurityCallback)(const SSL *, const SSL_CTX *, int, int, int, void *, void *) = NULL;
+ 
+ 	void handleTimeout();
+ 
+@@ -112,6 +117,8 @@
+ 
+ 	static int CertificateCallback(int preverify_ok, X509_STORE_CTX *ctx);
+ 	static void InfoCallback(const SSL *ssl, int where, int ret);
++	static int SecurityCallback(const SSL *ssl, const SSL_CTX *ctx, int op, int bits, int nid,
++	                            void *other, void *ex);
+ 
+ 	static int BioMethodNew(BIO *bio);
+ 	static int BioMethodFree(BIO *bio);
+--- a/src/impl/peerconnection.cpp
++++ b/src/impl/peerconnection.cpp
+@@ -293,6 +293,11 @@
+ 			                                            dtlsStateChangeCallback);
+ 		}
+ 
++#if !USE_GNUTLS && !USE_MBEDTLS
++		if (config.allowSha1DtlsSignatures)
++			transport->allowSha1Signatures();
++#endif
++
+ 		return emplaceTransport(this, &mDtlsTransport, std::move(transport));
+ 
+ 	} catch (const std::exception &e) {

@@ -1,0 +1,16 @@
+--- a/src/stun.c
++++ b/src/stun.c
+@@ -171,6 +171,13 @@
+ 			goto overflow;
+ 		pos += len;
+ 	}
++	if (msg->msg_class == STUN_CLASS_REQUEST && msg->priority) {
++		const uint8_t network_info[4] = {0x00, 0x01, 0x00, 0x00};
++		len = stun_write_attr(pos, end - pos, 0xC057, network_info, sizeof(network_info));
++		if (len <= 0)
++			goto overflow;
++		pos += len;
++	}
+ 	if (msg->channel_number) {
+ 		struct stun_value_channel_number channel_number;
+ 		memset(&channel_number, 0, sizeof(channel_number));

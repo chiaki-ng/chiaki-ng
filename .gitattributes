@@ -1,2 +1,4 @@
 /test/*.inl linguist-generated=true
 /lib/*.h linguist-language=C
+/scripts/build-libdatachannel.sh text eol=lf
+/scripts/flatpak/*.patch text eol=lf

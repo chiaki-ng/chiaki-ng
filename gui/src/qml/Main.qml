@@ -257,6 +257,11 @@ Item {
         stack.push(notificationsComponent);
     }
 
+    // Friends to invite to the party of the voice chat
+    function showPartyInvites(partyId) {
+        stack.push(partyInviteComponent, {partyId: partyId});
+    }
+
     // The account's trophies
     function showTrophies() {
         stack.push(trophiesComponent);
@@ -611,6 +616,11 @@ Item {
     Component {
         id: notificationsComponent
         NotificationsView { }
+    }
+
+    Component {
+        id: partyInviteComponent
+        PartyInviteView { }
     }
 
     Component {

@@ -22,6 +22,7 @@ PageScaffold {
         }
         return list;
     }
+    property var voiceCard: ({ offered: false })
     // The invitation being joined, and the one whose join failed, by session
     property string joining
     property string joinError
@@ -30,7 +31,17 @@ PageScaffold {
     StackView.onActivated: {
         Chiaki.loadInvitations();
         Chiaki.markInvitationsSeen();
-        enterList(list, message);
+        if (voiceCard.offered && (Chiaki.partyVoice.busy || shown.length === 0) && unvisited())
+            Qt.callLater(() => mover.take(voiceCard.entry));
+        else
+            enterList(list, message);
+    }
+
+    // Whether a party voice chat can be gone to from here
+    readonly property bool offersVoice: Chiaki.partyVoice.available && Chiaki.psnPagesAvailable
+    function joinVoice(key) {
+        voiceCard.handOver = true;
+        Chiaki.partyVoice.join(key);
     }
 
     // What is listed, which stays as it is while a check finds nothing new
@@ -111,7 +122,7 @@ PageScaffold {
     PageMessage {
         id: message
         anchors.centerIn: parent
-        visible: Chiaki.invitations.length === 0
+        visible: Chiaki.invitations.length === 0 && !voiceCard.offered
         iconName: "bell"
         text: Chiaki.psnPagesAvailable ? qsTr("No invitations right now.") : qsTr("Sign in with a QR code to see invitations.")
         buttonText: Chiaki.psnPagesAvailable ? "" : qsTr("Sign In")
@@ -121,26 +132,60 @@ PageScaffold {
     ListView {
         id: list
         anchors.fill: parent
-        visible: Chiaki.invitations.length > 0
+        visible: Chiaki.invitations.length > 0 || voiceCard.offered
         clip: true
         spacing: 12
         model: page.shown
         keyNavigationEnabled: false
         cacheBuffer: 1000
         ScrollBar.vertical: C.ScrollBar {}
+        header: Item {
+            width: list.width
+            height: voiceCard.offered ? voiceCard.height + 12 : 0
+            // It grows above what is listed, out of sight
+            property real before: 0
+            onHeightChanged: {
+                if (list.contentY <= -before + 1)
+                    Qt.callLater(list.positionViewAtBeginning);
+                before = height;
+                // Where that pushes the control with the focus out of sight, it comes back
+                Qt.callLater(page.mover.revealFocused);
+            }
+            PartyVoiceCard {
+                id: card
+                width: parent.width
+                offered: page.offersVoice || Chiaki.partyVoice.busy
+                visible: offered
+                mover: page.mover
+                Component.onCompleted: page.voiceCard = card
+            }
+        }
+        footer: Label {
+            width: list.width
+            height: visible ? implicitHeight + 40 : 0
+            visible: page.shown.length === 0
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            wrapMode: Text.WordWrap
+            text: message.text
+            font.pixelSize: Theme.fontBody
+            color: Theme.secondaryText
+        }
         delegate: C.GlassPanel {
             id: row
             required property var modelData
             required property int index
             width: ListView.view.width
             // The controls go under the text where they leave it no room
-            readonly property bool narrow: width < 760
-            height: narrow ? 160 : 112
+            readonly property bool narrow: width < (voiceButton.visible ? 1000 : 760)
+            height: (narrow ? 160 : 112) + (narrow && voiceButton.visible ? 54 : 0)
+            // This device is in its voice chat, which a PS5 that joins takes over
+            readonly property bool moves: modelData.party && Chiaki.partyVoice.running && Chiaki.partyVoice.partyId === modelData.key
             radius: Theme.radiusLarge - 4
             raised: page.focusedKey === modelData.key
             readonly property bool isInvitation: true
             readonly property bool focusGroup: true
-            readonly property Item focusEntry: joinButton.visible && joinButton.enabled ? joinButton : dismissButton
+            readonly property Item focusEntry: joinButton.visible && joinButton.enabled ? joinButton : voiceButton.visible ? voiceButton : dismissButton
             readonly property bool busy: page.joining === modelData.key
             function join() {
                 if (modelData.joinable && page.consoles.length > 0 && page.joining.length === 0)
@@ -153,7 +198,7 @@ PageScaffold {
                 anchors.rightMargin: 18
                 anchors.topMargin: row.narrow ? 14 : 0
                 anchors.bottomMargin: row.narrow ? 14 : 0
-                columns: row.narrow ? 2 : 3
+                columns: row.narrow ? 2 : voiceButton.visible ? 4 : 3
                 columnSpacing: 16
                 rowSpacing: 10
                 Rectangle {
@@ -208,6 +253,15 @@ PageScaffold {
                         elide: Text.ElideRight
                     }
                 }
+                C.GlassButton {
+                    id: voiceButton
+                    visible: row.modelData.party && page.offersVoice && !Chiaki.partyVoice.busy
+                    Layout.columnSpan: row.narrow ? 2 : 1
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    iconName: "mic"
+                    text: qsTr("Join Voice Chat Here")
+                    onClicked: page.joinVoice(row.modelData.key)
+                }
                 RowLayout {
                     Layout.columnSpan: row.narrow ? 2 : 1
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
@@ -242,7 +296,7 @@ PageScaffold {
                         // Keeps the focus while it runs, so not disabled for a moment either
                         enabled: page.joining.length === 0 || page.joining === row.modelData.key
                         prominent: !row.busy
-                        text: row.busy ? qsTr("Joining…") : page.consoles.length === 1 ? qsTr("Join on %1").arg(page.consoles[0].name) : qsTr("Join")
+                        text: row.busy ? (row.moves ? qsTr("Moving…") : qsTr("Joining…")) : row.moves ? (page.consoles.length === 1 ? qsTr("Move to %1").arg(page.consoles[0].name) : qsTr("Move")) : page.consoles.length === 1 ? qsTr("Join on %1").arg(page.consoles[0].name) : qsTr("Join")
                         onClicked: row.join()
                     }
                     C.IconButton {

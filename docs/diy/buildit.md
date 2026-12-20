@@ -106,7 +106,7 @@
     curl -Lo chiaki-ng.yaml https://raw.githubusercontent.com/chiaki-ng/chiaki-ng/main/scripts/flatpak/chiaki4deck.yaml
     ```
 
-4. Get the patch file
+4. Get the patch files
 
     1. 0001-vulkan-ignore-frames-without-hw-context.patch
 
@@ -114,10 +114,19 @@
         curl -LO https://raw.githubusercontent.com/chiaki-ng/chiaki-ng/main/scripts/flatpak/0001-vulkan-ignore-frames-without-hw-context.patch
         ```
 
-5. Get the Python modules file
+    2. The patches for SDL3 and for the libraries of party voice chat
+
+        ```
+        for patch in sdl3-dualsense-waveform sdl3-dualsense-trigger-state libjuice-goog-network-info libdatachannel-sha1-dtls-signatures; do
+            curl -LO "https://raw.githubusercontent.com/chiaki-ng/chiaki-ng/main/scripts/flatpak/$patch.patch"
+        done
+        ```
+
+5. Get the files with the Python modules and the libraries of party voice chat
 
     ```
     curl -LO https://raw.githubusercontent.com/chiaki-ng/chiaki-ng/main/scripts/flatpak/python3-modules.yaml
+    curl -LO https://raw.githubusercontent.com/chiaki-ng/chiaki-ng/main/scripts/flatpak/libdatachannel.yaml
     ```
 
 ### Create `gpg` Key for Signing your Builds and Repositories
@@ -196,3 +205,21 @@ brew install cmake ninja meson nasm pkgconf
     ```
 
 For an app that only has to run on your own Mac, Homebrew's libraries are quicker: install them and run `cmake` without these scripts.
+
+## Party Voice Chat in Your Own Build
+
+Outside of the builds above, voice chat is left out unless its library is built first; CMake says which it is with `Party voice chat enabled` or `Party voice chat disabled`. This needs `cmake`, `ninja`, `git`, `curl` and OpenSSL's headers, and puts the library in a folder of its own, where nothing else on your system is touched:
+
+=== "Linux"
+
+    ``` bash
+    INSTALL_PREFIX=~/chiaki-ng-voice scripts/build-libdatachannel.sh build_libdatachannel
+    cmake -B build -DCMAKE_PREFIX_PATH=~/chiaki-ng-voice
+    ```
+
+=== "macOS with Homebrew"
+
+    ``` bash
+    OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" INSTALL_PREFIX=~/chiaki-ng-voice scripts/build-libdatachannel.sh build_libdatachannel
+    cmake -B build -DCMAKE_PREFIX_PATH="$HOME/chiaki-ng-voice;$(brew --prefix openssl@3);$(brew --prefix qt)"
+    ```

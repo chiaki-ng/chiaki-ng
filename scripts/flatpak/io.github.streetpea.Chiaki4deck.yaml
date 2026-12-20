@@ -183,6 +183,8 @@ modules:
       - type: patch
         path: sdl3-dualsense-trigger-state.patch
 
+  - libdatachannel.yaml
+
   - name: vulkanso
     buildsystem: simple
     build-commands:

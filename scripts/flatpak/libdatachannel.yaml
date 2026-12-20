@@ -1,0 +1,101 @@
+# Party voice chat: the same libraries, options and patches as scripts/build-libdatachannel.sh. Change both together
+name: libdatachannel
+buildsystem: simple
+build-commands: []
+modules:
+  - name: libjuice
+    buildsystem: cmake-ninja
+    cleanup:
+      - /include
+      - /lib
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DNO_TESTS=ON
+      - -DNO_SERVER=ON
+      - -DUSE_NETTLE=OFF
+    sources:
+      - type: archive
+        url: https://github.com/paullouisageneau/libjuice/archive/refs/tags/v1.7.4.tar.gz
+        sha256: 95c088862aa1b88b73d62aa99577135010eb768fcafb252d13aa85a8515ef798
+      - type: patch
+        path: libjuice-goog-network-info.patch
+
+  - name: libsrtp
+    buildsystem: cmake-ninja
+    cleanup:
+      - /include
+      - /lib
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DENABLE_OPENSSL=ON
+      - -DLIBSRTP_TEST_APPS=OFF
+      - -DENABLE_WARNINGS_AS_ERRORS=OFF
+    sources:
+      - type: archive
+        url: https://github.com/cisco/libsrtp/archive/refs/tags/v2.8.1.tar.gz
+        sha256: ef5569220749529d778013aae1178391d972570a2b4f7288dda22effa875b07c
+
+  - name: usrsctp
+    buildsystem: cmake-ninja
+    cleanup:
+      - /include
+      - /lib
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - -DBUILD_SHARED_LIBS=OFF
+      - -Dsctp_build_programs=OFF
+      - -Dsctp_build_shared_lib=OFF
+      - -Dsctp_inet=OFF
+      - -Dsctp_inet6=OFF
+      - -Dsctp_werror=OFF
+      - -Dsctp_debug=OFF
+    sources:
+      - type: archive
+        url: https://github.com/paullouisageneau/usrsctp/archive/fec583d54493f879d2ae44a743423bf8a04371ab.tar.gz
+        sha256: e5c114afe73c9a0ec419fab5f5b3f63f3ce57b09b90d06ea85e63dca8aed3e7c
+
+  - name: plog
+    buildsystem: cmake-ninja
+    cleanup:
+      - /include
+      - /lib
+    config-opts:
+      - -DPLOG_BUILD_SAMPLES=OFF
+      - -DPLOG_INSTALL=ON
+    sources:
+      - type: archive
+        url: https://github.com/SergiusTheBest/plog/archive/refs/tags/1.1.11.tar.gz
+        sha256: d60b8b35f56c7c852b7f00f58cbe9c1c2e9e59566c5b200512d0cdbb6309a7c2
+
+  - name: libdatachannel-static
+    buildsystem: cmake-ninja
+    cleanup:
+      - /include
+      - /lib
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DUSE_SYSTEM_SRTP=ON
+      - -DUSE_SYSTEM_JUICE=ON
+      - -DUSE_SYSTEM_USRSCTP=ON
+      - -DUSE_SYSTEM_PLOG=ON
+      - -DNO_WEBSOCKET=ON
+      - -DNO_EXAMPLES=ON
+      - -DNO_TESTS=ON
+    sources:
+      - type: archive
+        url: https://github.com/paullouisageneau/libdatachannel/archive/refs/tags/v0.24.6.tar.gz
+        sha256: 22a66aebebd8dae561d8e5181da96f2fcc203e067c5b2186c07b39af913464c0
+      - type: patch
+        path: libdatachannel-sha1-dtls-signatures.patch

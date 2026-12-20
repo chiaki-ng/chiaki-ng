@@ -105,6 +105,16 @@ set(LIBCHIAKING_CURL ON CACHE BOOL "libchiaking curl provider" FORCE)
 set(LIBCHIAKING_CRYPTO_OPENSSL ON CACHE BOOL "libchiaking OpenSSL provider" FORCE)
 # Excluded so that its install rules, which ship the library to other frontends, stay out of our packages
 add_subdirectory(lib/chiaki-ng-core EXCLUDE_FROM_ALL)
+get_directory_property(CHIAKI_PARTY_VOICE DIRECTORY lib/chiaki-ng-core DEFINITION LIBCHIAKING_HAS_LIBDATACHANNEL)
+if(CHIAKI_PARTY_VOICE)
+	message(STATUS "Party voice chat enabled")
+	if(WIN32)
+		# What the static libraries behind it need from Windows
+		target_link_libraries(libchiaking_webrtc INTERFACE ws2_32 iphlpapi bcrypt)
+	endif()
+else()
+	message(STATUS "Party voice chat disabled: libdatachannel with chiaki-ng's patches not found, scripts/build-libdatachannel.sh builds it")
+endif()
 
 if(CHIAKI_ENABLE_STEAMDECK_NATIVE)
 	find_package(HIDAPI QUIET)

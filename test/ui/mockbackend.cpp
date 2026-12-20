@@ -350,6 +350,7 @@ void MockBackend::StartSession(bool connected)
 	session->connected = connected;
 	session->players = new MockPlayers(&calls, stream_profile["ps5"].toBool(), session);
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
+	voice.voice.SetInStream(true);
 	emit sessionChanged(session);
 }
 
@@ -365,6 +366,7 @@ void MockBackend::EndSession(const QString &title, const QString &text)
 	emit window.loadingTransitionCompleteChanged();
 	session->deleteLater();
 	session = nullptr;
+	voice.voice.SetInStream(false);
 	window.input_grabs = 0;
 	emit sessionChanged(nullptr);
 	if(next == StreamLifecycle::Next::Again || next == StreamLifecycle::Next::Resume)

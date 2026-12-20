@@ -60,6 +60,11 @@ public:
 	// The bytes queued and not yet played
 	size_t Queued() const;
 	void Clear();
+	// Forgets this many of the queued bytes, those that would be played first
+	void Drop(size_t size);
+	// How much the device takes at a time, in milliseconds, or 0 while that isn't known. Whoever opened it first
+	// decided, and the system can change it or move what plays to another device
+	int BufferMs() const;
 	bool Queue(const void *data, size_t size);
 	// Whether it plays on the device with this name now; the system can move one opened as the default
 	bool Uses(const QString &name) const;

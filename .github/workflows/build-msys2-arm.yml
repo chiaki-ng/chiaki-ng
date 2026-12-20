@@ -80,6 +80,10 @@ jobs:
         run: |
           INSTALL_PREFIX=/clangarm64 scripts/build-sdl3.sh .
 
+      - name: Build libdatachannel
+        run: |
+          INSTALL_PREFIX=/clangarm64 scripts/build-libdatachannel.sh build_libdatachannel
+
       - name: Configure chiaki-ng
         run: |
           cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release

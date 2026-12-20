@@ -5,6 +5,7 @@
 
 #include "controllermapper.h"
 #include "mockplayers.h"
+#include "mockvoice.h"
 #include "qmlsettings.h"
 #include "streamlifecycle.h"
 
@@ -87,6 +88,8 @@ class MockSession : public QObject
 	Q_PROPERTY(double packetLossWarning MEMBER loss_warning NOTIFY changed)
 	Q_PROPERTY(int connectStage MEMBER stage NOTIFY changed)
 	Q_PROPERTY(MockPlayers *players MEMBER players CONSTANT)
+	Q_PROPERTY(QString voiceChannel MEMBER voice_channel NOTIFY changed)
+	Q_PROPERTY(QString afterVoice MEMBER after_voice NOTIFY changed)
 
 	public:
 		using QObject::QObject;
@@ -99,7 +102,7 @@ class MockSession : public QObject
 		QString host = "192.168.1.20", notice;
 		bool connected = true, muted = true, cant_display = false;
 		double bitrate = 14.6, loss = 0.01, loss_warning = -1;
-		QString mic_problem;
+		QString mic_problem, voice_channel, after_voice = "off";
 		int frames_lost = 3, stage = 1;
 		QString step = "Requesting the session";
 		QVariantList details;
@@ -184,6 +187,8 @@ class MockBackend : public QObject
 	Q_PROPERTY(QVariantMap recentlyPlayed MEMBER recently_played NOTIFY recentlyPlayedChanged)
 	Q_PROPERTY(QVariantList invitations MEMBER invitations NOTIFY invitationsChanged)
 	Q_PROPERTY(int unreadInvitations MEMBER unread NOTIFY invitationsChanged)
+	Q_PROPERTY(PartyVoiceChat* partyVoice READ partyVoice CONSTANT)
+	Q_PROPERTY(PartyInvites* partyInvites READ partyInvites CONSTANT)
 	Q_PROPERTY(QVariantMap accountDetails MEMBER account_details NOTIFY accountDetailsChanged)
 
 	public:
@@ -249,6 +254,22 @@ class MockBackend : public QObject
 		static void AddConsoles(Settings &settings);
 		Q_INVOKABLE void openUrl(const QUrl &) { calls << "openUrl"; }
 
+		PartyVoiceChat *partyVoice() { return &voice.voice; }
+		PartyInvites *partyInvites() { return &voice.invites; }
+		// The screens start as in a build without the library for it
+		Q_INVOKABLE void offerVoice() { voice.voice.SetAvailable(true); }
+		// What PlayStation says about the party that was gone to
+		Q_INVOKABLE void voiceConnects() { voice.Say(libchiaking::party::VoiceChatStage::connecting, 0); }
+		Q_INVOKABLE void voiceLive() { voice.Say(libchiaking::party::VoiceChatStage::live); }
+		Q_INVOKABLE void voiceCrowded() { voice.Say(libchiaking::party::VoiceChatStage::live, 15, true); }
+		Q_INVOKABLE void voiceMemberLeaves() { voice.Say(libchiaking::party::VoiceChatStage::live, 1); }
+		Q_INVOKABLE void voiceLost() { voice.Fail(libchiaking::party::VoiceChatProblem::connection_lost); }
+		Q_INVOKABLE void voiceMoves() { voice.voice.ConsoleJoined(voice.voice.PartyId()); }
+		Q_INVOKABLE void voiceWithoutMicrophone() { voice.voice.SetHasMicrophone(false); }
+		Q_INVOKABLE void failFriends() { *voice.friends_fail = true; }
+		Q_INVOKABLE void movePartyVoice(const QString &mac) { calls << QStringLiteral("movePartyVoice(%1)").arg(mac); }
+		MockVoice voice;
+
 		QStringList calls;
 		QmlSettings *settings;
 		Settings *stored;
@@ -263,7 +284,7 @@ class MockBackend : public QObject
 		void EndSession(const QString &title = {}, const QString &text = {});
 		// The settings the last session started with, by name
 		QVariantMap started_with;
-		QVariantMap stream_profile{{"ps5", true}, {"remote", false}};
+		QVariantMap stream_profile{{"ps5", true}, {"remote", false}, {"mac", "aabbccddee01"}};
 		QVariantList controllers, hosts, hidden_hosts, invitations;
 		QVariantMap recently_played, account_details, addresses;
 		QJSValue registration, browser_sign_in, steam;

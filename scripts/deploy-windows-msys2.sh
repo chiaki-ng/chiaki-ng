@@ -15,6 +15,8 @@ qml_dir="$5"
 
 mkdir -p "$output_dir"
 cp "$exe_path" "$output_dir/"
+# Of the libraries linked into it
+cp "$(dirname "${BASH_SOURCE[0]}")/../LICENSES/party-voice-libraries.txt" "$output_dir/"
 
 export PATH="${tool_dir}:${msys_prefix}/share/qt6/bin:${PATH}"
 export QT_PLUGIN_PATH="${msys_prefix}/share/qt6/plugins"

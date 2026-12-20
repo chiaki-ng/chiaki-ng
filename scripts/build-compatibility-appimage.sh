@@ -9,6 +9,7 @@ mkdir appimage
 
 scripts/build-ffmpeg.sh appimage
 scripts/build-sdl3.sh appimage
+scripts/build-libdatachannel.sh appimage
 
 mkdir build_appimage
 cd build_appimage 

@@ -155,6 +155,13 @@ jobs:
           ninja -C./build
           ninja -C./build install
 
+      - name: Build libdatachannel
+        run: |
+          $env:INSTALL_PREFIX = "${{ github.workspace }}/${{ env.dep_folder }}".Replace('\', '/')
+          $env:OPENSSL_ROOT_DIR = "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}".Replace('\', '/')
+          & "${env:ProgramFiles}\Git\bin\bash.exe" scripts/build-libdatachannel.sh build_libdatachannel
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Configure chiaki-ng
         run: |
           cmake `
@@ -177,6 +184,7 @@ jobs:
         run: |
           mkdir chiaki-ng-Win
           cp build\gui\chiaki.exe chiaki-ng-Win
+          cp LICENSES\party-voice-libraries.txt chiaki-ng-Win
           cp build\third-party\cpp-steam-tools\cpp-steam-tools.dll chiaki-ng-Win
           cp scripts\qtwebengine_import.qml gui\src\qml\
           cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libcrypto-*-x64.dll" chiaki-ng-Win

@@ -43,6 +43,26 @@ chiaki_test(chiaki-signinrenewal-test signinrenewal_test.cpp ../gui/src/signinre
 
 chiaki_test(chiaki-playfailure-test playfailure_test.cpp ../gui/src/playfailure.cpp)
 
+chiaki_test(chiaki-partyvoicemachine-test partyvoicemachine_test.cpp ../gui/src/partyvoicemachine.cpp ../gui/src/microphoneclaim.cpp)
+find_package(Qt6 REQUIRED COMPONENTS Concurrent)
+chiaki_test(chiaki-afterleaving-test afterleaving_test.cpp)
+chiaki_test(chiaki-partyinvites-test partyinvites_test.cpp ../gui/src/partyinvites.cpp ../gui/include/partyinvites.h)
+target_link_libraries(chiaki-partyinvites-test Qt::Concurrent)
+chiaki_test(chiaki-partyvoice-test partyvoice_test.cpp ../gui/src/partyvoice.cpp ../gui/src/partyvisits.cpp ../gui/src/partyvoicemachine.cpp
+	../gui/src/voiceaudio.cpp ../gui/src/echocanceller.cpp ../gui/src/audiodevice.cpp ../gui/include/partyvoice.h ../gui/include/partyvisits.h ../gui/include/voiceaudio.h)
+target_link_libraries(chiaki-partyvoice-test SDL3::SDL3)
+if(CHIAKI_ENABLE_SPEEX)
+	target_link_libraries(chiaki-partyvoice-test PkgConfig::SpeexDSP)
+	target_compile_definitions(chiaki-partyvoice-test PRIVATE CHIAKI_GUI_ENABLE_SPEEX)
+endif()
+set_tests_properties(chiaki-partyvoice-test PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy")
+if(CHIAKI_PARTY_VOICE)
+	add_executable(chiaki-peerconnection-test peerconnection_test.cpp)
+	target_compile_features(chiaki-peerconnection-test PRIVATE cxx_std_23)
+	target_link_libraries(chiaki-peerconnection-test libchiaking_webrtc)
+	add_test(NAME chiaki-peerconnection-test COMMAND chiaki-peerconnection-test)
+endif()
+
 # The real session on the core's scripted link, so no console is needed. Keeps its settings in a
 # temporary folder: the app's own would otherwise be read and written.
 chiaki_test(chiaki-streamsession-test streamsession_test.cpp
@@ -69,6 +89,7 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/hapticroute.cpp
 	../gui/src/playfailure.cpp
 	../gui/src/streamhistory.cpp
+	../gui/src/microphoneclaim.cpp
 	../gui/src/streamsession.cpp
 	../gui/src/couchseats.cpp
 	../gui/src/streamplayers.cpp
@@ -89,6 +110,10 @@ if(APPLE)
 endif()
 find_package(Qt6 REQUIRED COMPONENTS Gui Qml)
 target_link_libraries(chiaki-streamsession-test Qt::Gui Qt::Qml FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 libchiaking::media_opus)
+if(CHIAKI_ENABLE_SPEEX)
+	target_link_libraries(chiaki-streamsession-test PkgConfig::SpeexDSP)
+	target_compile_definitions(chiaki-streamsession-test PRIVATE CHIAKI_GUI_ENABLE_SPEEX)
+endif()
 set_tests_properties(chiaki-streamsession-test PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy;QT_QPA_PLATFORM=offscreen")
 
 # Controllers made by SDL itself and its silent audio driver, so no hardware is needed
@@ -107,7 +132,7 @@ chiaki_test(chiaki-sdl-test sdl_test.cpp
 	../gui/include/controllermanager.h)
 target_compile_definitions(chiaki-sdl-test PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 target_link_libraries(chiaki-sdl-test SDL3::SDL3)
-set_tests_properties(chiaki-sdl-test PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
+set_tests_properties(chiaki-sdl-test PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy")
 
 # What the library shows and what a link may ask for, with settings in a temporary folder
 find_package(Qt6 REQUIRED COMPONENTS Network Qml)
@@ -160,6 +185,8 @@ add_executable(chiaki-ui-harness
 	ui/mockplayers.h
 	ui/mockplayers.cpp
 	../gui/src/couchseats.cpp
+	ui/mockvoice.h
+	ui/mockvoice.cpp
 	ui/uiharness.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
@@ -184,6 +211,13 @@ add_executable(chiaki-ui-harness
 	../gui/src/sessionlog.cpp
 	../gui/src/settings.cpp
 	../gui/src/streamlifecycle.cpp
+	../gui/src/partyinvites.cpp
+	../gui/src/partyvisits.cpp
+	../gui/src/partyvoice.cpp
+	../gui/src/partyvoicemachine.cpp
+	../gui/include/partyinvites.h
+	../gui/include/partyvisits.h
+	../gui/include/partyvoice.h
 	../gui/include/controllermanager.h
 	../gui/include/controllermapper.h
 	../gui/include/corelibrary.h

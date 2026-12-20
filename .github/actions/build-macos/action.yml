@@ -27,7 +27,7 @@ runs:
           !macos-deps/dl
           !macos-deps/src
           !macos-deps/log
-        key: macos-universal-deps-xcode16.4-${{ hashFiles('scripts/macos/build-deps.sh', 'scripts/macos/libcxx-abi-test.sh', 'scripts/macos/libcxx-abi-test/*', 'scripts/build-sdl3.sh', 'scripts/flatpak/sdl3-*.patch') }}
+        key: macos-universal-deps-xcode16.4-${{ hashFiles('scripts/macos/build-deps.sh', 'scripts/macos/libcxx-abi-test.sh', 'scripts/macos/libcxx-abi-test/*', 'scripts/build-sdl3.sh', 'scripts/flatpak/sdl3-*.patch', 'scripts/build-libdatachannel.sh', 'scripts/flatpak/libjuice-*.patch', 'scripts/flatpak/libdatachannel-*.patch') }}
         # The script builds again only what has changed since
         restore-keys: macos-universal-deps-xcode16.4-
 

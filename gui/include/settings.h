@@ -316,6 +316,11 @@ class Settings : public QObject
 		bool GetStartMicUnmuted() const          { return settings.value("settings/start_mic_unmuted", false).toBool(); }
 		void SetStartMicUnmuted(bool unmuted) { return settings.setValue("settings/start_mic_unmuted", unmuted); }
 
+		// In party voice chat, so that its members can't see this computer's address. Hidden as well when the
+		// settings can't be read, as whoever chose it counts on it
+		bool GetPartyVoiceHidesAddress() const { return settings.status() != QSettings::NoError || settings.value("settings/party_voice_hides_address", false).toBool(); }
+		void SetPartyVoiceHidesAddress(bool hides) { settings.setValue("settings/party_voice_hides_address", hides); }
+
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 		bool GetVerticalDeckEnabled() const       { return settings.value("settings/gyro_inverted", false).toBool(); }
 		void SetVerticalDeckEnabled(bool enabled) { settings.setValue("settings/gyro_inverted", enabled); }

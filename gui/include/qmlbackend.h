@@ -15,6 +15,9 @@
 #include "qmlcontroller.h"
 #include "qmlsettings.h"
 #include "psnqrsignin.h"
+#include "afterleaving.h"
+#include "partyinvites.h"
+#include "partyvoice.h"
 
 #include <QObject>
 #include <QMutex>
@@ -112,6 +115,9 @@ class QmlBackend : public QObject
     // Game and party invitations from friends, newest first, and how many are unread
     Q_PROPERTY(QVariantList invitations READ invitations NOTIFY invitationsChanged)
     Q_PROPERTY(int unreadInvitations READ unreadInvitations NOTIFY invitationsChanged)
+    // Party voice chat on this computer, and the friends to invite to it
+    Q_PROPERTY(PartyVoiceChat* partyVoice READ partyVoice CONSTANT)
+    Q_PROPERTY(PartyInvites* partyInvites READ partyInvites CONSTANT)
     // The signed-in account: avatar, plus and tier, as far as they are known
     Q_PROPERTY(QVariantMap accountDetails READ accountDetails NOTIFY accountDetailsChanged)
 
@@ -143,6 +149,8 @@ public:
     QVariantMap recentlyPlayed() const { return recently_played; }
     QVariantList invitations() const { return shown_invitations; }
     int unreadInvitations() const { return unread_invitations; }
+    PartyVoiceChat *partyVoice() const { return party_voice.get(); }
+    PartyInvites *partyInvites() { return &party_invites; }
     QVariantMap accountDetails() const { return account_details; }
     QList<QmlController*> qmlControllers() const;
 
@@ -290,6 +298,9 @@ public:
     Q_INVOKABLE void dismissAllInvitations();
     // Asks PSN for the avatar and the PlayStation Plus tier, answered through accountDetails
     Q_INVOKABLE void loadAccountDetails();
+    // Has the PS5 with this hardware id join the party of the voice chat that runs here, which then moves there.
+    // Told with invitationJoinProgress, with the party's id as its key
+    Q_INVOKABLE void movePartyVoice(const QString &mac);
     // The invitations were seen, so the badge counts only ones that arrive later
     Q_INVOKABLE void markInvitationsSeen();
     // Signs out of PSN: the core drops the account, and its games, trophies and invitations go with it
@@ -394,6 +405,14 @@ private:
     void updatePsnHostsThread(CoreLibrary *library, quint64 run, libchiaking::platform::StopToken stop);
     void accountSignedIn();
     void forgetAccount();
+    // Opens the profile that the settings name now
+    void openProfile();
+    // Does this once the voice chat has left, which is at once without one. It belongs to the account that is
+    // signed in until then
+    void onceVoiceLeft(std::function<void()> then);
+    // Only while that account is still the one signed in
+    void signOutNow(const QString &account);
+    void joinOnConsole(const QString &key, bool party, const QString &mac);
     void stopPsnHostsUpdate();
     void listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, libchiaking::platform::StopToken stop);
     void stopAccountConsolesListing();
@@ -427,6 +446,10 @@ private:
     PsnConnectState psn_connect_state;
     // Before discovery_manager, which searches through it and has to stop first
     std::unique_ptr<CoreLibrary> core;
+    std::shared_ptr<SharedSound> shared_sound = std::make_shared<SharedSound>();
+    std::unique_ptr<PartyVoiceChat> party_voice;
+    PartyInvites party_invites;
+    AfterLeaving after_leaving;
     libchiaking::platform::StopSource psn_hosts_stop;
     DiscoveryManager discovery_manager;
     WakingConsoles waking_consoles;

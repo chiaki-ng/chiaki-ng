@@ -8,6 +8,7 @@ cd ..
 podman run --rm -v "`pwd`:/build" chiaki-bullseye /bin/bash -c "
   cd /build &&
   scripts/build-sdl3.sh . &&
+  scripts/build-libdatachannel.sh build_libdatachannel &&
   mkdir build_bullseye &&
   cmake -Bbuild_bullseye -GNinja &&
   ninja -C build_bullseye &&

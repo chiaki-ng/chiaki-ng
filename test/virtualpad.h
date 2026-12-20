@@ -43,6 +43,12 @@ class VirtualPad
 					self->trigger = bytes[21];
 				if(size > 31 && (bytes[1] & 0x01))
 					self->mic_light = bytes[8];
+				// What sets its microphone
+				if(size > 9 && (bytes[1] & 0x03) == 0x03)
+				{
+					self->microphone_lamp = bytes[8];
+					self->microphone_silent = bytes[9] & 0x08;
+				}
 				return true;
 			};
 			description.SetPlayerIndex = [](void *pad, int index) { static_cast<VirtualPad *>(pad)->player = index; };
@@ -76,6 +82,8 @@ class VirtualPad
 		int rumble = 0;
 		int player = -1;
 		int led = -1;
+		int microphone_lamp = -1;
+		int microphone_silent = -1;
 
 	private:
 		SDL_JoystickID id = 0;

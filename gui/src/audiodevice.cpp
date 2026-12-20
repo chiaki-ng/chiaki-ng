@@ -297,6 +297,35 @@ void AudioDevice::Clear()
 		SDL_ClearAudioStream(stream);
 }
 
+void AudioDevice::Drop(size_t size)
+{
+	QMutexLocker locker(&mutex);
+	SDL_AudioSpec queued, played;
+	if(!stream || !SDL_GetAudioStreamFormat(stream, &queued, &played))
+		return;
+	// It comes out as the device takes it
+	const size_t frames = size / SDL_AUDIO_FRAMESIZE(queued) * played.freq / queued.freq;
+	size_t left = frames * SDL_AUDIO_FRAMESIZE(played);
+	std::array<uint8_t, 4096> data;
+	while(left > 0)
+	{
+		const int got = SDL_GetAudioStreamData(stream, data.data(), static_cast<int>(std::min(left, data.size())));
+		if(got <= 0)
+			return;
+		left -= got;
+	}
+}
+
+int AudioDevice::BufferMs() const
+{
+	QMutexLocker locker(&mutex);
+	SDL_AudioSpec spec = {};
+	int frames = 0;
+	if(!stream || !SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &spec, &frames) || spec.freq <= 0)
+		return 0;
+	return frames * 1000 / spec.freq;
+}
+
 bool AudioDevice::Queue(const void *data, size_t size)
 {
 	QMutexLocker locker(&mutex);
