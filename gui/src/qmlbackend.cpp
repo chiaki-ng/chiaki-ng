@@ -1014,8 +1014,12 @@ std::optional<RegisteredHost> QmlBackend::registeredHostOf(const PsnHost &psn_ho
         if (!host.GetDeviceUid().isEmpty() && host.GetDeviceUid() == psn_host.GetDuid())
             return host;
     }
-    if (settings->GetNicknameRegisteredHostRegistered(psn_host.GetName()))
-        return settings->GetNicknameRegisteredHost(psn_host.GetName());
+    if (settings->GetNicknameRegisteredHostRegistered(psn_host.GetName())) {
+        // One whose device id is known and differs is another console of the same name
+        const RegisteredHost named = settings->GetNicknameRegisteredHost(psn_host.GetName());
+        if (named.GetDeviceUid().isEmpty())
+            return named;
+    }
     return std::nullopt;
 }
 
@@ -1363,11 +1367,11 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 #endif
     });
 
-    connect(session, &StreamSession::LoginPINRequested, this, [this, connect_info](bool incorrect) {
-        const bool saved_pin_sent = incorrect && typed_pin.isEmpty() && !connect_info.initial_login_pin.isEmpty();
+    connect(session, &StreamSession::LoginPINRequested, this, [this](bool incorrect) {
+        const bool saved_pin_sent = incorrect && typed_pin.isEmpty() && !session_info.initial_login_pin.isEmpty();
         typed_pin.clear();
-        if (!connect_info.initial_login_pin.isEmpty() && incorrect == false) {
-            session->SetLoginPIN(connect_info.initial_login_pin);
+        if (!session_info.initial_login_pin.isEmpty() && incorrect == false) {
+            session->SetLoginPIN(session_info.initial_login_pin);
             return;
         }
         if (saved_pin_sent)
@@ -1968,6 +1972,8 @@ void QmlBackend::rememberTypedPin()
         if (!session || !session->IsConnected() || typed_pin != pin)
             return;
         typed_pin.clear();
+        // A reconnect may ask for it again
+        session_info.initial_login_pin = pin;
         for (RegisteredHost host : settings->GetRegisteredHosts()) {
             if (session_info.regist_key.isEmpty() || host.GetRPRegistKey() != session_info.regist_key)
                 continue;
@@ -1981,9 +1987,10 @@ void QmlBackend::rememberTypedPin()
 
 void QmlBackend::savedPinRefused()
 {
+    const QString refused = std::exchange(session_info.initial_login_pin, QString());
     for (RegisteredHost host : settings->GetRegisteredHosts()) {
         if (session_info.regist_key.isEmpty() || host.GetRPRegistKey() != session_info.regist_key
-                || host.GetConsolePin() != session_info.initial_login_pin)
+                || host.GetConsolePin() != refused)
             continue;
         qCInfo(chiakiGui) << "The console refused the saved login PIN, forgetting it";
         host.SetConsolePin(host, QString());
@@ -2299,7 +2306,7 @@ QVariantList QmlBackend::currentControllerMapping() const
 
 void QmlBackend::updateControllerMappings()
 {
-    if(SDL_WasInit(SDL_INIT_GAMECONTROLLER)==0)
+    if(SDL_WasInit(SDL_INIT_GAMEPAD)==0)
         return;
     QMap<QString,QString> controller_mappings = settings->GetControllerMappings();
     QStringList mapping_vidpids = controller_mappings.keys();
@@ -2314,10 +2321,10 @@ void QmlBackend::updateControllerMappings()
             QString guid = guids_to_update.at(j);
             if(!controller_mapping_original_controller_mappings.contains(guid))
             {
-                const SDL_JoystickGUID real_guid = SDL_JoystickGetGUIDFromString(guid.toUtf8().constData());
-                const char *mapping = SDL_GameControllerMappingForGUID(real_guid);
+                const SDL_GUID real_guid = SDL_StringToGUID(guid.toUtf8().constData());
+                char *mapping = SDL_GetGamepadMappingForGUID(real_guid);
                 QString original_controller_mapping(mapping);
-                SDL_free((char *)mapping);
+                SDL_free(mapping);
                 if(original_controller_mapping.isEmpty())
                 {
                     qCWarning(chiakiGui) << "Error retrieving controller mapping of GUID " << guid << "with error: " << SDL_GetError();
@@ -2327,7 +2334,7 @@ void QmlBackend::updateControllerMappings()
             }
             QString controller_mapping_to_add = controller_mappings.value(vidpid);
             controller_mapping_to_add.prepend(QString("%1,").arg(guid));
-            int result = SDL_GameControllerAddMapping(controller_mapping_to_add.toUtf8().constData());
+            int result = SDL_AddGamepadMapping(controller_mapping_to_add.toUtf8().constData());
             switch(result)
             {
                 case -1:
@@ -2430,7 +2437,7 @@ void QmlBackend::updateButton(int chiaki_button, QString physical_button, int ne
 
 void QmlBackend::controllerMappingUpdate(Controller *controller)
 {
-    if(SDL_WasInit(SDL_INIT_GAMECONTROLLER)==0)
+    if(SDL_WasInit(SDL_INIT_GAMEPAD)==0)
         return;
     if(controller_mapping_in_progress)
         return;
@@ -2442,10 +2449,10 @@ void QmlBackend::controllerMappingUpdate(Controller *controller)
         return;
     }
     controller_mapping_id = controller->GetDeviceID();
-    const char *mapping = SDL_GameControllerMapping(controller->GetController());
+    char *mapping = SDL_GetGamepadMapping(controller->GetController());
     QString original_controller_mapping(mapping);
     qCInfo(chiakiGui) << "Original controller mapping: " << original_controller_mapping;
-    SDL_free((char *)mapping);
+    SDL_free(mapping);
     if(original_controller_mapping.isEmpty())
     {
         qCWarning(chiakiGui) << "Error retrieving controller mapping " << SDL_GetError();
@@ -2511,13 +2518,13 @@ void QmlBackend::controllerMappingSelectButton()
 
 void QmlBackend::controllerMappingReset()
 {
-    if(!controller_mapping_original_controller_mappings.contains(controller_mapping_controller_guid) || SDL_WasInit(SDL_INIT_GAMECONTROLLER)==0 || !settings->GetControllerMappings().keys().contains(controller_mapping_controller_vid_pid))
+    if(!controller_mapping_original_controller_mappings.contains(controller_mapping_controller_guid) || SDL_WasInit(SDL_INIT_GAMEPAD)==0 || !settings->GetControllerMappings().keys().contains(controller_mapping_controller_vid_pid))
     {
         controllerMappingQuit();
         return;
     }
     settings->RemoveControllerMapping(controller_mapping_controller_vid_pid);
-    int result = SDL_GameControllerAddMapping(controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid).toUtf8().constData());
+    int result = SDL_AddGamepadMapping(controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid).toUtf8().constData());
     switch(result)
     {
         case -1:
@@ -2579,7 +2586,7 @@ void QmlBackend::controllerMappingApply()
     if(new_controller_mapping == controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid))
     {
         settings->RemoveControllerMapping(controller_mapping_controller_vid_pid);
-        int result = SDL_GameControllerAddMapping(controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid).toUtf8().constData());
+        int result = SDL_AddGamepadMapping(controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid).toUtf8().constData());
         switch(result)
         {
             case -1:
@@ -2846,15 +2853,22 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
 
 void QmlBackend::stopNatCheck()
 {
+    const bool running = nat_future.isRunning();
     nat_stop.request_stop();
     nat_future.waitForFinished();
     nat_run++;
+    if (running)
+        emit natTypeChecked(QString());
 }
 
 void QmlBackend::checkNatType()
 {
-    if (!core->IsOpen() || nat_future.isRunning())
+    if (nat_future.isRunning())
         return;
+    if (!core->IsOpen()) {
+        emit natTypeChecked(tr("Couldn't find out. Restart chiaki-ng and try again."));
+        return;
+    }
     nat_stop = {};
     nat_future = QtConcurrent::run([this, library = core.get(), run = nat_run, stop = nat_stop.token()] {
         const auto checked = library->Chiaki().play().nat_type(stop);
@@ -3331,7 +3345,6 @@ void QmlBackend::loadTitleTrophies(int index)
 void QmlBackend::listAccountConsoles(bool ps5)
 {
     stopAccountConsolesListing();
-    stopNatCheck();
     // The sign-in may only just have landed in Settings
     core->ReloadSignIn();
     account_consoles_stop = {};

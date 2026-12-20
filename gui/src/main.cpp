@@ -21,6 +21,7 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <qmlmainwindow.h>
 #include <QApplication>
 #include <QtTypes>
+#include <SDL3/SDL_main.h>
 
 #include <clicommands.h>
 
@@ -109,7 +110,8 @@ int real_main(int argc, char *argv[])
 
     SDL_SetHint(SDL_HINT_APP_NAME, "chiaki-ng");
 
-	if(SDL_Init(SDL_INIT_AUDIO) < 0)
+	SDL_SetMainReady();
+	if(!SDL_Init(SDL_INIT_AUDIO))
 	{
 		fprintf(stderr, "SDL Audio init failed: %s\n", SDL_GetError());
 		return 1;

@@ -8,7 +8,9 @@
 #include <QTimer>
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-#include <SDL.h>
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 #endif
 
 /* PS5 trigger effect documentation:
@@ -147,14 +149,15 @@ ControllerManager::ControllerManager(QObject *parent)
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	SDL_SetMainReady();
-	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
-	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
+	// Rumble, lights and motion on DualShock 4 and DualSense over Bluetooth
+	SDL_SetHint(SDL_HINT_JOYSTICK_ENHANCED_REPORTS, "1");
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-#if SDL_VERSION_ATLEAST(2, 29, 1)
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK, "0");
-#endif
-	if(SDL_Init(SDL_INIT_GAMECONTROLLER) < 0)
+	if(!SDL_Init(SDL_INIT_GAMEPAD))
 		return;
+	// One of these follows every report of every controller, and nothing here needs them
+	SDL_SetEventEnabled(SDL_EVENT_JOYSTICK_UPDATE_COMPLETE, false);
+	SDL_SetEventEnabled(SDL_EVENT_GAMEPAD_UPDATE_COMPLETE, false);
 
 	auto timer = new QTimer(this);
 	connect(timer, &QTimer::timeout, this, &ControllerManager::HandleEvents);
@@ -207,38 +210,49 @@ void ControllerManager::SetIsAppActive(bool active)
 void ControllerManager::SetButtonsByPos()
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+	if(buttons_by_position)
+		return;
+	buttons_by_position = true;
+	// A face button held right now is let go of under its other name
+	for(auto controller : std::as_const(open_controllers))
+	{
+		if(!controller->swapped_labels)
+			continue;
+		controller->state.state().buttons &= ~(CHIAKI_CONTROLLER_BUTTON_CROSS | CHIAKI_CONTROLLER_BUTTON_MOON
+				| CHIAKI_CONTROLLER_BUTTON_BOX | CHIAKI_CONTROLLER_BUTTON_PYRAMID);
+		emit controller->StateChanged();
+	}
 #endif
 }
 
 void ControllerManager::UpdateAvailableControllers()
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-	QSet<SDL_JoystickID> current_controllers;
-	for(int i=0; i<SDL_NumJoysticks(); i++)
+	QSet<int> current_controllers;
+	int count = 0;
+	SDL_JoystickID *gamepads = SDL_GetGamepads(&count);
+	for(int i = 0; gamepads && i < count; i++)
 	{
-		if(!SDL_IsGameController(i))
-			continue;
-
 		// We'll try to identify pads with Motion Control
-		SDL_JoystickGUID guid = SDL_JoystickGetDeviceGUID(i);
+		SDL_GUID guid = SDL_GetJoystickGUIDForID(gamepads[i]);
 		char guid_str[256];
-		SDL_JoystickGetGUIDString(guid, guid_str, sizeof(guid_str));
+		SDL_GUIDToString(guid, guid_str, sizeof(guid_str));
 
 		if(chiaki_motion_controller_guids.contains(guid_str))
 		{
-			SDL_Joystick *joy = SDL_JoystickOpen(i);
+			SDL_Joystick *joy = SDL_OpenJoystick(gamepads[i]);
 			if(joy)
 			{
-				bool no_buttons = SDL_JoystickNumButtons(joy) == 0;
-				SDL_JoystickClose(joy);
+				bool no_buttons = SDL_GetNumJoystickButtons(joy) == 0;
+				SDL_CloseJoystick(joy);
 				if(no_buttons)
 					continue;
 			}
 		}
 
-		current_controllers.insert(SDL_JoystickGetDeviceInstanceID(i));
+		current_controllers.insert(static_cast<int>(gamepads[i]));
 	}
+	SDL_free(gamepads);
 
 	if(current_controllers != available_controllers)
 	{
@@ -261,30 +275,30 @@ void ControllerManager::HandleEvents()
 	{
 		switch(event.type)
 		{
-			case SDL_JOYDEVICEADDED:
-			case SDL_JOYDEVICEREMOVED:
+			case SDL_EVENT_JOYSTICK_ADDED:
+			case SDL_EVENT_JOYSTICK_REMOVED:
 				UpdateAvailableControllers();
 				break;
-			case SDL_AUDIODEVICEADDED:
+			case SDL_EVENT_AUDIO_DEVICE_ADDED:
 				// a DualSense's haptics audio device can appear well after the controller
-				if(!event.adevice.iscapture)
+				if(!event.adevice.recording)
 				{
-					const char *name = SDL_GetAudioDeviceName(static_cast<int>(event.adevice.which), 0);
+					const char *name = SDL_GetAudioDeviceName(event.adevice.which);
 					emit AudioOutputDeviceAdded(name ? QString::fromUtf8(name) : QString());
 				}
 				break;
-			case SDL_JOYAXISMOTION:
-			case SDL_JOYBUTTONDOWN:
-			case SDL_JOYBUTTONUP:
-			case SDL_JOYHATMOTION:
-			case SDL_CONTROLLERBUTTONUP:
-			case SDL_CONTROLLERBUTTONDOWN:
-			case SDL_CONTROLLERAXISMOTION:
-#if not defined(CHIAKI_ENABLE_SETSU) and SDL_VERSION_ATLEAST(2, 0, 14)
-			case SDL_CONTROLLERSENSORUPDATE:
-			case SDL_CONTROLLERTOUCHPADDOWN:
-			case SDL_CONTROLLERTOUCHPADMOTION:
-			case SDL_CONTROLLERTOUCHPADUP:
+			case SDL_EVENT_JOYSTICK_AXIS_MOTION:
+			case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+			case SDL_EVENT_JOYSTICK_BUTTON_UP:
+			case SDL_EVENT_JOYSTICK_HAT_MOTION:
+			case SDL_EVENT_GAMEPAD_BUTTON_UP:
+			case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+			case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+#if not defined(CHIAKI_ENABLE_SETSU)
+			case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+			case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+			case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+			case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
 #endif
 				if(joystick_allow_background_events || is_app_active)
 					ControllerEvent(event);
@@ -297,42 +311,40 @@ void ControllerManager::HandleEvents()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 void ControllerManager::ControllerEvent(SDL_Event event)
 {
-	int device_id;
+	SDL_JoystickID device_id;
 	bool start_updating_mapping = false;
 	switch(event.type)
 	{
-		case SDL_CONTROLLERBUTTONDOWN:
-			device_id = event.cbutton.which;
+		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+			device_id = event.gbutton.which;
 			break;
-		case SDL_CONTROLLERBUTTONUP:
-			device_id = event.cbutton.which;
+		case SDL_EVENT_GAMEPAD_BUTTON_UP:
+			device_id = event.gbutton.which;
 			break;
-		case SDL_CONTROLLERAXISMOTION:
-			device_id = event.caxis.which;
+		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+			device_id = event.gaxis.which;
 			break;
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-		case SDL_CONTROLLERSENSORUPDATE:
-			device_id = event.csensor.which;
+		case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+			device_id = event.gsensor.which;
 			break;
-		case SDL_CONTROLLERTOUCHPADDOWN:
-			device_id = event.ctouchpad.which;
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+			device_id = event.gtouchpad.which;
 			break;
-		case SDL_CONTROLLERTOUCHPADMOTION:
-		case SDL_CONTROLLERTOUCHPADUP:
-			device_id = event.ctouchpad.which;
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+			device_id = event.gtouchpad.which;
 			break;
-#endif
-		case SDL_JOYAXISMOTION:
+		case SDL_EVENT_JOYSTICK_AXIS_MOTION:
 			device_id = event.jaxis.which;
 			break;
-		case SDL_JOYBUTTONDOWN:
+		case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
 			start_updating_mapping = true;
 			device_id = event.jbutton.which;
 			break;
-		case SDL_JOYBUTTONUP:
+		case SDL_EVENT_JOYSTICK_BUTTON_UP:
 			device_id = event.jbutton.which;
 			break;
-		case SDL_JOYHATMOTION:
+		case SDL_EVENT_JOYSTICK_HAT_MOTION:
 			start_updating_mapping = true;
 			device_id = event.jhat.which;
 			break;
@@ -389,39 +401,31 @@ Controller::Controller(int device_id, ControllerManager *manager)
 	state.set_idle();
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-	controller = nullptr;
-	for(int i=0; i<SDL_NumJoysticks(); i++)
-	{
-		if(SDL_JoystickGetDeviceInstanceID(i) == device_id)
-		{
-			controller = SDL_GameControllerOpen(i);
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-			if(SDL_GameControllerHasSensor(controller, SDL_SENSOR_ACCEL))
-				SDL_GameControllerSetSensorEnabled(controller, SDL_SENSOR_ACCEL, SDL_TRUE);
-			if(SDL_GameControllerHasSensor(controller, SDL_SENSOR_GYRO))
-				SDL_GameControllerSetSensorEnabled(controller, SDL_SENSOR_GYRO, SDL_TRUE);
-#endif
-			has_led = SDL_GameControllerHasLED(controller);
-			auto controller_id = QPair<uint16_t, uint16_t>(SDL_GameControllerGetVendor(controller), SDL_GameControllerGetProduct(controller));
-			is_dualsense = chiaki_dualsense_controller_ids.contains(controller_id);
-			is_handheld = chiaki_handheld_controller_ids.contains(controller_id);
-			is_dualsense_edge = chiaki_dualsense_edge_controller_ids.contains(controller_id);
-			firmware_version = SDL_GameControllerGetFirmwareVersion(controller);
-			SDL_Joystick *js = SDL_GameControllerGetJoystick(controller);
-			SDL_JoystickGUID guid = SDL_JoystickGetGUID(js);
-			auto guid_controller_id = QPair<uint16_t, uint16_t>(0, 0);
-			uint16_t guid_version = 0;
-			SDL_GetJoystickGUIDInfo(guid, &guid_controller_id.first, &guid_controller_id.second, &guid_version, NULL);
+	controller = SDL_OpenGamepad(static_cast<SDL_JoystickID>(device_id));
+	if(!controller)
+		return;
+	if(SDL_GamepadHasSensor(controller, SDL_SENSOR_ACCEL))
+		SDL_SetGamepadSensorEnabled(controller, SDL_SENSOR_ACCEL, true);
+	if(SDL_GamepadHasSensor(controller, SDL_SENSOR_GYRO))
+		SDL_SetGamepadSensorEnabled(controller, SDL_SENSOR_GYRO, true);
+	has_led = SDL_GetBooleanProperty(SDL_GetGamepadProperties(controller), SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, false);
+	swapped_labels = SDL_GetGamepadButtonLabel(controller, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B;
+	auto controller_id = QPair<uint16_t, uint16_t>(SDL_GetGamepadVendor(controller), SDL_GetGamepadProduct(controller));
+	is_dualsense = chiaki_dualsense_controller_ids.contains(controller_id);
+	is_handheld = chiaki_handheld_controller_ids.contains(controller_id);
+	is_dualsense_edge = chiaki_dualsense_edge_controller_ids.contains(controller_id);
+	firmware_version = SDL_GetGamepadFirmwareVersion(controller);
+	SDL_GUID guid = SDL_GetJoystickGUID(SDL_GetGamepadJoystick(controller));
+	auto guid_controller_id = QPair<uint16_t, uint16_t>(0, 0);
+	uint16_t guid_version = 0;
+	SDL_GetJoystickGUIDInfo(guid, &guid_controller_id.first, &guid_controller_id.second, &guid_version, NULL);
 #ifdef Q_OS_MACOS
-			is_steam_virtual = (guid_version == 0 && chiaki_steam_virtual_controller_ids.contains(guid_controller_id));
-			is_steam_virtual_unmasked = (guid_version == 0 && chiaki_steam_virtual_controller_ids.contains(controller_id));
+	is_steam_virtual = (guid_version == 0 && chiaki_steam_virtual_controller_ids.contains(guid_controller_id));
+	is_steam_virtual_unmasked = (guid_version == 0 && chiaki_steam_virtual_controller_ids.contains(controller_id));
 #else
-			is_steam_virtual = chiaki_steam_virtual_controller_ids.contains(guid_controller_id);
-			is_steam_virtual_unmasked = chiaki_steam_virtual_controller_ids.contains(controller_id);
+	is_steam_virtual = chiaki_steam_virtual_controller_ids.contains(guid_controller_id);
+	is_steam_virtual_unmasked = chiaki_steam_virtual_controller_ids.contains(controller_id);
 #endif
-			break;
-		}
-	}
 #endif
 }
 
@@ -429,13 +433,13 @@ Controller::~Controller()
 {
 	Q_ASSERT(ref == 0);
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-	if(controller && SDL_WasInit(SDL_INIT_GAMECONTROLLER)!=0)
+	if(controller && SDL_WasInit(SDL_INIT_GAMEPAD)!=0)
 	{
 		// Clear trigger effects, SDL doesn't do it automatically
 		const uint8_t clear_effect[10] = { 0 };
 		this->SetTriggerEffects(0x05, clear_effect, 0x05, clear_effect);
 		this->SetRumble(0,0);
-		SDL_GameControllerClose(controller);
+		SDL_CloseGamepad(controller);
 	}
 #endif
 }
@@ -460,50 +464,48 @@ void Controller::UpdateState(SDL_Event event)
 {
 	switch(event.type)
 	{
-		case SDL_JOYAXISMOTION:
+		case SDL_EVENT_JOYSTICK_AXIS_MOTION:
 			if(updating_mapping_button && enable_analog_stick_mapping)
 			{
 				emit NewButtonMapping(QString("a%1").arg(QString::number(event.jaxis.axis)));
 				updating_mapping_button = false;
 			}
 			return;
-		case SDL_JOYBUTTONDOWN:
+		case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
 			if(updating_mapping_button)
 			{
 				emit NewButtonMapping(QString("b%1").arg(QString::number(event.jbutton.button)));
 				updating_mapping_button = false;
 			}
 			return;
-		case SDL_JOYBUTTONUP:
+		case SDL_EVENT_JOYSTICK_BUTTON_UP:
 			return;
-		case SDL_JOYHATMOTION:
+		case SDL_EVENT_JOYSTICK_HAT_MOTION:
 			if(updating_mapping_button)
 			{
 				emit NewButtonMapping(QString("h%1.%2").arg(QString::number(event.jhat.hat)).arg(QString::number(event.jhat.value)));
 				updating_mapping_button = false;
 			}
 			return;
-		case SDL_CONTROLLERBUTTONDOWN:
-		case SDL_CONTROLLERBUTTONUP:
-			if(!HandleButtonEvent(event.cbutton))
+		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+		case SDL_EVENT_GAMEPAD_BUTTON_UP:
+			if(!HandleButtonEvent(event.gbutton))
 				return;
 			break;
-		case SDL_CONTROLLERAXISMOTION:
-			if(!HandleAxisEvent(event.caxis))
+		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+			if(!HandleAxisEvent(event.gaxis))
 				return;
 			break;
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-		case SDL_CONTROLLERSENSORUPDATE:
-			if(!HandleSensorEvent(event.csensor))
+		case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+			if(!HandleSensorEvent(event.gsensor))
 				return;
 			break;
-		case SDL_CONTROLLERTOUCHPADDOWN:
-		case SDL_CONTROLLERTOUCHPADMOTION:
-		case SDL_CONTROLLERTOUCHPADUP:
-			if(!HandleTouchpadEvent(event.ctouchpad))
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+			if(!HandleTouchpadEvent(event.gtouchpad))
 				return;
 			break;
-#endif
 		default:
 			return;
 
@@ -512,101 +514,112 @@ void Controller::UpdateState(SDL_Event event)
 	manager->moved = true;
 }
 
-inline bool Controller::HandleButtonEvent(SDL_ControllerButtonEvent event) {
+inline bool Controller::HandleButtonEvent(SDL_GamepadButtonEvent event) {
 	ChiakiControllerButton ps_btn;
-	switch(event.button)
+	uint8_t button = event.button;
+	// SDL names the face buttons by position; by label a Nintendo controller has them the other way around
+	if(swapped_labels && !manager->buttons_by_position)
 	{
-		case SDL_CONTROLLER_BUTTON_A:
+		switch(button)
+		{
+			case SDL_GAMEPAD_BUTTON_SOUTH: button = SDL_GAMEPAD_BUTTON_EAST; break;
+			case SDL_GAMEPAD_BUTTON_EAST: button = SDL_GAMEPAD_BUTTON_SOUTH; break;
+			case SDL_GAMEPAD_BUTTON_WEST: button = SDL_GAMEPAD_BUTTON_NORTH; break;
+			case SDL_GAMEPAD_BUTTON_NORTH: button = SDL_GAMEPAD_BUTTON_WEST; break;
+			default: break;
+		}
+	}
+	switch(button)
+	{
+		case SDL_GAMEPAD_BUTTON_SOUTH:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_CROSS;
 			break;
-		case SDL_CONTROLLER_BUTTON_B:
+		case SDL_GAMEPAD_BUTTON_EAST:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_MOON;
 			break;
-		case SDL_CONTROLLER_BUTTON_X:
+		case SDL_GAMEPAD_BUTTON_WEST:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_BOX;
 			break;
-		case SDL_CONTROLLER_BUTTON_Y:
+		case SDL_GAMEPAD_BUTTON_NORTH:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_PYRAMID;
 			break;
-		case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+		case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT;
 			break;
-		case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+		case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT;
 			break;
-		case SDL_CONTROLLER_BUTTON_DPAD_UP:
+		case SDL_GAMEPAD_BUTTON_DPAD_UP:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_DPAD_UP;
 			break;
-		case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+		case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN;
 			break;
-		case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+		case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_L1;
 			break;
-		case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+		case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_R1;
 			break;
-		case SDL_CONTROLLER_BUTTON_LEFTSTICK:
+		case SDL_GAMEPAD_BUTTON_LEFT_STICK:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_L3;
 			break;
-		case SDL_CONTROLLER_BUTTON_RIGHTSTICK:
+		case SDL_GAMEPAD_BUTTON_RIGHT_STICK:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_R3;
 			break;
-		case SDL_CONTROLLER_BUTTON_START:
+		case SDL_GAMEPAD_BUTTON_START:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_OPTIONS;
 			break;
-		case SDL_CONTROLLER_BUTTON_BACK:
+		case SDL_GAMEPAD_BUTTON_BACK:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_SHARE;
 			break;
-		case SDL_CONTROLLER_BUTTON_GUIDE:
+		case SDL_GAMEPAD_BUTTON_GUIDE:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_PS;
 			break;
-		case SDL_CONTROLLER_BUTTON_MISC1:
-			if(event.type == SDL_CONTROLLERBUTTONUP)
+		case SDL_GAMEPAD_BUTTON_MISC1:
+			if(event.type == SDL_EVENT_GAMEPAD_BUTTON_UP)
 				emit MicButtonPush();
 			return false;
-		case SDL_CONTROLLER_BUTTON_PADDLE1:
+		case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1:
 			return false;
-		case SDL_CONTROLLER_BUTTON_PADDLE2:
+		case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1:
 			return false;
-		case SDL_CONTROLLER_BUTTON_PADDLE3:
+		case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2:
 			return false;
-		case SDL_CONTROLLER_BUTTON_PADDLE4:
+		case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2:
 			return false;
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-		case SDL_CONTROLLER_BUTTON_TOUCHPAD:
+		case SDL_GAMEPAD_BUTTON_TOUCHPAD:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 			break;
-#endif
 		default:
 			return false;
 		}
-	if(event.type == SDL_CONTROLLERBUTTONDOWN)
+	if(event.down)
 		state.state().buttons |= ps_btn;
 	else
 		state.state().buttons &= ~ps_btn;
 	return true;
 }
 
-inline bool Controller::HandleAxisEvent(SDL_ControllerAxisEvent event) {
+inline bool Controller::HandleAxisEvent(SDL_GamepadAxisEvent event) {
 	switch(event.axis)
 	{
-		case SDL_CONTROLLER_AXIS_TRIGGERLEFT:
+		case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
 			state.state().l2 = (uint8_t)(event.value >> 7);
 			break;
-		case SDL_CONTROLLER_AXIS_TRIGGERRIGHT:
+		case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
 			state.state().r2 = (uint8_t)(event.value >> 7);
 			break;
-		case SDL_CONTROLLER_AXIS_LEFTX:
+		case SDL_GAMEPAD_AXIS_LEFTX:
 			state.state().left_x = event.value;
 			break;
-		case SDL_CONTROLLER_AXIS_LEFTY:
+		case SDL_GAMEPAD_AXIS_LEFTY:
 			state.state().left_y = event.value;
 			break;
-		case SDL_CONTROLLER_AXIS_RIGHTX:
+		case SDL_GAMEPAD_AXIS_RIGHTX:
 			state.state().right_x = event.value;
 			break;
-		case SDL_CONTROLLER_AXIS_RIGHTY:
+		case SDL_GAMEPAD_AXIS_RIGHTY:
 			state.state().right_y = event.value;
 			break;
 		default:
@@ -615,8 +628,7 @@ inline bool Controller::HandleAxisEvent(SDL_ControllerAxisEvent event) {
 	return true;
 }
 
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-inline bool Controller::HandleSensorEvent(SDL_ControllerSensorEvent event)
+inline bool Controller::HandleSensorEvent(SDL_GamepadSensorEvent event)
 {
 	float accel_x, accel_y, accel_z, gyro_x, gyro_y, gyro_z;
 	switch(event.sensor)
@@ -626,41 +638,41 @@ inline bool Controller::HandleSensorEvent(SDL_ControllerSensorEvent event)
 			accel_y = event.data[1] / SDL_STANDARD_GRAVITY;
 			accel_z = event.data[2] / SDL_STANDARD_GRAVITY;
 			real_accel = AccelZero::active({accel_x, accel_y, accel_z}, true);
-			orientation_tracker.update({state.state().gyro_x, state.state().gyro_y, state.state().gyro_z}, {accel_x, accel_y, accel_z}, accel_zero, static_cast<uint32_t>(event.timestamp * 1000));
+			orientation_tracker.update({state.state().gyro_x, state.state().gyro_y, state.state().gyro_z}, {accel_x, accel_y, accel_z}, accel_zero, static_cast<uint32_t>(SDL_NS_TO_US(event.timestamp)));
 			break;
 		case SDL_SENSOR_GYRO:
 			gyro_x = event.data[0];
 			gyro_y = event.data[1];
 			gyro_z = event.data[2];
-			orientation_tracker.update({gyro_x, gyro_y, gyro_z}, {state.state().accel_x, state.state().accel_y, state.state().accel_z}, static_cast<uint32_t>(event.timestamp * 1000));
+			orientation_tracker.update({gyro_x, gyro_y, gyro_z}, {state.state().accel_x, state.state().accel_y, state.state().accel_z}, static_cast<uint32_t>(SDL_NS_TO_US(event.timestamp)));
 			break;
 		default:
 			return false;
 	}
-	last_motion_timestamp = event.timestamp * 1000;
+	last_motion_timestamp = static_cast<uint32_t>(SDL_NS_TO_US(event.timestamp));
 	orientation_tracker.apply(state.state());
 	return true;
 }
 
-inline bool Controller::HandleTouchpadEvent(SDL_ControllerTouchpadEvent event)
+inline bool Controller::HandleTouchpadEvent(SDL_GamepadTouchpadEvent event)
 {
 	auto key = qMakePair(event.touchpad, event.finger);
 	bool exists = touch_ids.contains(key);
 	uint8_t chiaki_id;
 	switch(event.type)
 	{
-		case SDL_CONTROLLERTOUCHPADDOWN:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
 			if(touch_ids.size() >= CHIAKI_CONTROLLER_TOUCHES_MAX)
 				return false;
 			chiaki_id = chiaki_touch_id(state.start_touch(event.x * PS_TOUCHPAD_MAXX, event.y * PS_TOUCHPAD_MAXY));
 			touch_ids.insert(key, chiaki_id);
 			break;
-		case SDL_CONTROLLERTOUCHPADMOTION:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
 			if(!exists)
 				return false;
 			state.move_touch(touch_ids[key], event.x * PS_TOUCHPAD_MAXX, event.y * PS_TOUCHPAD_MAXY);
 			break;
-		case SDL_CONTROLLERTOUCHPADUP:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
 			if(!exists)
 				return false;
 			state.stop_touch(touch_ids[key]);
@@ -671,7 +683,6 @@ inline bool Controller::HandleTouchpadEvent(SDL_ControllerTouchpadEvent event)
 	}
 	return true;
 }
-#endif
 #endif
 
 void Controller::Ref()
@@ -691,7 +702,7 @@ void Controller::Unref()
 bool Controller::IsConnected()
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-	return controller && SDL_GameControllerGetAttached(controller);
+	return controller && SDL_GamepadConnected(controller);
 #else
 	return false;
 #endif
@@ -711,8 +722,8 @@ QString Controller::GetType()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return QString();
-	SDL_Joystick *js = SDL_GameControllerGetJoystick(controller);
-	return QString("%1").arg(SDL_JoystickName(js));
+	SDL_Joystick *js = SDL_GetGamepadJoystick(controller);
+	return QString("%1").arg(SDL_GetJoystickName(js));
 #else
 	return QString();
 #endif
@@ -723,8 +734,8 @@ bool Controller::IsPS()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return false;
-	SDL_GameControllerType type = SDL_GameControllerGetType(controller);
-	if(type == SDL_CONTROLLER_TYPE_PS3 || type == SDL_CONTROLLER_TYPE_PS4 || type == SDL_CONTROLLER_TYPE_PS5)
+	SDL_GamepadType type = SDL_GetGamepadType(controller);
+	if(type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5)
 		return true;
 	else
 		return false;
@@ -738,10 +749,10 @@ QString Controller::GetGUIDString()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return QString();
-	SDL_Joystick *js = SDL_GameControllerGetJoystick(controller);
+	SDL_Joystick *js = SDL_GetGamepadJoystick(controller);
 	char guid_str[256];
-	SDL_JoystickGUID guid = SDL_JoystickGetGUID(js);
-	SDL_JoystickGetGUIDString(guid, guid_str, sizeof(guid_str));
+	SDL_GUID guid = SDL_GetJoystickGUID(js);
+	SDL_GUIDToString(guid, guid_str, sizeof(guid_str));
 	return QString("%1").arg(guid_str);
 #else
 	return QString();
@@ -753,11 +764,11 @@ QString Controller::GetName()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return QString();
-	SDL_Joystick *js = SDL_GameControllerGetJoystick(controller);
-	SDL_JoystickGUID guid = SDL_JoystickGetGUID(js);
+	SDL_Joystick *js = SDL_GetGamepadJoystick(controller);
+	SDL_GUID guid = SDL_GetJoystickGUID(js);
 	char guid_str[256];
-	SDL_JoystickGetGUIDString(guid, guid_str, sizeof(guid_str));
-	return QString("%1 (%2)").arg(SDL_JoystickName(js), guid_str);
+	SDL_GUIDToString(guid, guid_str, sizeof(guid_str));
+	return QString("%1 (%2)").arg(SDL_GetJoystickName(js), guid_str);
 #else
 	return QString();
 #endif
@@ -768,7 +779,7 @@ QString Controller::GetVIDPIDString()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return QString();
-	QString vid_pid = QString("0x%1:0x%2").arg(SDL_GameControllerGetVendor(controller), 4, 16, QChar('0')).arg(SDL_GameControllerGetProduct(controller), 4, 16, QChar('0'));
+	QString vid_pid = QString("0x%1:0x%2").arg(SDL_GetGamepadVendor(controller), 4, 16, QChar('0')).arg(SDL_GetGamepadProduct(controller), 4, 16, QChar('0'));
 	return vid_pid;
 #else
 	return QString();
@@ -782,8 +793,8 @@ ChiakiControllerState Controller::GetState()
 
 bool Controller::HasMotionSensors()
 {
-#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && SDL_VERSION_ATLEAST(2, 0, 14)
-	return controller && SDL_GameControllerHasSensor(controller, SDL_SENSOR_GYRO);
+#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+	return controller && SDL_GamepadHasSensor(controller, SDL_SENSOR_GYRO);
 #else
 	return false;
 #endif
@@ -791,8 +802,8 @@ bool Controller::HasMotionSensors()
 
 bool Controller::HasTouchpad()
 {
-#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && SDL_VERSION_ATLEAST(2, 0, 14)
-	return controller && SDL_GameControllerGetNumTouchpads(controller) > 0;
+#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+	return controller && SDL_GetNumGamepadTouchpads(controller) > 0;
 #else
 	return false;
 #endif
@@ -803,20 +814,12 @@ bool Controller::IsWireless()
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return false;
-	SDL_Joystick *joystick = SDL_GameControllerGetJoystick(controller);
+	SDL_Joystick *joystick = SDL_GetGamepadJoystick(controller);
 	if(!joystick)
 		return false;
-	// a battery level means it runs on battery; wired and unknown don't rule out a cable
-	switch(SDL_JoystickCurrentPowerLevel(joystick))
-	{
-		case SDL_JOYSTICK_POWER_EMPTY:
-		case SDL_JOYSTICK_POWER_LOW:
-		case SDL_JOYSTICK_POWER_MEDIUM:
-		case SDL_JOYSTICK_POWER_FULL:
-			return true;
-		default:
-			return false;
-	}
+	// Running on battery means there is no cable; charging and unknown don't rule one out
+	return SDL_GetJoystickConnectionState(joystick) == SDL_JOYSTICK_CONNECTION_WIRELESS
+		&& SDL_GetJoystickPowerInfo(joystick, nullptr) == SDL_POWERSTATE_ON_BATTERY;
 #else
 	return false;
 #endif
@@ -848,7 +851,7 @@ void Controller::SetDualSenseRumble(uint8_t left, uint8_t right)
 	state.rgucUnknown1[4] = manager->GetDualSenseIntensity();
 	state.ucEnableBits2 |= 0x40;
 	state.ucEnableBits1 |= 0x02;
-	SDL_GameControllerSendEffect(controller, &state, sizeof(state));
+	SDL_SendGamepadEffect(controller, &state, sizeof(state));
 #endif
 }
 
@@ -860,7 +863,7 @@ void Controller::SetRumble(uint8_t left, uint8_t right)
 	if(is_dualsense || is_dualsense_edge)
 		SetDualSenseRumble(left, right);
 	else
-		SDL_GameControllerRumble(controller, (uint16_t)left << 8, (uint16_t)right << 8, 5000);
+		SDL_RumbleGamepad(controller, (uint16_t)left << 8, (uint16_t)right << 8, 5000);
 #endif
 }
 
@@ -869,7 +872,7 @@ void Controller::ChangeLEDColor(const uint8_t *led_color)
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller || !has_led)
 		return;
-	SDL_GameControllerSetLED(controller, led_color[0], led_color[1], led_color[2]);
+	SDL_SetGamepadLED(controller, led_color[0], led_color[1], led_color[2]);
 #endif
 }
 
@@ -878,7 +881,7 @@ void Controller::ChangePlayerIndex(const uint8_t player_index)
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
 		return;
-	SDL_GameControllerSetPlayerIndex(controller, player_index);
+	SDL_SetGamepadPlayerIndex(controller, player_index);
 #endif
 }
 
@@ -896,7 +899,7 @@ void Controller::SetTriggerEffects(uint8_t type_left, const uint8_t *data_left, 
 	SDL_memcpy(state.rgucLeftTriggerEffect + 1, data_left, 10);
 	state.rgucRightTriggerEffect[0] = type_right;
 	SDL_memcpy(state.rgucRightTriggerEffect + 1, data_right, 10);
-	SDL_GameControllerSendEffect(controller, &state, sizeof(state));
+	SDL_SendGamepadEffect(controller, &state, sizeof(state));
 #endif
 }
 
@@ -918,7 +921,7 @@ void Controller::SetDualsenseMic(bool on)
 		state.ucMicLightMode = 0x00;
 		state.ucAudioMuteBits = 0x00;
 	}
-	SDL_GameControllerSendEffect(controller, &state, sizeof(state));
+	SDL_SendGamepadEffect(controller, &state, sizeof(state));
 #endif
 }
 
@@ -935,11 +938,11 @@ bool Controller::SetWaveformMode(bool enabled)
 	if(enabled)
 	{
 		const auto probe = DualSenseWave::Command(0);
-		if(SDL_GameControllerSendEffect(controller, probe.data(), static_cast<int>(probe.size())) != 0)
+		if(!SDL_SendGamepadEffect(controller, probe.data(), static_cast<int>(probe.size())))
 			return false;
 	}
 	const auto command = DualSenseWave::Command(enabled ? 1 : 2);
-	return SDL_GameControllerSendEffect(controller, command.data(), static_cast<int>(command.size())) == 0;
+	return SDL_SendGamepadEffect(controller, command.data(), static_cast<int>(command.size()));
 #else
 	(void)enabled;
 	return false;
@@ -950,7 +953,7 @@ bool Controller::SendWaveform(const uint8_t *report, size_t size)
 {
 #if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && defined(CHIAKI_DUALSENSE_BT_HAPTICS)
 	// Refused while the controller has no room for another report; the caller tries again
-	return controller && SDL_GameControllerSendEffect(controller, report, static_cast<int>(size)) == 0;
+	return controller && SDL_SendGamepadEffect(controller, report, static_cast<int>(size));
 #else
 	(void)report;
 	(void)size;
@@ -966,7 +969,7 @@ void Controller::SetHapticRumble(uint16_t left, uint16_t right)
 	if(is_dualsense || is_dualsense_edge)
 		SetDualSenseRumble(left >> 8, right >> 8);
 	else
-		SDL_GameControllerRumble(controller, left, right, 5000);
+		SDL_RumbleGamepad(controller, left, right, 5000);
 #endif
 }
 

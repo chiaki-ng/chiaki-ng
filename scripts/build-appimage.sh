@@ -22,7 +22,7 @@ appdir=${1:-`pwd`/appimage/appdir}
 rm -rf appimage && mkdir -p appimage
 
 scripts/build-ffmpeg.sh appimage
-scripts/build-sdl2-compat.sh appimage
+scripts/build-sdl3.sh appimage
 scripts/build-libplacebo.sh appimage
 scripts/build-hidapi.sh appimage
 
@@ -42,27 +42,6 @@ ninja -C build_appimage
 ctest --test-dir build_appimage --output-on-failure
 
 DESTDIR="${appdir}" ninja -C build_appimage install
-
-# linuxdeploy does not reliably pick up libSDL3 when it is only required through
-# the packaged sdl2-compat shim. Stage both SDL runtimes explicitly so the
-# resulting AppImage can load the controller backend without host SDL3.
-mkdir -p "${appdir}/usr/lib"
-shopt -s nullglob
-SDL_LIB_DIRS=(
-    "$(pwd)"/appimage/SDL3-*/build
-    "$(pwd)"/appimage/sdl2-compat-*/build
-)
-shopt -u nullglob
-if [ "${#SDL_LIB_DIRS[@]}" -eq 0 ]; then
-    echo "Failed to locate SDL build directories for AppImage staging" >&2
-    exit 1
-fi
-while IFS= read -r -d '' sdl_lib; do
-    cp -a "${sdl_lib}" "${appdir}/usr/lib/"
-done < <(find "${SDL_LIB_DIRS[@]}" \
-    -type f,l \
-    \( -name 'libSDL2*.so*' -o -name 'libSDL3*.so*' \) \
-    -print0 2>/dev/null)
 
 cd appimage
 
@@ -100,14 +79,11 @@ done
     --exclude-library='libvulkan*' \
     --output appimage
 
-# sdl2-compat must find the bundled SDL3 before any copy on the host
-for sdl2_lib in "${appdir}"/usr/lib/libSDL2-2.0.so.0*; do
-    sdl2_rpath="$(readelf -d "${sdl2_lib}" | grep -E 'R(UN)?PATH' || true)"
-    if [[ "${sdl2_rpath}" != *'$ORIGIN'* || "${sdl2_rpath}" == *'/usr/'* ]]; then
-        echo "${sdl2_lib} doesn't search its own directory first for SDL3: ${sdl2_rpath}" >&2
-        exit 1
-    fi
-done
+# The host may have no SDL3, or one without the DualSense patch
+if [ ! -f "${appdir}/usr/lib/libSDL3.so.0" ]; then
+    echo "libSDL3 isn't bundled" >&2
+    exit 1
+fi
 
 # NSS must load its modules from the AppImage, not from the host
 for nss_module in libsoftokn3.so libfreebl3.so libfreeblpriv3.so libnssckbi.so; do

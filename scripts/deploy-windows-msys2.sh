@@ -109,17 +109,10 @@ while [[ ${#queue[@]} -gt 0 ]]; do
     done <<< "$dependencies"
 done
 
-# Ensure SDL3 is bundled even if ldd/Qt doesn't list it.
-shopt -s nullglob
-for dll_dir in "$msys_prefix/bin" "/clangarm64/bin" "$msys_prefix/mingw64/bin"; do
-    for sdl3 in "$dll_dir"/SDL3*.dll; do
-        if [[ -f "$sdl3" ]]; then
-            echo "Staging SDL3 runtime $sdl3"
-            cp "$sdl3" "$output_dir/"
-        fi
-    done
-done
-shopt -u nullglob
+if [[ ! -f "$output_dir/SDL3.dll" ]]; then
+    echo "error: SDL3.dll wasn't found for $exe_path" >&2
+    exit 1
+fi
 
 windeployqt6.exe --no-translations --qmldir="$qml_dir" "$output_dir/$(basename "$exe_path")"
 

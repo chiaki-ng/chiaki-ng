@@ -19,6 +19,7 @@ jobs:
       VCPKG_INSTALLED_DIR: ./vcpkg_installed/
       dep_folder: deps
       libplacebo_tag: v7.387.0
+      sdl3_tag: 3.4.18
       QT_VERSION: "6.12.*"
 
     defaults:
@@ -91,6 +92,28 @@ jobs:
           Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-winarm64-gpl-shared-9.0.zip" -OutFile ".\ffmpeg-n9.0-latest-winarm64-gpl-shared-9.0.zip"
           Expand-Archive -LiteralPath "ffmpeg-n9.0-latest-winarm64-gpl-shared-9.0.zip" -DestinationPath "."
           Rename-Item "ffmpeg-n9.0-latest-winarm64-gpl-shared-9.0" "${{ env.dep_folder }}"
+
+      - name: Build SDL3
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/libsdl-org/SDL/releases/download/release-${{ env.sdl3_tag }}/SDL3-${{ env.sdl3_tag }}.tar.gz" -OutFile SDL3.tar.gz
+          tar -xf SDL3.tar.gz
+          cd SDL3-${{ env.sdl3_tag }}
+          git apply --ignore-whitespace --verbose -p1 ../scripts/flatpak/sdl3-dualsense-waveform.patch
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake `
+          -DCMAKE_BUILD_TYPE=Release `
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}\${{ env.dep_folder }}" `
+          -DSDL_TESTS=OFF `
+          -DSDL_EXAMPLES=OFF `
+          -S . `
+          -B build `
+          -G Ninja
+          cmake --build build --config Release
+          cmake --install build
+          # chiaki-ng's CMake turns Bluetooth DualSense haptics on when it finds this beside SDL3
+          New-Item -ItemType Directory -Force -Path "${{ github.workspace }}\${{ env.dep_folder }}\share\chiaki-ng" | Out-Null
+          New-Item -ItemType File -Force -Path "${{ github.workspace }}\${{ env.dep_folder }}\share\chiaki-ng\sdl3-dualsense-waveform" | Out-Null
 
       - name: Build SPIRV-Cross
         run: |
@@ -165,7 +188,7 @@ jobs:
           cp build\third-party\cpp-steam-tools\cpp-steam-tools.dll chiaki-ng-Win
           cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\libcrypto-*.dll" chiaki-ng-Win
           cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\libssl-*.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\SDL2.dll" chiaki-ng-Win
+          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\SDL3.dll" chiaki-ng-Win
           cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\hidapi.dll" chiaki-ng-Win
           cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\fftw3.dll" chiaki-ng-Win
           cp "${{ github.workspace }}\vcpkg_installed\${{ env.triplet }}\bin\opus.dll" chiaki-ng-Win

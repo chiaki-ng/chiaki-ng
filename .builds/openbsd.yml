@@ -13,7 +13,7 @@ packages:
   - qtsvg
   - qtmultimedia
   - ffmpeg
-  - sdl2
+  - sdl3
 
 tasks:
   - build: |

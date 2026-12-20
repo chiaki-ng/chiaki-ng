@@ -94,6 +94,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool mouseTouchEnabled READ mouseTouchEnabled WRITE setMouseTouchEnabled NOTIFY mouseTouchEnabledChanged)
     Q_PROPERTY(bool keyboardEnabled READ keyboardEnabled WRITE setKeyboardEnabled NOTIFY keyboardEnabledChanged)
     Q_PROPERTY(bool keyboardTypesOnConsole READ keyboardTypesOnConsole WRITE setKeyboardTypesOnConsole NOTIFY keyboardTypesOnConsoleChanged)
+    Q_PROPERTY(bool consoleTextHere READ consoleTextHere WRITE setConsoleTextHere NOTIFY consoleTextHereChanged)
     Q_PROPERTY(int stickGyroMode READ stickGyroMode WRITE setStickGyroMode NOTIFY stickGyroModeChanged)
     Q_PROPERTY(uint stickGyroButton READ stickGyroButton WRITE setStickGyroButton NOTIFY stickGyroButtonChanged)
     Q_PROPERTY(uint stickTouchButton READ stickTouchButton WRITE setStickTouchButton NOTIFY stickTouchButtonChanged)
@@ -588,6 +589,9 @@ public:
     bool mouseTouchEnabled() const;
     void setMouseTouchEnabled(bool enabled);
 
+    bool consoleTextHere() const;
+    void setConsoleTextHere(bool enabled);
+
     bool keyboardTypesOnConsole() const;
     void setKeyboardTypesOnConsole(bool value);
 
@@ -745,6 +749,7 @@ signals:
     void mouseTouchEnabledChanged();
     void keyboardEnabledChanged();
     void keyboardTypesOnConsoleChanged();
+    void consoleTextHereChanged();
     void stickGyroModeChanged();
     void stickGyroButtonChanged();
     void stickTouchButtonChanged();

@@ -12,7 +12,7 @@
 #include <QTimer>
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #endif
 
 #define PS_TOUCHPAD_MAXX 1920
@@ -28,13 +28,14 @@ class ControllerManager : public QObject
 
 	private:
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-		QSet<SDL_JoystickID> available_controllers;
+		QSet<int> available_controllers;
 #endif
 		QMap<int, Controller *> open_controllers;
 		bool creating_controller_mapping;
 		bool joystick_allow_background_events;
 		bool is_app_active;
 		bool moved;
+		bool buttons_by_position = false;
 		uint8_t dualsense_intensity;
 
 		void ControllerClosed(Controller *controller);
@@ -79,12 +80,10 @@ class Controller : public QObject
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 		void UpdateState(SDL_Event event);
 		void SetDualSenseRumble(uint8_t left, uint8_t right);
-		bool HandleButtonEvent(SDL_ControllerButtonEvent event);
-		bool HandleAxisEvent(SDL_ControllerAxisEvent event);
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-		bool HandleSensorEvent(SDL_ControllerSensorEvent event);
-		bool HandleTouchpadEvent(SDL_ControllerTouchpadEvent event);
-#endif
+		bool HandleButtonEvent(SDL_GamepadButtonEvent event);
+		bool HandleAxisEvent(SDL_GamepadAxisEvent event);
+		bool HandleSensorEvent(SDL_GamepadSensorEvent event);
+		bool HandleTouchpadEvent(SDL_GamepadTouchpadEvent event);
 #endif
 
 		int ref;
@@ -100,11 +99,13 @@ class Controller : public QObject
 		bool is_steam_virtual_unmasked;
 		bool is_dualsense_edge;
 		bool has_led;
+		// The bottom button is labelled B, as on Nintendo's controllers
+		bool swapped_labels = false;
 		uint16_t firmware_version;
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 		QMap<QPair<Sint64, Sint64>, uint8_t> touch_ids;
-		SDL_GameController *controller;
+		SDL_Gamepad *controller;
 		libchiaking::controllers::AccelZero accel_zero;
 		libchiaking::controllers::AccelZero real_accel;
 		uint32_t last_motion_timestamp;
@@ -119,7 +120,7 @@ class Controller : public QObject
 		bool IsConnected();
 		int GetDeviceID();
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-		SDL_GameController *GetController() { return controller; };
+		SDL_Gamepad *GetController() { return controller; };
 #endif
 		QString GetName();
 		QString GetVIDPIDString();

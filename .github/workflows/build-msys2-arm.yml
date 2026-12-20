@@ -76,10 +76,9 @@ jobs:
           cp -a "ffmpeg-n9.0-latest-winarm64-gpl-shared-9.0/include/." /clangarm64/include
           cp -a "ffmpeg-n9.0-latest-winarm64-gpl-shared-9.0/lib/." /clangarm64/lib
 
-      - name: Build sdl2-compat
+      - name: Build SDL3
         run: |
-          INSTALL_PREFIX=/clangarm64 scripts/build-sdl2-compat.sh .
-          cp /clangarm64/lib/pkgconfig/sdl2-compat.pc /clangarm64/lib/pkgconfig/sdl2.pc
+          INSTALL_PREFIX=/clangarm64 scripts/build-sdl3.sh .
 
       - name: Configure chiaki-ng
         run: |

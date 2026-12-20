@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <settings.h>
-#include <SDL.h>
+#include "audiodevice.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
@@ -848,7 +848,7 @@ void Settings::SetHardwareDecoder(const QString &hw_decoder)
 
 int Settings::GetAudioVolume() const
 {
-	return settings.value("settings/audio_volume", SDL_MIX_MAXVOLUME).toInt();
+	return settings.value("settings/audio_volume", AUDIO_VOLUME_MAX).toInt();
 }
 
 void Settings::SetAudioVolume(int volume)

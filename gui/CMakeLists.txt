@@ -68,6 +68,8 @@ set(SOURCE_FILES
 	src/qmlqrprovider.cpp
 	include/displayhdr.h
 	src/displayhdr.cpp
+	include/audiodevice.h
+	src/audiodevice.cpp
 	include/dualsensewave.h
 	src/dualsensewave.cpp
 	include/hidkeyboard.h
@@ -143,7 +145,7 @@ if (${Qt6WebEngineQuick_FOUND})
 	target_link_libraries(chiaki Qt::WebEngineQuick)
 	target_compile_definitions(chiaki PRIVATE CHIAKI_HAVE_WEBENGINE)
 endif()
-target_link_libraries(chiaki SDL2::SDL2)
+target_link_libraries(chiaki SDL3::SDL3)
 if(CHIAKI_ENABLE_SPEEX)
   target_link_libraries(chiaki PkgConfig::SpeexDSP)
   target_compile_definitions(chiaki PRIVATE CHIAKI_GUI_ENABLE_SPEEX)

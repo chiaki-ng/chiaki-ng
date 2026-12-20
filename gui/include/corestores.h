@@ -5,6 +5,7 @@
 
 #include <libchiaking/chiaki_ng.hpp>
 
+#include <QDateTime>
 #include <QByteArray>
 #include <QList>
 #include <QString>
@@ -52,7 +53,10 @@ struct StoredSignIn
 	qint64 app_token_expires_ms = 0;
 	QString app_refresh_token;
 
-	bool HasAppAccess() const { return !app_refresh_token.isEmpty() || !app_token.isEmpty(); }
+	bool HasAppAccess() const
+	{
+		return !app_refresh_token.isEmpty() || (!app_token.isEmpty() && app_token_expires_ms > QDateTime::currentMSecsSinceEpoch());
+	}
 
 	bool operator==(const StoredSignIn &) const = default;
 };

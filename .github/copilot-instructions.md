@@ -31,7 +31,7 @@
 - Keep platform-specific logic behind existing guards (`Q_OS_*`, `WIN32`, `CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE`, `CHIAKI_GUI_ENABLE_SETSU`, etc.).
 
 ## Dependencies and integration points
-- Core integrations: Qt6 (Core/Gui/Qml/Quick/Widgets), SDL2, FFmpeg, libplacebo, curl (WebSocket support), json-c, miniupnpc, OpenSSL or mbedTLS, Nanopb, Jerasure, Opus.
+- Core integrations: Qt6 (Core/Gui/Qml/Quick/Widgets), SDL3, FFmpeg, libplacebo, curl (WebSocket support), json-c, miniupnpc, OpenSSL or mbedTLS, Nanopb, Jerasure, Opus.
 - Optional integrations controlled by flags: SpeexDSP, HIDAPI + FFTW (Steam Deck native), Setsu (`udev` + `evdev`), Raspberry Pi decoder.
 - PSN remote-connect path crosses GUI and lib:
   - GUI token/connection flow in `gui/src/qmlbackend.cpp`.
@@ -39,5 +39,5 @@
 
 ## Editing boundaries
 - Prefer editing first-party code under `lib/`, `gui/`, `cli/`, `test/`, `cmake/`, `scripts/`.
-- Avoid broad edits in vendored trees unless explicitly required: `third-party/`, `ffmpeg/`, `SDL2-*`, `sdl2-compat-*`, `switch/borealis/`.
+- Avoid broad edits in vendored trees unless explicitly required: `third-party/`, `ffmpeg/`, `SDL3-*`, `switch/borealis/`.
 - If you change build options or dependencies, update the relevant workflow/script/docs file in the same PR.

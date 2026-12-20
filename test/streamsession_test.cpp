@@ -15,7 +15,7 @@
 #include <QKeyEvent>
 #include <QTest>
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include <array>
 
@@ -96,7 +96,7 @@ class StreamSessionTest : public QObject
 		{
 			QSettings::setDefaultFormat(QSettings::IniFormat);
 			QStandardPaths::setTestModeEnabled(true);
-			QVERIFY(SDL_Init(SDL_INIT_AUDIO) == 0);
+			QVERIFY(SDL_Init(SDL_INIT_AUDIO));
 		}
 
 		void cleanupTestCase()
@@ -406,6 +406,40 @@ class StreamSessionTest : public QObject
 				QTest::qWait(200);
 			}
 			QCOMPARE(starts, 0);
+		}
+
+		void TheStickTurnsTheConsoleButIsNoTouchpadUntilChosen()
+		{
+			Fixture f;
+			QCOMPARE(f.info.stick_gyro_mode, StickGyroMode::Automatic);
+			QCOMPARE(f.info.stick_gyro_button, uint32_t(CHIAKI_CONTROLLER_BUTTON_R3));
+			QCOMPARE(f.info.stick_touch_button, 0u);
+		}
+
+		void StoppingBetweenTwoAttemptsEndsTheSession()
+		{
+			Fixture f;
+			std::atomic<int> starts = 0;
+			f.info.starter = [&starts, start = f.info.starter](media::MediaSink &sink, play::SessionEvents &events, const play::Preferences &preferences) {
+				starts++;
+				return start(sink, events, preferences);
+			};
+			f.link->then([](ScriptedLink &link) { link.quit(play::ConsoleQuit{play::ConsoleQuit::Reason::console_in_use, "busy"}); });
+			{
+				StreamSession session(f.info);
+				QSignalSpy quit(&session, &StreamSession::SessionQuit);
+				const auto *retry = session.findChild<QTimer *>("retry");
+				QVERIFY(retry);
+				session.Start();
+				QTRY_VERIFY_WITH_TIMEOUT(retry->isActive(), wait_ms);
+				QCOMPARE(quit.size(), 0);
+
+				session.Stop();
+				QTRY_COMPARE_WITH_TIMEOUT(quit.size(), 1, wait_ms);
+				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
+				QVERIFY(!retry->isActive());
+			}
+			QCOMPARE(starts.load(), 1);
 		}
 
 		void AHostWithNoAccountFollowsTheProfileOntoPsn()

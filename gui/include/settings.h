@@ -468,12 +468,16 @@ class Settings : public QObject
 		bool GetKeyboardTypesOnConsole() const { return settings.value("settings/keyboard_types_on_console", false).toBool(); }
 		void SetKeyboardTypesOnConsole(bool enabled) { settings.setValue("settings/keyboard_types_on_console", enabled); }
 
+		// Text the console asks for is typed here even while a controller is connected
+		bool GetConsoleTextHere() const { return settings.value("settings/console_text_here", false).toBool(); }
+		void SetConsoleTextHere(bool enabled) { settings.setValue("settings/console_text_here", enabled); }
+
 		StickGyroMode GetStickGyroMode() const;
 		void SetStickGyroMode(StickGyroMode mode) { settings.setValue("settings/stick_gyro_mode", static_cast<int>(mode)); }
 		// Buttons as the stream menu's shortcuts save them: 0 for none, then the buttons in order
 		uint GetStickGyroButton() const { return settings.value("settings/stick_gyro_button", 12).toUInt(); }
 		void SetStickGyroButton(uint button) { settings.setValue("settings/stick_gyro_button", button); }
-		uint GetStickTouchButton() const { return settings.value("settings/stick_touch_button", 14).toUInt(); }
+		uint GetStickTouchButton() const { return settings.value("settings/stick_touch_button", 0).toUInt(); }
 		void SetStickTouchButton(uint button) { settings.setValue("settings/stick_touch_button", button); }
 
 		bool GetMouseTouchEnabled() const;

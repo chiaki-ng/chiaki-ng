@@ -81,11 +81,10 @@ jobs:
           cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/include/." /mingw64/include
           cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/lib/." /mingw64/lib
 
-      - name: Build sdl2-compat
+      - name: Build SDL3
         run: |
-          INSTALL_PREFIX=/mingw64 scripts/build-sdl2-compat.sh .
+          INSTALL_PREFIX=/mingw64 scripts/build-sdl3.sh .
           INSTALL_PREFIX=/mingw64 scripts/build-hidapi.sh .
-          cp /mingw64/lib/pkgconfig/sdl2-compat.pc /mingw64/lib/pkgconfig/sdl2.pc
 
       - name: Configure chiaki-ng
         run: |

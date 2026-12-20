@@ -18,7 +18,7 @@ jobs:
       vcpkg_baseline: 42bb0d9e8d4cf33485afb9ee2229150f79f61a1f
       dep_folder: deps
       libplacebo_tag: v7.387.0
-      sdl2_compat_tag: 2.32.74
+      sdl3_tag: 3.4.18
 
     defaults:
       run:
@@ -75,12 +75,27 @@ jobs:
           Expand-Archive -LiteralPath "ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip" -DestinationPath "."
           Rename-Item "ffmpeg-n9.0-latest-win64-gpl-shared-9.0" "${{ env.dep_folder }}"
 
-      - name: Setup sdl2-compat
+      - name: Build SDL3
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest -UseBasicParsing -Uri https://github.com/libsdl-org/sdl2-compat/releases/download/release-${{ env.sdl2_compat_tag }}/sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64.zip -OutFile sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64.zip
-          Expand-Archive -Force -LiteralPath "sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64.zip" -DestinationPath ".\sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64"
-          Get-ChildItem -Path ".\sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64\*" -Include "*.dll" | Copy-Item -Force -Destination "${{ env.dep_folder }}\bin"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/libsdl-org/SDL/releases/download/release-${{ env.sdl3_tag }}/SDL3-${{ env.sdl3_tag }}.tar.gz" -OutFile SDL3.tar.gz
+          tar -xf SDL3.tar.gz
+          cd SDL3-${{ env.sdl3_tag }}
+          git apply --ignore-whitespace --verbose -p1 ../scripts/flatpak/sdl3-dualsense-waveform.patch
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake `
+          -DCMAKE_BUILD_TYPE=Release `
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}\${{ env.dep_folder }}" `
+          -DSDL_TESTS=OFF `
+          -DSDL_EXAMPLES=OFF `
+          -S . `
+          -B build `
+          -G Ninja
+          cmake --build build --config Release
+          cmake --install build
+          # chiaki-ng's CMake turns Bluetooth DualSense haptics on when it finds this beside SDL3
+          New-Item -ItemType Directory -Force -Path "${{ github.workspace }}\${{ env.dep_folder }}\share\chiaki-ng" | Out-Null
+          New-Item -ItemType File -Force -Path "${{ github.workspace }}\${{ env.dep_folder }}\share\chiaki-ng\sdl3-dualsense-waveform" | Out-Null
 
       - name: Build SPIRV-Cross
         run: |
@@ -165,7 +180,6 @@ jobs:
           cp scripts\qtwebengine_import.qml gui\src\qml\
           cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libcrypto-*-x64.dll" chiaki-ng-Win
           cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libssl-*-x64.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\SDL2.dll" chiaki-ng-Win
           cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\SDL3.dll" chiaki-ng-Win
           cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\hidapi.dll" chiaki-ng-Win
           cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\fftw3.dll" chiaki-ng-Win

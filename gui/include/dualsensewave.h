@@ -15,7 +15,7 @@
 class DualSenseWave
 {
 public:
-	// One output report, ready for SDL_GameControllerSendEffect on a patched SDL
+	// One output report, ready for SDL_SendGamepadEffect on a patched SDL
 	static constexpr std::size_t report_size = 78;
 	static constexpr std::size_t report_frames = 31;
 	static constexpr std::uint8_t report_target_ms = 16;

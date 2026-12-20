@@ -15,8 +15,9 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
-#include <SDL.h>
 }
+
+#include "audiodevice.h"
 
 static bool codecSupportsHwDevice(enum AVCodecID codec_id, AVHWDeviceType type)
 {
@@ -911,6 +912,17 @@ void QmlSettings::setMouseTouchEnabled(bool enabled)
 {
     settings->SetMouseTouchEnabled(enabled);
     emit mouseTouchEnabledChanged();
+}
+
+bool QmlSettings::consoleTextHere() const
+{
+    return settings->GetConsoleTextHere();
+}
+
+void QmlSettings::setConsoleTextHere(bool enabled)
+{
+    settings->SetConsoleTextHere(enabled);
+    emit consoleTextHereChanged();
 }
 
 bool QmlSettings::keyboardTypesOnConsole() const
@@ -1998,14 +2010,7 @@ void QmlSettings::refreshAudioDevices()
         emit audioDevicesChanged();
     });
     watcher->setFuture(QtConcurrent::run([]() {
-        Result res;
-        int count = SDL_GetNumAudioDevices(true);
-        for (int i = 0; i < count; i++)
-            res.first.append(SDL_GetAudioDeviceName(i, true));
-        count = SDL_GetNumAudioDevices(false);
-        for (int i = 0; i < count; i++)
-            res.second.append(SDL_GetAudioDeviceName(i, false));
-        return res;
+        return Result(AudioDevice::Names(true), AudioDevice::Names(false));
     }));
 }
 
@@ -2105,6 +2110,7 @@ void QmlSettings::refreshAllKeys()
     emit psnAccountIdChanged();
     emit mouseTouchEnabledChanged();
     emit keyboardEnabledChanged();
+    emit consoleTextHereChanged();
     emit keyboardTypesOnConsoleChanged();
     emit stickGyroModeChanged();
     emit stickGyroButtonChanged();

@@ -171,6 +171,21 @@ class LightMeterTest : public QObject
 			meter.Destroy(gpu);
 		}
 
+		void ResettingForgetsWhatIsStillBeingMeasured()
+		{
+			if(!gpu->glsl.compute)
+				QSKIP("No compute shaders here");
+			LightMeter meter;
+			Fill(PqOf(1000), PqOf(1000));
+			QVERIFY(!Render(meter.Hook(gpu, {.measure = true}), pl_color_space_hdr10).empty());
+			meter.Reset();
+			pl_gpu_finish(gpu);
+			meter.Hook(gpu, {.measure = true});
+			QCOMPARE(meter.Levels().measurements, uint64_t(0));
+			QCOMPARE(meter.Levels().max_cll, 0.0);
+			meter.Destroy(gpu);
+		}
+
 		void MeasuringLeavesThePictureAlone()
 		{
 			LightMeter meter;

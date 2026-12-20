@@ -77,7 +77,7 @@ class MockSession : public QObject
 		using QObject::QObject;
 		Q_INVOKABLE void setAudio3d(bool) {}
 		Q_INVOKABLE void setConsoleKeyboardText(const QString &) {}
-		Q_INVOKABLE void finishConsoleKeyboard(bool) {}
+		Q_INVOKABLE void finishConsoleKeyboard(const QString &, bool) {}
 
 		QString host = "192.168.1.20", notice;
 		bool connected = true, muted = true, cant_display = false;
@@ -88,8 +88,9 @@ class MockSession : public QObject
 	signals:
 		void changed();
 		void connectedChanged();
-		void consoleKeyboardRequested(const QString &text, const QString &title);
-		void consoleKeyboardClosed();
+		void ConsoleKeyboardOpened(const QString &text);
+		void ConsoleKeyboardTextChanged(const QString &text);
+		void ConsoleKeyboardClosed();
 };
 
 class MockQrSignIn : public QObject

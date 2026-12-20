@@ -11,7 +11,7 @@
 #include <QString>
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #endif
 
 class Controller;
@@ -63,7 +63,7 @@ class Controller : public QObject
 		int id;
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-		SDL_GameController *controller;
+		SDL_Gamepad *controller;
 #endif
 
 	public:

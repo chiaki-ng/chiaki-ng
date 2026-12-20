@@ -181,18 +181,6 @@ modules:
       - type: patch
         path: sdl3-dualsense-waveform.patch
 
-  - name: sdl2-compat
-    sources:
-      - type: git
-        url: https://github.com/libsdl-org/sdl2-compat
-        tag: release-2.32.74
-    buildsystem: cmake-ninja
-    config-opts:
-      - -DSDL2COMPAT_TESTS=OFF
-      - -DCMAKE_INSTALL_LIBDIR=lib
-    post-install:
-      - mv /app/lib/pkgconfig/sdl2-compat.pc /app/lib/pkgconfig/sdl2.pc
-
   - name: vulkanso
     buildsystem: simple
     build-commands:

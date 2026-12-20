@@ -37,7 +37,7 @@ for:
     install:
       - git submodule update --init --recursive
       - sudo pip3 install protobuf
-      - brew install qt@5 opus openssl@1.1 nasm sdl2 protobuf
+      - brew install qt@5 opus openssl@1.1 nasm sdl3 protobuf
       - scripts/build-ffmpeg.sh
 
     build_script:

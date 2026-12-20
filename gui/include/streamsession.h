@@ -30,6 +30,7 @@
 #endif
 
 #include "exception.h"
+#include "audiodevice.h"
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "dualsensewave.h"
@@ -108,6 +109,8 @@ class SdeckHapticsWorker;
 		bool enable_keyboard;
 		bool keyboard_controller_enabled;
 		bool reconnect_after_drop = false;
+		// Text the console asks for is typed in this app instead of on the console's own keyboard
+		bool console_text_here = false;
 		bool audio_3d = false;
 		StickOptions stick_options;
 		int light_bar_color = -1;
@@ -292,6 +295,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		uint32_t stick_touch_button = 0;
 		QHash<int, StickInput> stick_inputs;
 		QTimer *stick_timer = nullptr;
+		QTimer *retry_timer = nullptr;
 		float trigger_override;
 		float haptic_override;
 		bool keyboard_controller_enabled;
@@ -313,8 +317,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 
 		QString audio_out_device_name;
 		QString audio_in_device_name;
-		SDL_AudioDeviceID audio_out;
-		SDL_AudioDeviceID audio_in;
+		AudioDevice audio_out;
+		AudioDevice audio_in;
 		size_t audio_out_sample_size;
 		QMutex audio_out_ring_mutex;
 		QByteArray audio_out_ring_buf;
@@ -327,24 +331,20 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		QThread *audio_out_drain_thread = nullptr;
 		bool audio_out_drain_thread_running = false;
 		bool audio_out_drain_requested = false;
-		size_t haptics_buffer_size;
 		unsigned int audio_buffer_size;
 #if CHIAKI_GUI_ENABLE_SPEEX
 		SpeexEchoState *echo_state;
 		SpeexPreprocessState *preprocess_state;
 		bool speech_processing_enabled;
-		SDL_AudioCVT mic_speex_cvt;
-		SDL_AudioCVT echo_speex_cvt;
-		uint8_t *echo_resampler_buf, *mic_resampler_buf;
 		QMutex echo_to_cancel_mutex;
 		QQueue<QByteArray> echo_to_cancel;
 #endif
-		SDL_AudioDeviceID haptics_output;
+		AudioDevice haptics_output;
+		// DualSense features are on, so the haptics of one over USB may play
+		bool haptics_wanted = false;
 		// A connected controller restarts the retries; older ones stop
 		quint64 haptics_retry_generation = 0;
 		size_t haptics_retry_attempt = 0;
-		SDL_AudioCVT haptics_cvt;
-		uint8_t *haptics_resampler_buf;
 		MicBuf mic_buf;
 		QMutex mic_ring_mutex;
 		QByteArray mic_ring_buf;
@@ -368,6 +368,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void SendControllerState(const ChiakiControllerState &state);
 		// Every controller's input in one, with what their right sticks stand in for
 		ChiakiControllerState ControllersState();
+		void ApplyLightBar(Controller *controller);
 		void SendTypedKeys();
 		void SetConnectionNotice(const QString &notice);
 		void UpdateConnectionDetails(const libchiaking::play::Statistics &statistics);

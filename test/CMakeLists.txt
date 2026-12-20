@@ -27,6 +27,7 @@ target_link_libraries(chiaki-videodecoder-test FFMPEG::avcodec FFMPEG::avutil)
 chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
+	../gui/src/audiodevice.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/src/corelibrary.cpp
 	../gui/src/corestores.cpp
@@ -48,8 +49,19 @@ if(APPLE)
 	target_link_libraries(chiaki-streamsession-test "-framework AVFoundation")
 endif()
 find_package(Qt6 REQUIRED COMPONENTS Gui)
-target_link_libraries(chiaki-streamsession-test Qt::Gui FFMPEG::avcodec FFMPEG::avutil SDL2::SDL2 libchiaking::media_opus)
+target_link_libraries(chiaki-streamsession-test Qt::Gui FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 libchiaking::media_opus)
 set_tests_properties(chiaki-streamsession-test PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy;QT_QPA_PLATFORM=offscreen")
+
+# Controllers made by SDL itself and its silent audio driver, so no hardware is needed
+chiaki_test(chiaki-sdl-test sdl_test.cpp
+	../gui/src/audiodevice.cpp
+	../gui/src/chiakitypes.cpp
+	../gui/src/controllermanager.cpp
+	../gui/src/dualsensewave.cpp
+	../gui/include/controllermanager.h)
+target_compile_definitions(chiaki-sdl-test PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+target_link_libraries(chiaki-sdl-test SDL3::SDL3)
+set_tests_properties(chiaki-sdl-test PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
 # The app's real screens with a stand-in backend, driven with controller keys
 find_package(Qt6 REQUIRED COMPONENTS Concurrent Qml QuickControls2 Svg Widgets)
@@ -62,6 +74,7 @@ add_executable(chiaki-ui-harness
 	ui/uiharness.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
+	../gui/src/audiodevice.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/src/corelibrary.cpp
 	../gui/src/corestores.cpp
@@ -83,6 +96,7 @@ target_include_directories(chiaki-ui-harness PRIVATE ui ../gui/include)
 target_compile_definitions(chiaki-ui-harness PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Qt::Qml Qt::Quick Qt::QuickControls2 Qt::Svg Qt::Widgets
 	libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking PkgConfig::LIBPLACEBO
-	FFMPEG::avcodec FFMPEG::avutil SDL2::SDL2 qrcodegen)
+	FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 qrcodegen)
 add_test(NAME chiaki-ui-navigation COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:chiaki-ui-harness>
 	-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/navigation.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)
+set_tests_properties(chiaki-ui-navigation PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no graphics")

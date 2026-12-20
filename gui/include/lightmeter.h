@@ -51,7 +51,7 @@ class LightMeter
 		// The hook to render with, or null when nothing is asked for. Valid until the next call.
 		const pl_hook *Hook(pl_gpu gpu, const Request &request);
 		const LightLevels &Levels() const { return levels; }
-		void Reset() { levels = {}; }
+		void Reset();
 		// Has to run before the GPU goes away
 		void Destroy(pl_gpu gpu);
 
@@ -61,6 +61,8 @@ class LightMeter
 			pl_buf buffer = nullptr;
 			bool pending = false;
 			bool hdr = false;
+			// Measured for a picture that is gone
+			bool stale = false;
 		};
 
 		static pl_hook_res Run(void *priv, const pl_hook_params *params);

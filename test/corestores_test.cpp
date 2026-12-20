@@ -297,6 +297,19 @@ class CoreStoresTest : public QObject
 			QVERIFY(!records.sign_in->device_id.isEmpty());
 		}
 
+		void AnExpiredAppTokenAloneIsNoAppAccess()
+		{
+			StoredSignIn sign_in;
+			sign_in.app_token = "app";
+			sign_in.app_token_expires_ms = QDateTime::currentMSecsSinceEpoch() - 1000;
+			QVERIFY(!sign_in.HasAppAccess());
+			sign_in.app_token_expires_ms += 60000;
+			QVERIFY(sign_in.HasAppAccess());
+			sign_in.app_token_expires_ms = 0;
+			sign_in.app_refresh_token = "refresh";
+			QVERIFY(sign_in.HasAppAccess());
+		}
+
 		void AppAccessOutlivesTheAppAndTheNpssoIsNotSaved()
 		{
 			using libchiaking::users::SavedSignIn;

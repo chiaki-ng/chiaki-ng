@@ -19,7 +19,7 @@ packages:
   - qt5-opengl
   - qt5-multimedia
   - ffmpeg
-  - sdl2
+  - sdl3
 
 tasks:
   - build: |

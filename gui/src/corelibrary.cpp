@@ -180,6 +180,9 @@ class SettingsRecords final : public CoreRecords
 				known_sign_in = known;
 			}
 			OnSettingsThread([settings = settings, sign_in] {
+				// Signed out while this was on its way
+				if(settings->GetPsnAccountId().isEmpty() && settings->GetPsnRefreshToken().isEmpty())
+					return;
 				const QString expiry = QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(settings->GetTimeFormat());
 				settings->SetPsnDeviceId(sign_in.device_id);
 				settings->SetPsnAppAccess(sign_in.account, sign_in.app_token, sign_in.app_token_expires_ms, sign_in.app_refresh_token);

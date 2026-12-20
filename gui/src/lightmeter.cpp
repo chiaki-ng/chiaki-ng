@@ -9,6 +9,7 @@
 #include <cmath>
 #include <iterator>
 #include <string>
+#include <utility>
 
 // The brightness samples add up in 32 bits: this many of 10000 nits, in half nits, still fit
 static constexpr double max_samples = 200000;
@@ -105,6 +106,13 @@ const pl_hook *LightMeter::Hook(pl_gpu gpu, const Request &next)
 	return &hook;
 }
 
+void LightMeter::Reset()
+{
+	levels = {};
+	for(Slot &slot : slots)
+		slot.stale = slot.pending;
+}
+
 void LightMeter::Destroy(pl_gpu gpu)
 {
 	for(Slot &slot : slots)
@@ -121,6 +129,8 @@ void LightMeter::Collect(pl_gpu gpu)
 		if(!slot.pending || pl_buf_poll(gpu, slot.buffer, 0))
 			continue;
 		slot.pending = false;
+		if(std::exchange(slot.stale, false))
+			continue;
 		Sample sample = {};
 		if(!pl_buf_read(gpu, slot.buffer, 0, &sample, sizeof(sample)) || !sample.samples)
 			continue;

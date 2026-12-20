@@ -9,10 +9,12 @@
 #include <QKeyEvent>
 #include <QMutexLocker>
 #include <QtMath>
+#include <QVarLengthArray>
 #include <atomic>
 
 #include <algorithm>
 
+#include <array>
 #include <cstring>
 
 namespace consoles = libchiaking::consoles;
@@ -48,6 +50,11 @@ static constexpr uint8_t trigger_released = 0x05;
 #define BITRATE_WINDOW_MS 1000
 
 #define MICROPHONE_SAMPLES 480
+
+// The console sends stereo haptics at 3 kHz; a DualSense takes them as the last two of four channels
+#define HAPTICS_RATE 3000
+#define HAPTICS_CHANNELS 4
+#define HAPTICS_DEVICE_RATE 48000
 #define FFMPEG_PACKET_PADDING 64
 #ifdef Q_OS_LINUX
 #define DUALSENSE_AUDIO_DEVICE_NEEDLE "DualSense"
@@ -328,6 +335,8 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->keyboard_controller_enabled = keyboard_controller_enabled_setting;
 	this->keyboard_types = settings->GetKeyboardTypesOnConsole() && chiaki_target_is_ps5(target);
 	this->reconnect_after_drop = settings->GetReconnectAfterDrop();
+	// The console's own keyboard is the one a controller can type on
+	this->console_text_here = settings->GetConsoleTextHere() || ControllerManager::GetInstance()->GetAvailableControllers().isEmpty();
 	this->audio_3d = settings->GetAudio3d();
 	this->stick_options.dead_zone = static_cast<float>(std::clamp(settings->GetStickDeadZone(), 0, 50)) / 100.0f;
 	this->stick_options.invert_right_y = settings->GetInvertRightStick();
@@ -418,7 +427,7 @@ static play::Preferences PreferencesOf(const StreamSessionConnectInfo &connect_i
 	preferences.internet = *internet;
 	// The app reconnects by itself, showing the user what is going on
 	preferences.reconnect_after_drop = connect_info.reconnect_after_drop;
-	preferences.controls = play::ControlsRequest(play::ControllerChoice::console_default, play::FeedbackStyle::standard, true);
+	preferences.controls = play::ControlsRequest(play::ControllerChoice::console_default, play::FeedbackStyle::standard, connect_info.console_text_here);
 	return preferences;
 }
 
@@ -568,18 +577,10 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	morning(connect_info.morning),
 	duid(connect_info.duid),
 	auto_regist(connect_info.auto_regist),
-	audio_out(0),
-	audio_in(0),
-	haptics_output(0),
 	haptics_handheld(0),
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	sdeck(nullptr),
 #endif
-#if CHIAKI_GUI_ENABLE_SPEEX
-		echo_resampler_buf(nullptr),
-		mic_resampler_buf(nullptr),
-#endif
-	haptics_resampler_buf(nullptr),
 	rumble_multiplier(1),
 	ps5_rumble_intensity(0x00),
 	ps5_trigger_intensity(0x00),
@@ -653,6 +654,11 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	stick_gyro_mode = connect_info.stick_gyro_mode;
 	stick_gyro_button = connect_info.stick_gyro_button;
 	stick_touch_button = connect_info.stick_touch_button;
+	retry_timer = new QTimer(this);
+	retry_timer->setObjectName("retry");
+	retry_timer->setSingleShot(true);
+	retry_timer->setInterval(SESSION_RETRY_SECONDS * 1000 / 3);
+	connect(retry_timer, &QTimer::timeout, this, &StreamSession::Start);
 	stick_timer = new QTimer(this);
 	stick_timer->setTimerType(Qt::PreciseTimer);
 	stick_timer->setInterval(STICK_INPUT_INTERVAL_MS);
@@ -711,8 +717,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 #if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	connect(ControllerManager::GetInstance(), &ControllerManager::AvailableControllersUpdated, this, &StreamSession::UpdateGamepads);
 	connect(ControllerManager::GetInstance(), &ControllerManager::AudioOutputDeviceAdded, this, [this](const QString &name) {
-		// haptics_resampler_buf is only allocated when DualSense features are on
-		if(haptics_output > 0 || !haptics_resampler_buf || !name.contains(DUALSENSE_AUDIO_DEVICE_NEEDLE))
+		if(haptics_output.IsOpen() || !haptics_wanted || !name.contains(DUALSENSE_AUDIO_DEVICE_NEEDLE))
 			return;
 		for(auto controller : controllers)
 		{
@@ -813,8 +818,7 @@ StreamSession::~StreamSession()
 	StopWaveform();
 	mic_active.storeRelaxed(false);
 	StopAudioOutDrainThread();
-	if(audio_out)
-		SDL_CloseAudioDevice(audio_out);
+	audio_out.Close();
 	{
 		QMutexLocker locker(&audio_out_ring_mutex);
 		audio_out_ring_buf.clear();
@@ -823,8 +827,7 @@ StreamSession::~StreamSession()
 		audio_out_ring_fill = 0;
 		audio_out_overflow_logged = false;
 	}
-	if(audio_in)
-		SDL_CloseAudioDevice(audio_in);
+	audio_in.Close();
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	StopSdeckHaptics();
@@ -866,16 +869,7 @@ StreamSession::~StreamSession()
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	sdeck_free(sdeck);
 #endif
-	if (haptics_output > 0)
-	{
-		SDL_CloseAudioDevice(haptics_output);
-		haptics_output = 0;
-	}
-	if (haptics_resampler_buf)
-	{
-		free(haptics_resampler_buf);
-		haptics_resampler_buf = nullptr;
-	}
+	haptics_output.Close();
 	if(mic_buf.buf)
 	{
 		free(mic_buf.buf);
@@ -887,16 +881,6 @@ StreamSession::~StreamSession()
 		{
 			QMutexLocker locker(&echo_to_cancel_mutex);
 			echo_to_cancel.clear();
-		}
-		if(mic_resampler_buf)
-		{
-			free(mic_resampler_buf);
-			mic_resampler_buf = nullptr;
-		}
-		if(echo_resampler_buf)
-		{
-			free(echo_resampler_buf);
-			echo_resampler_buf = nullptr;
 		}
 	}
 #endif
@@ -1023,6 +1007,13 @@ void StreamSession::Stop()
 	stopped.store(true);
 	mic_active.storeRelaxed(false);
 	start_stop.request_stop();
+	// Between two attempts there is no session whose end would be reported
+	if(retry_timer->isActive())
+	{
+		retry_timer->stop();
+		QMetaObject::invokeMethod(this, [this] { emit SessionQuit(CHIAKI_QUIT_REASON_STOPPED, QString()); }, Qt::QueuedConnection);
+		return;
+	}
 	if(const auto active = ActiveSession())
 		static_cast<void>(active->leave());
 }
@@ -1058,7 +1049,7 @@ void StreamSession::ToggleMute()
 #else
 		InitMic(2, media::MicrophoneEncoder::sample_rate);
 #endif
-			if(!audio_in)
+			if(!audio_in.IsOpen())
 			{
 				CHIAKI_LOGE(GetChiakiLog(), "Microphone initialization failed, leaving microphone muted");
 				return;
@@ -1080,8 +1071,7 @@ void StreamSession::ToggleMute()
 		for(auto controller : controllers)
 			controller->SetDualsenseMic(muted);
 	});
-	if(audio_in)
-		SDL_PauseAudioDevice(audio_in, muted);
+	audio_in.SetPaused(muted);
 	emit MutedChanged();
 }
 
@@ -1151,6 +1141,17 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 	SendFeedbackState();
 }
 
+void StreamSession::ApplyLightBar(Controller *controller)
+{
+	if(light_bar_color < 0)
+	{
+		controller->ChangeLEDColor(led_color);
+		return;
+	}
+	const uint8_t color[3] = {static_cast<uint8_t>(light_bar_color >> 16), static_cast<uint8_t>(light_bar_color >> 8), static_cast<uint8_t>(light_bar_color)};
+	controller->ChangeLEDColor(color);
+}
+
 void StreamSession::SendTypedKeys()
 {
 	if(const auto active = ActiveSession())
@@ -1173,6 +1174,8 @@ void StreamSession::TypeKey(QKeyEvent *event)
 	// macOS reports no release for a key let go while Command is held
 	if(down && event->modifiers().testFlag(Qt::ControlModifier) && event->key() != Qt::Key_Control)
 		return;
+	if(down && event->key() == Qt::Key_Control)
+		ReleaseTypedKeys();
 #elif defined(Q_OS_WIN)
 	const uint16_t usage = HidKeyboard::UsageFromWindowsScanCode(event->nativeScanCode());
 #else
@@ -1481,10 +1484,7 @@ void StreamSession::UpdateGamepads()
 			connect(controller, &Controller::MicButtonPush, this, &StreamSession::ToggleMute);
 			controllers[controller_id] = controller;
 			if(light_bar_color >= 0)
-			{
-				const uint8_t color[3] = {static_cast<uint8_t>(light_bar_color >> 16), static_cast<uint8_t>(light_bar_color >> 8), static_cast<uint8_t>(light_bar_color)};
-				controller->ChangeLEDColor(color);
-			}
+				ApplyLightBar(controller);
 			bool has_motion = controller->HasMotionSensors();
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 			has_motion = has_motion || sdeck;
@@ -1520,14 +1520,14 @@ void StreamSession::UpdateGamepads()
 				if(!controller)
 					return;
 				controller->ChangePlayerIndex(player_index);
-				controller->ChangeLEDColor(led_color);
+				ApplyLightBar(controller);
 			});
 			if (controller->IsDualSense() || controller->IsDualSenseEdge())
 			{
 				uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
 				uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
 				controller->SetDualsenseMic(muted);
-				if(this->haptics_output > 0)
+				if(haptics_output.IsOpen())
 					continue;
 				if(waveform_controller < 0)
 					StartWaveform(controller_id);
@@ -1551,7 +1551,7 @@ void StreamSession::RetryHaptics(quint64 generation)
 	if(generation != haptics_retry_generation)
 		return;
 	ConnectHaptics();
-	if(this->haptics_output > 0)
+	if(haptics_output.IsOpen())
 		return;
 	// The audio device can take a moment to open after it appears, so keep trying with a growing
 	// delay; one that appears later still is picked up when SDL reports it. A DualSense on battery
@@ -1703,11 +1703,7 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 	// Only for the first audio: a later format change must not switch the microphone
 	if(std::exchange(start_mic_unmuted, false))
 		ToggleMute();
-	if(audio_out)
-	{
-		SDL_CloseAudioDevice(audio_out);
-		audio_out = 0;
-	}
+	audio_out.Close();
 	{
 		QMutexLocker locker(&audio_out_ring_mutex);
 		audio_out_ring_buf.clear();
@@ -1717,23 +1713,19 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 		audio_out_overflow_logged = false;
 	}
 
-	SDL_AudioSpec spec = {0};
-	spec.freq = rate;
-	spec.channels = channels;
-	spec.format = AUDIO_S16SYS;
 	audio_out_sample_size = sizeof(int16_t) * channels;
-	spec.samples = audio_buffer_size / audio_out_sample_size;
-
-	SDL_AudioSpec obtained;
-	audio_out = SDL_OpenAudioDevice(audio_out_device_name.isEmpty() ? nullptr : qUtf8Printable(audio_out_device_name), false, &spec, &obtained, false);
-	if(!audio_out)
+	AudioDevice::Options options;
+	options.name = audio_out_device_name;
+	options.spec = { SDL_AUDIO_S16, static_cast<int>(channels), static_cast<int>(rate) };
+	options.sample_frames = static_cast<int>(audio_buffer_size / audio_out_sample_size);
+	if(!audio_out.Open(options))
 	{
 		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Audio Output Device '%s': %s", qPrintable(audio_out_device_name), SDL_GetError());
 		if(audio_out_device_name.isEmpty())
 			return;
 		audio_out_device_name.clear();
-		audio_out = SDL_OpenAudioDevice(nullptr, false, &spec, &obtained, false);
-		if(!audio_out)
+		options.name.clear();
+		if(!audio_out.Open(options))
 		{
 			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open default Audio Output Device: %s", SDL_GetError());
 			return;
@@ -1741,11 +1733,6 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 	}
 	if(audio_out_device_name.isEmpty())
 		audio_out_device_name = "Auto";
-
-	if(obtained.format != spec.format || obtained.channels != spec.channels || obtained.freq != spec.freq)
-		CHIAKI_LOGW(log.GetChiakiLog(),
-			"Audio output '%s' opened with converted format %#x, %u channels @ %u Hz (requested %#x, %u channels @ %u Hz)",
-			qPrintable(audio_out_device_name), obtained.format, obtained.channels, obtained.freq, spec.format, spec.channels, spec.freq);
 
 	{
 		QMutexLocker locker(&audio_out_ring_mutex);
@@ -1756,12 +1743,12 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 		audio_out_overflow_logged = false;
 	}
 
-	SDL_PauseAudioDevice(audio_out, 0);
+	audio_out.SetPaused(false);
 	StartAudioOutDrainThread();
 	audio_ready.store(true);
 
-	CHIAKI_LOGI(log.GetChiakiLog(), "Audio Device '%s' opened with %u channels @ %d Hz, buffer size %u",
-				qPrintable(audio_out_device_name), obtained.channels, obtained.freq, obtained.size);
+	CHIAKI_LOGI(log.GetChiakiLog(), "Audio Device '%s' opened for %u channels @ %u Hz, it plays %s",
+				qPrintable(audio_out_device_name), channels, rate, qPrintable(audio_out.Description()));
 }
 
 void StreamSession::InitMic(unsigned int channels, unsigned int rate)
@@ -1782,16 +1769,6 @@ void StreamSession::InitMic(unsigned int channels, unsigned int rate)
 			mic_ring_overflow_logged = false;
 		}
 #if CHIAKI_GUI_ENABLE_SPEEX
-		if(mic_resampler_buf)
-		{
-			free(mic_resampler_buf);
-			mic_resampler_buf = nullptr;
-		}
-		if(echo_resampler_buf)
-		{
-			free(echo_resampler_buf);
-			echo_resampler_buf = nullptr;
-		}
 		{
 			QMutexLocker locker(&echo_to_cancel_mutex);
 			echo_to_cancel.clear();
@@ -1799,11 +1776,7 @@ void StreamSession::InitMic(unsigned int channels, unsigned int rate)
 #endif
 	};
 
-	if(audio_in)
-	{
-		SDL_CloseAudioDevice(audio_in);
-		audio_in = 0;
-	}
+	audio_in.Close();
 
 	clear_mic_buffers();
 
@@ -1826,55 +1799,12 @@ void StreamSession::InitMic(unsigned int channels, unsigned int rate)
 		mic_ring_overflow_logged = false;
 	}
 
-#if CHIAKI_GUI_ENABLE_SPEEX
-	if(speech_processing_enabled)
-	{
-		if(SDL_BuildAudioCVT(&mic_speex_cvt, AUDIO_S16SYS, 1, 48000, AUDIO_S16SYS, 2, 48000) < 0)
-		{
-			CHIAKI_LOGE(GetChiakiLog(), "Failed to build mic audio converter: %s", SDL_GetError());
-			clear_mic_buffers();
-			return;
-		}
-		mic_speex_cvt.len = mic_buf.size_bytes;
-		mic_resampler_buf = (uint8_t*) calloc(mic_speex_cvt.len * mic_speex_cvt.len_mult, sizeof(uint8_t));
-		if(!mic_resampler_buf)
-		{
-			CHIAKI_LOGE(GetChiakiLog(), "Mic resampler buf could not be created, aborting mic startup");
-			clear_mic_buffers();
-			return;
-		}
-
-		if(SDL_BuildAudioCVT(&echo_speex_cvt, AUDIO_S16SYS, 2, 48000, AUDIO_S16SYS, 1, 48000) < 0)
-		{
-			CHIAKI_LOGE(GetChiakiLog(), "Failed to build echo audio converter: %s", SDL_GetError());
-			clear_mic_buffers();
-			return;
-		}
-		echo_speex_cvt.len = mic_speex_cvt.len * mic_speex_cvt.len_ratio;
-		echo_resampler_buf = (uint8_t*) calloc(echo_speex_cvt.len * echo_speex_cvt.len_mult, sizeof(uint8_t));
-		if(!echo_resampler_buf)
-		{
-			CHIAKI_LOGE(GetChiakiLog(), "Echo resampler buf could not be created, aborting mic startup");
-			clear_mic_buffers();
-			return;
-		}
-	}
-#endif
-
-	SDL_AudioSpec spec = {0};
-	spec.freq = rate;
-	spec.channels = channels;
-	spec.format = AUDIO_S16SYS;
-	spec.samples = audio_buffer_size / 4;
-	spec.callback = [](void *userdata, Uint8 *stream, int len) {
-		auto s = static_cast<StreamSession*>(userdata);
-		s->QueueMicData(stream, (size_t)len);
-	};
-	spec.userdata = this;
-
-	SDL_AudioSpec obtained;
-	audio_in = SDL_OpenAudioDevice(audio_in_device_name.isEmpty() ? nullptr : qUtf8Printable(audio_in_device_name), true, &spec, &obtained, false);
-	if(!audio_in)
+	AudioDevice::Options options;
+	options.name = audio_in_device_name;
+	options.spec = { SDL_AUDIO_S16, static_cast<int>(channels), static_cast<int>(rate) };
+	options.sample_frames = static_cast<int>(audio_buffer_size / 4);
+	options.recorded = [this](const uint8_t *data, size_t size) { QueueMicData(data, size); };
+	if(!audio_in.Open(options))
 	{
 		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Microphone '%s': %s", qPrintable(audio_in_device_name), SDL_GetError());
 		if(audio_in_device_name.isEmpty())
@@ -1883,8 +1813,8 @@ void StreamSession::InitMic(unsigned int channels, unsigned int rate)
 			return;
 		}
 		audio_in_device_name.clear();
-		audio_in = SDL_OpenAudioDevice(nullptr, true, &spec, &obtained, false);
-		if(!audio_in)
+		options.name.clear();
+		if(!audio_in.Open(options))
 		{
 			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open default Microphone: %s", SDL_GetError());
 			clear_mic_buffers();
@@ -1895,13 +1825,8 @@ void StreamSession::InitMic(unsigned int channels, unsigned int rate)
 	if(audio_in_device_name.isEmpty())
 		audio_in_device_name = "Auto";
 
-	if(obtained.format != spec.format || obtained.channels != spec.channels || obtained.freq != spec.freq)
-		CHIAKI_LOGW(log.GetChiakiLog(),
-			"Microphone '%s' opened with converted format %#x, %u channels @ %u Hz (requested %#x, %u channels @ %u Hz)",
-			qPrintable(audio_in_device_name), obtained.format, obtained.channels, obtained.freq, spec.format, spec.channels, spec.freq);
-
-	CHIAKI_LOGI(log.GetChiakiLog(), "Microphone '%s' opened with %u channels @ %u Hz, buffer size %u",
-			qPrintable(audio_in_device_name), obtained.channels, obtained.freq, obtained.size);
+	CHIAKI_LOGI(log.GetChiakiLog(), "Microphone '%s' opened for %u channels @ %u Hz, it records %s",
+			qPrintable(audio_in_device_name), channels, rate, qPrintable(audio_in.Description()));
 }
 
 void StreamSession::QueueMicData(const uint8_t *micdata, size_t micdata_size)
@@ -2004,10 +1929,7 @@ bool StreamSession::ProcessMicFrame(int16_t *echo_buf)
 		return true;
 	}
 
-	SDL_AudioCVT cvt = mic_speex_cvt;
-	cvt.len = mic_buf.size_bytes;
-	cvt.buf = mic_resampler_buf;
-
+	const int16_t *mono = mic_buf.buf;
 	QByteArray echo_data;
 	{
 		QMutexLocker locker(&echo_to_cancel_mutex);
@@ -2020,21 +1942,17 @@ bool StreamSession::ProcessMicFrame(int16_t *echo_buf)
 		auto echo = reinterpret_cast<const int16_t *>(echo_data.constData());
 		speex_echo_cancellation(echo_state, mic_buf.buf, echo, echo_buf);
 		speex_preprocess_run(preprocess_state, echo_buf);
-		memcpy(mic_resampler_buf, echo_buf, mic_buf.size_bytes);
+		mono = echo_buf;
 	}
 	else
 	{
 		speex_preprocess_run(preprocess_state, mic_buf.buf);
-		memcpy(mic_resampler_buf, mic_buf.buf, mic_buf.size_bytes);
 	}
 
-	if(SDL_ConvertAudio(&cvt) != 0)
-	{
-		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to resample mic audio: %s", SDL_GetError());
-		return false;
-	}
-
-	SendMicFrame(reinterpret_cast<int16_t *>(mic_resampler_buf));
+	std::array<int16_t, MICROPHONE_SAMPLES * 2> stereo;
+	for(size_t i = 0; i < MICROPHONE_SAMPLES; i++)
+		stereo[i * 2] = stereo[i * 2 + 1] = mono[i];
+	SendMicFrame(stereo.data());
 	return true;
 }
 #endif
@@ -2090,51 +2008,32 @@ void StreamSession::ReadMic(const QByteArray &micdata)
 }
 void StreamSession::InitHaptics()
 {
-	haptics_output = 0;
-	haptics_buffer_size = 480; //10ms * number of ms delay configured
-	haptics_resampler_buf = nullptr;
+	haptics_wanted = true;
 #ifdef Q_OS_LINUX
 	// Haptics work most reliably with Pipewire, so try to use that if available
-	SDL_SetHint("SDL_AUDIODRIVER", "pipewire");
-#endif
-
-#ifdef Q_OS_LINUX
-	if (!strstr(SDL_GetCurrentAudioDriver(), "pipewire"))
+	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "pipewire");
+	const char *driver = SDL_GetCurrentAudioDriver();
+	if(!driver || !strstr(driver, "pipewire"))
 	{
 		CHIAKI_LOGW(
 			log.GetChiakiLog(),
 			"Haptics output is not using Pipewire, this may not work reliably. (was: '%s')",
-			SDL_GetCurrentAudioDriver());
+			driver ? driver : "none");
 	}
 #endif
-
-	SDL_AudioCVT cvt;
-	if(SDL_BuildAudioCVT(&haptics_cvt, AUDIO_S16SYS, 4, 3000, AUDIO_S16SYS, 4, 48000) < 0)
-	{
-		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to build haptics audio converter: %s", SDL_GetError());
-		return;
-	}
-	haptics_cvt.len = 240;  // 10 16bit stereo samples
-	haptics_resampler_buf = (uint8_t*) calloc(haptics_cvt.len * haptics_cvt.len_mult, sizeof(uint8_t));
-	if(!haptics_resampler_buf)
-		CHIAKI_LOGE(log.GetChiakiLog(),"Haptics resampler buf could not be allocated");
 }
 
 void StreamSession::DisconnectHaptics()
 {
 	haptics_retry_generation++;
-	if (this->haptics_output > 0)
-	{
-		SDL_CloseAudioDevice(haptics_output);
-		this->haptics_output = 0;
-	}
+	haptics_output.Close();
 	// A DualSense still connected over Bluetooth takes the haptics the USB one had
 	QMetaObject::invokeMethod(this, &StreamSession::TryWaveform, Qt::QueuedConnection);
 }
 
 void StreamSession::TryWaveform()
 {
-	if(waveform_controller >= 0 || haptics_output > 0)
+	if(waveform_controller >= 0 || haptics_output.IsOpen())
 		return;
 	for(auto id : controllers.keys())
 	{
@@ -2277,43 +2176,35 @@ void StreamSession::QueueRumbleHaptics(uint16_t strength)
 
 void StreamSession::ConnectHaptics()
 {
-	if (this->haptics_output > 0)
+	if(haptics_output.IsOpen())
 	{
 		CHIAKI_LOGW(this->log.GetChiakiLog(), "Haptics already connected to an attached DualSense controller, ignoring additional controllers.");
 		return;
 	}
-	if (!haptics_resampler_buf)
-	{
-		CHIAKI_LOGW(this->log.GetChiakiLog(), "Haptics resampler buf wasn't allocated, can't use haptics.");
+	if(!haptics_wanted)
 		return;
-	}
 #ifdef Q_OS_MACOS
 	CHIAKI_LOGW(this->log.GetChiakiLog(), "If haptics aren't working, please configure your DualSense audio device as quadrophonic in Applications/Utitilities/Audio Midi Setup on your Mac");
 #endif
-	SDL_AudioSpec want, have;
-	SDL_zero(want);
-	want.freq = 48000;
-	want.format = AUDIO_S16SYS;
-	want.channels = 4;
-	want.samples = haptics_buffer_size;
-	want.callback = NULL;
-
-	const char *device_name = nullptr;
-	for (int i=0; i < SDL_GetNumAudioDevices(0); i++)
+	AudioDevice::Options options;
+	options.spec = { SDL_AUDIO_S16, HAPTICS_CHANNELS, HAPTICS_DEVICE_RATE };
+	options.sample_frames = HAPTICS_DEVICE_RATE / 100;
+	options.queued_rate = HAPTICS_RATE;
+	// With only two channels the haptics would come out of the controller's speaker
+	options.least_channels = HAPTICS_CHANNELS;
+	for(const QString &name : AudioDevice::Names(false))
 	{
-		device_name = SDL_GetAudioDeviceName(i, 0);
-		if (!device_name || !strstr(device_name, DUALSENSE_AUDIO_DEVICE_NEEDLE))
+		if(!name.contains(DUALSENSE_AUDIO_DEVICE_NEEDLE))
+			continue;
+		options.name = name;
+		if(!haptics_output.Open(options))
 		{
+			CHIAKI_LOGE(log.GetChiakiLog(), "Could not open SDL Audio Device %s for haptics output: %s", qPrintable(name), SDL_GetError());
 			continue;
 		}
-		haptics_output = SDL_OpenAudioDevice(device_name, 0, &want, &have, 0);
-		if (haptics_output == 0)
-		{
-			CHIAKI_LOGE(log.GetChiakiLog(), "Could not open SDL Audio Device %s for haptics output: %s", device_name, SDL_GetError());
-			continue;
-		}
-		SDL_PauseAudioDevice(haptics_output, 0);
-		CHIAKI_LOGI(log.GetChiakiLog(), "Haptics Audio Device '%s' opened with %d channels @ %d Hz, buffer size %u (driver=%s)", device_name, have.channels, have.freq, have.size, SDL_GetCurrentAudioDriver());
+		haptics_output.SetPaused(false);
+		const char *driver = SDL_GetCurrentAudioDriver();
+		CHIAKI_LOGI(log.GetChiakiLog(), "Haptics Audio Device '%s' opened, it plays %s (driver=%s)", qPrintable(name), qPrintable(haptics_output.Description()), driver ? driver : "none");
 		// The controller was plugged in: its audio carries the haptics now
 		QMetaObject::invokeMethod(this, &StreamSession::StopWaveform);
 		QMetaObject::invokeMethod(this, [this]() {
@@ -2382,30 +2273,29 @@ void StreamSession::StopSdeckHaptics()
 
 void StreamSession::PushAudioFrame(const int16_t *og_buf, size_t samples_count)
 {
-	if(!audio_ready.load() || !audio_out || !audio_volume)
+	if(!audio_ready.load() || !audio_out.IsOpen() || !audio_volume)
 		return;
 
 	QByteArray buf((int)(samples_count * audio_out_sample_size), 0);
 
-	// qDebug() << "Audio queue" << (SDL_GetQueuedAudioSize(audio_out) / audio_out_sample_size / samples_count) * 10 << "ms";
 	// If the SDL queue runs away, drop the stale backlog and resume from the latest frame.
-	if(SDL_GetQueuedAudioSize(audio_out) > 3 * audio_buffer_size)
+	if(audio_out.Queued() > 3 * audio_buffer_size)
 	{
 		CHIAKI_LOGW(log.GetChiakiLog(), "Audio queue exceeded latency threshold, clearing queued audio");
-		SDL_ClearQueuedAudio(audio_out);
+		audio_out.Clear();
 		QMutexLocker locker(&audio_out_ring_mutex);
 		audio_out_ring_read_pos = 0;
 		audio_out_ring_write_pos = 0;
 		audio_out_ring_fill = 0;
 		audio_out_overflow_logged = false;
 	}
-	if(audio_volume < SDL_MIX_MAXVOLUME)
-		SDL_MixAudioFormat((uint8_t *)buf.data(), reinterpret_cast<const uint8_t *>(og_buf), AUDIO_S16SYS, buf.size(), audio_volume);
+	if(audio_volume < AUDIO_VOLUME_MAX)
+		SDL_MixAudio((uint8_t *)buf.data(), reinterpret_cast<const uint8_t *>(og_buf), SDL_AUDIO_S16, buf.size(), audio_volume / float(AUDIO_VOLUME_MAX));
 	else
 		memcpy(buf.data(), og_buf, (size_t)buf.size());
 #if CHIAKI_GUI_ENABLE_SPEEX
 	// change samples to mono for processing with SPEEX
-	if(echo_resampler_buf && speech_processing_enabled && !muted)
+	if(mic_buf.buf && speech_processing_enabled && !muted)
 	{
 		if(buf.size() != (int)(mic_buf.size_bytes * 2))
 		{
@@ -2414,16 +2304,11 @@ void StreamSession::PushAudioFrame(const int16_t *og_buf, size_t samples_count)
 				buf.size(), mic_buf.size_bytes * 2);
 			goto queue_audio;
 		}
-		SDL_AudioCVT cvt = echo_speex_cvt;
-		cvt.len = mic_buf.size_bytes * 2;
-		cvt.buf = echo_resampler_buf;
-		memcpy(echo_resampler_buf, buf.constData(), mic_buf.size_bytes * 2);
-		if(SDL_ConvertAudio(&cvt) != 0)
-		{
-			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to resample echo audio: %s", SDL_GetError());
-			return;
-		}
-		QByteArray echo_frame(reinterpret_cast<const char *>(echo_resampler_buf), cvt.len_cvt);
+		QByteArray echo_frame(static_cast<qsizetype>(mic_buf.size_bytes), Qt::Uninitialized);
+		const auto *stereo = reinterpret_cast<const int16_t *>(buf.constData());
+		auto *mono = reinterpret_cast<int16_t *>(echo_frame.data());
+		for(size_t i = 0; i < mic_buf.size_bytes / sizeof(int16_t); i++)
+			mono[i] = static_cast<int16_t>((stereo[i * 2] + stereo[i * 2 + 1]) / 2);
 		QMutexLocker locker(&echo_to_cancel_mutex);
 		if(echo_to_cancel.size() >= ECHO_QUEUE_MAX)
 			echo_to_cancel.dequeue();
@@ -2483,12 +2368,12 @@ void StreamSession::DrainAudioOutRingBuffer()
 {
 	const size_t target_queue_size = audio_buffer_size * 2;
 
-	while(audio_out)
+	while(audio_out.IsOpen())
 	{
-		if(SDL_GetQueuedAudioSize(audio_out) > 3 * audio_buffer_size)
+		if(audio_out.Queued() > 3 * audio_buffer_size)
 		{
 			CHIAKI_LOGW(log.GetChiakiLog(), "Audio queue exceeded latency threshold, clearing queued audio");
-			SDL_ClearQueuedAudio(audio_out);
+			audio_out.Clear();
 			QMutexLocker locker(&audio_out_ring_mutex);
 			audio_out_ring_read_pos = 0;
 			audio_out_ring_write_pos = 0;
@@ -2496,7 +2381,7 @@ void StreamSession::DrainAudioOutRingBuffer()
 			audio_out_overflow_logged = false;
 		}
 
-		if(SDL_GetQueuedAudioSize(audio_out) >= target_queue_size)
+		if(audio_out.Queued() >= target_queue_size)
 			break;
 
 		QByteArray audio_chunk;
@@ -2509,17 +2394,17 @@ void StreamSession::DrainAudioOutRingBuffer()
 			}
 
 			size_t capacity = (size_t)audio_out_ring_buf.size();
-			size_t remaining_target = target_queue_size - SDL_GetQueuedAudioSize(audio_out);
+			size_t remaining_target = target_queue_size - audio_out.Queued();
 			size_t chunk_size = qMin(audio_out_ring_fill, qMin(remaining_target, capacity - audio_out_ring_read_pos));
 			audio_chunk = QByteArray(audio_out_ring_buf.constData() + audio_out_ring_read_pos, (int)chunk_size);
 			audio_out_ring_read_pos = (audio_out_ring_read_pos + chunk_size) % capacity;
 			audio_out_ring_fill -= chunk_size;
 		}
 
-		if(SDL_QueueAudio(audio_out, audio_chunk.constData(), (Uint32)audio_chunk.size()) < 0)
+		if(!audio_out.Queue(audio_chunk.constData(), (size_t)audio_chunk.size()))
 		{
 			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to queue audio frame: %s", SDL_GetError());
-			SDL_ClearQueuedAudio(audio_out);
+			audio_out.Clear();
 			break;
 		}
 	}
@@ -2576,7 +2461,7 @@ void StreamSession::AudioOutDrainThreadMain()
 			bool has_pending_audio = false;
 			{
 				QMutexLocker locker(&audio_out_ring_mutex);
-				has_pending_audio = audio_out && audio_out_ring_fill > 0;
+				has_pending_audio = audio_out.IsOpen() && audio_out_ring_fill > 0;
 			}
 			if(!has_pending_audio)
 				break;
@@ -2635,7 +2520,7 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 		return;
 	}
 
-	if(waveform_on.load() && haptics_output == 0)
+	if(waveform_on.load() && !haptics_output.IsOpen())
 	{
 		// The console's haptics intensity Off silences them here as it does over USB
 		if(ps5_rumble_intensity < 0)
@@ -2695,7 +2580,7 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 		return;
 	}
 #endif
-	if((rumble_haptics_intensity != RumbleHapticsIntensity::Off) && haptics_output == 0)
+	if((rumble_haptics_intensity != RumbleHapticsIntensity::Off) && !haptics_output.IsOpen())
 	{
 		int16_t amplitudel = 0, amplituder = 0;
 		uint32_t suml = 0, sumr = 0;
@@ -2769,63 +2654,30 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 			emit RumbleHapticPushed(strength);
 		return;
 	}
-	if(haptics_output == 0)
+	if(!haptics_output.IsOpen())
 		return;
 	if(ps5_rumble_intensity < 0)
 		return;
-	if(!haptics_resampler_buf)
+	// The controller plays haptics from the third and fourth channels; SDL resamples them
+	const size_t frames = buf_size / (2 * sizeof(int16_t));
+	QVarLengthArray<int16_t, 256> output(static_cast<qsizetype>(frames * HAPTICS_CHANNELS));
+	const bool scaled = haptic_override <= 0.99 || haptic_override >= 1.01;
+	for(size_t frame = 0; frame < frames; frame++)
 	{
-		CHIAKI_LOGE(log.GetChiakiLog(), "Haptics output is active without a resampler buffer");
-		return;
-	}
-	SDL_AudioCVT cvt = haptics_cvt;
-	cvt.len = buf_size * 2;
-	cvt.buf = haptics_resampler_buf;
-	// Remix to 4 channels
-	if(haptic_override > 0.99 && haptic_override < 1.01)
-	{
-		for (int i=0; i < buf_size; i+=4)
-		{
-			SDL_memset(haptics_resampler_buf + i * 2, 0, 4);
-			SDL_memcpy(haptics_resampler_buf + (i * 2) + 4, buf + i, 4);
-		}
-	}
-	else
-	{
-		for (int i=0; i < buf_size; i+=4)
-		{
-			SDL_memset(haptics_resampler_buf + i * 2, 0, 4);
-			SDL_memcpy(haptics_resampler_buf + (i * 2) + 4, buf + i, 4);
-			int16_t amplitudel = (*reinterpret_cast<int16_t *>(haptics_resampler_buf + (i * 2) + 4));
-			int32_t adjustedl = static_cast<int32_t>(amplitudel) * haptic_override;
-			adjustedl = (adjustedl > INT16_MAX) ? INT16_MAX : adjustedl;
-			amplitudel = (adjustedl < INT16_MIN) ? INT16_MIN : adjustedl;
-			(*reinterpret_cast<int16_t *>(haptics_resampler_buf + (i * 2) + 4)) = amplitudel;
-			int16_t amplituder = (*reinterpret_cast<int16_t *>(haptics_resampler_buf + (i * 2) + 6));
-			int32_t adjustedr = static_cast<int32_t>(amplituder) * haptic_override;
-			adjustedr = (adjustedr > INT16_MAX) ? INT16_MAX : adjustedr;
-			amplituder = (adjustedr < INT16_MIN) ? INT16_MIN : adjustedr;
-			(*reinterpret_cast<int16_t *>(haptics_resampler_buf + (i * 2) + 6)) = amplituder;
-		}
-	}
-	// Resample to 48kHZ
-	if (SDL_ConvertAudio(&cvt) != 0)
-	{
-		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to resample haptics audio: %s", SDL_GetError());
-		return;
+		int16_t sides[2];
+		memcpy(sides, buf + frame * sizeof(sides), sizeof(sides));
+		int16_t *out = output.data() + frame * HAPTICS_CHANNELS;
+		out[0] = out[1] = 0;
+		for(int side = 0; side < 2; side++)
+			out[2 + side] = scaled ? static_cast<int16_t>(std::clamp(sides[side] * haptic_override, float(INT16_MIN), float(INT16_MAX))) : sides[side];
 	}
 
-	// Keep at most 60 ms queued (haptics_buffer_size is 10 ms of 4-channel S16) so haptics
-	// don't fall behind the game after a network stall
-	const Uint32 haptics_most_queued = static_cast<Uint32>(haptics_buffer_size * 4 * sizeof(int16_t) * 6);
-	if (SDL_GetQueuedAudioSize(haptics_output) > haptics_most_queued)
-		SDL_ClearQueuedAudio(haptics_output);
+	// Keep at most 60 ms queued so haptics don't fall behind the game after a network stall
+	if(haptics_output.Queued() > HAPTICS_RATE * HAPTICS_CHANNELS * sizeof(int16_t) * 60 / 1000)
+		haptics_output.Clear();
 
-	if (SDL_QueueAudio(haptics_output, cvt.buf, cvt.len_cvt) < 0)
-	{
+	if(!haptics_output.Queue(output.constData(), static_cast<size_t>(output.size()) * sizeof(int16_t)))
 		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to submit haptics audio to device: %s", SDL_GetError());
-		return;
-	}
 }
 
 void StreamSession::on_state(play::SessionState state)
@@ -2862,7 +2714,7 @@ void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_
 {
 	if(can_retry && !stopped.load() && !connected && duid.isEmpty() && chiaki_quit_reason_is_error(reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 	{
-		QTimer::singleShot(SESSION_RETRY_SECONDS * 1000 / 3, this, &StreamSession::Start);
+		retry_timer->start();
 		return;
 	}
 	connected = false;
@@ -2890,6 +2742,9 @@ void StreamSession::SetConnectionNotice(const QString &notice)
 void StreamSession::on_connection_waiting(bool waiting)
 {
 	SetConnectionNotice(waiting ? tr("Connection lost. Waiting for the console...") : QString());
+	// Whatever text the console was asking for is gone with the connection
+	if(waiting)
+		emit ConsoleKeyboardClosed();
 }
 
 void StreamSession::on_connect_progress(const play::ConnectProgress &progress)
@@ -3287,6 +3142,9 @@ void StreamSession::UpdateStatistics()
 		bitrate_timer.start();
 	else if(bitrate_timer.elapsed() >= BITRATE_WINDOW_MS)
 	{
+		// The count starts again when the stream reconnects
+		if(statistics.video.bytes < bitrate_bytes)
+			bitrate_bytes = 0;
 		const double bits = static_cast<double>(statistics.video.bytes - bitrate_bytes) * 8.0;
 		const double bitrate = bits / static_cast<double>(bitrate_timer.restart()) / 1000.0;
 		bitrate_bytes = statistics.video.bytes;

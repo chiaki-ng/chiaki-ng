@@ -2577,6 +2577,79 @@ DialogView {
                             }
                         }
                         CheckBox {
+                            text: qsTr("Answer the console's text boxes here")
+                            checked: {
+                                Chiaki.settings.consoleTextHere
+                            }
+                            onToggled: Chiaki.settings.consoleTextHere = checked
+                            Layout.alignment: Qt.AlignRight
+                            property bool firstInFocusChain: false
+                            property bool lastInFocusChain: false
+                            Material.roundedScale: Material.SmallScale
+                            Material.background: visualFocus ? Material.accent : undefined
+                            Material.foreground: visualFocus ? Theme.accentText : undefined
+                            onActiveFocusChanged: if (activeFocus) keysFlick.ensureItemVisible(this)
+
+                            Component.onDestruction: {
+                                if (visualFocus) {
+                                    let item = nextItemInFocusChain();
+                                    if (item)
+                                        item.forceActiveFocus(Qt.TabFocusReason);
+                                }
+                            }
+                            Keys.onPressed: (event) => {
+                                switch (event.key) {
+                                    case Qt.Key_Left:
+                                        if (!firstInFocusChain) {
+                                            let item = nextItemInFocusChain(false);
+                                            if (item) {
+                                                item.forceActiveFocus(Qt.TabFocusReason);
+                                                keysFlick.ensureItemVisible(item);
+                                            }
+                                            event.accepted = true;
+                                        }
+                                        break;
+                                    case Qt.Key_Right:
+                                        if  (!lastInFocusChain) {
+                                            let item = nextItemInFocusChain();
+                                            if (item) {
+                                                item.forceActiveFocus(Qt.TabFocusReason);
+                                                keysFlick.ensureItemVisible(item);
+                                            }
+                                            event.accepted = true;
+                                        }
+                                        break;
+                                    case Qt.Key_Down:
+                                        if (!lastInFocusChain) {
+                                            let item = nextItemInFocusChain();
+                                            if (item) {
+                                                item.forceActiveFocus(Qt.TabFocusReason);
+                                                keysFlick.ensureItemVisible(item);
+                                            }
+                                            for(var i = 0; i < 3; i++)
+                                            {
+                                                let item2 = item.nextItemInFocusChain();
+                                                if (item)
+                                                {
+                                                    item.forceActiveFocus(Qt.TabFocusReason);
+                                                    keysFlick.ensureItemVisible(item);
+                                                    item = item2;
+                                                }
+                                            }
+                                            event.accepted = true;
+                                        }
+                                        break;
+                                    case Qt.Key_Return:
+                                        if (visualFocus) {
+                                            toggle();
+                                            toggled();
+                                        }
+                                        event.accepted = true;
+                                        break;
+                                }
+                            }
+                        }
+                        CheckBox {
                             text: qsTr("Enable Mouse Touchpad")
                             checked: {
                                 Chiaki.settings.mouseTouchEnabled
@@ -3085,7 +3158,7 @@ DialogView {
 
                             Label {
                                 Layout.alignment: Qt.AlignRight
-                                text: qsTr("(Share)")
+                                text: qsTr("(Not Used)")
                             }
                         }
                         RowLayout {

@@ -31,13 +31,15 @@
 #include <functional>
 
 static QStringList qml_problems;
+// What ctest takes as skipped
+static constexpr int no_graphics = 77;
 static QTextStream out(stdout);
 
 static void Message(QtMsgType type, const QMessageLogContext &, const QString &text)
 {
 	// What a screen gets wrong shows up only as a warning
 	static const QStringList bad = {"TypeError", "ReferenceError", "Cannot assign", "is not defined", "is not a function",
-		"is not a type", "Unable to assign", "Binding loop", "Cannot open", "non-existent property", "Syntax error"};
+		"is not a type", "Unable to assign", "Binding loop", "no signal of the target matches", "Cannot open", "non-existent property", "Syntax error"};
 	for(const QString &mark : bad)
 		if(text.contains(mark))
 		{
@@ -88,7 +90,7 @@ class Harness
 		{
 			if(!control.initialize())
 			{
-				out << "no graphics device here\n";
+				out << "SKIPPED no graphics device here\n";
 				return false;
 			}
 			QRhi *rhi = window.rhi();
@@ -384,7 +386,7 @@ int main(int argc, char **argv)
 			backend.StartSession();
 		Harness harness(QSize(size.value(0).toInt(), size.value(1).toInt()));
 		if(!harness.Load(engine))
-			return 2;
+			return no_graphics;
 		const auto fail = [&](const QString &text) { out << "FAIL " << text << "\n"; failures++; };
 		const bool quiet = parser.isSet(quiet_option);
 		for(const QString &step : parser.positionalArguments())
