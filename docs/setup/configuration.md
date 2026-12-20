@@ -421,6 +421,16 @@ To launch directly into a particular profile (instead of the last selected one) 
 
 If your user on the console has a login PIN, `chiaki-ng` can send it for you. Choose `Edit Console` (the pencil) on the console's card and then `Set PIN`. `Change PIN` replaces a saved PIN and `Forget PIN` removes it, so that you are asked for it each time again. ++"L1"++ on your controller opens the PIN of the chosen console directly.
 
+### Messages, Friends and Alerts
+
+These need a sign-in to PlayStation Network with the QR code. `Notifications` in the library lists the invitations and the messages that arrived while `chiaki-ng` runs.
+
+- **Messages:** choose `Messages` on that page to see your conversations, read them and reply. A reply that couldn't be sent stays at the bottom of the conversation with a button to try again. PlayStation Network may already have one that got no answer, so `chiaki-ng` looks for it in the conversation before it offers to send it again.
+- **Alerts:** a new invitation or message shows up at the top right for a few seconds, also over a stream, where it takes neither a button press nor the pointer from the game. Choose `Alerts` on that page to turn them off for invitations or messages. `Mute` beside somebody's invitation or message stops alerts from that person only. What was sent stays listed either way.
+- **Inviting friends:** while you stream, open the [stream menu](controlling.md#stream-menu){target="_blank" rel="noopener"} and choose `Friends` to see who is online and what they play, and to invite them to the online session of your game. If the session is open to anyone you can also share a link to it. Anyone who has that link can join, so be careful where you post it.
+
+With streamer mode on, names, pictures, message text and the link are hidden.
+
 ### Error Reports
 
 If something goes wrong and you want to open an issue on the chiaki-ng Github, choose `Save Report` in the `Files & Logs` tab of the settings. It makes one file with the logs to attach to your issue. Your sign-in, ids, addresses and console names are taken out of it. Please have a look at the file anyway before you share it.

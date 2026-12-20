@@ -28,6 +28,18 @@ set(SOURCE_FILES
 	src/videodecoder.cpp
 	include/corestores.h
 	src/corestores.cpp
+	include/psnservice.h
+	src/psnservice.cpp
+	include/psnmessages.h
+	src/psnmessages.cpp
+	include/psnfriends.h
+	src/psnfriends.cpp
+	include/psninvite.h
+	src/psninvite.cpp
+	include/psnalerts.h
+	src/psnalerts.cpp
+	include/psnsocial.h
+	src/psnsocial.cpp
 	include/corelibrary.h
 	src/corelibrary.cpp
 	include/clicommands.h
@@ -129,8 +141,6 @@ set(SOURCE_FILES
 	src/partyvisits.cpp
 	src/partyvoice.cpp
 	src/partyvoicecore.cpp
-	src/partyinvites.cpp
-	include/partyinvites.h
 	include/partyvoicecore.h
 	src/voiceaudio.cpp
 	src/echocanceller.cpp

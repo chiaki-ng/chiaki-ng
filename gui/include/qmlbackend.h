@@ -16,8 +16,8 @@
 #include "qmlsettings.h"
 #include "psnqrsignin.h"
 #include "afterleaving.h"
-#include "partyinvites.h"
 #include "partyvoice.h"
+#include "psnsocial.h"
 
 #include <QObject>
 #include <QMutex>
@@ -115,9 +115,10 @@ class QmlBackend : public QObject
     // Game and party invitations from friends, newest first, and how many are unread
     Q_PROPERTY(QVariantList invitations READ invitations NOTIFY invitationsChanged)
     Q_PROPERTY(int unreadInvitations READ unreadInvitations NOTIFY invitationsChanged)
-    // Party voice chat on this computer, and the friends to invite to it
+    // Party voice chat on this computer
     Q_PROPERTY(PartyVoiceChat* partyVoice READ partyVoice CONSTANT)
-    Q_PROPERTY(PartyInvites* partyInvites READ partyInvites CONSTANT)
+    // Messages and friends of the signed-in account
+    Q_PROPERTY(PsnSocial *social READ socialObject CONSTANT)
     // The signed-in account: avatar, plus and tier, as far as they are known
     Q_PROPERTY(QVariantMap accountDetails READ accountDetails NOTIFY accountDetailsChanged)
 
@@ -150,7 +151,7 @@ public:
     QVariantList invitations() const { return shown_invitations; }
     int unreadInvitations() const { return unread_invitations; }
     PartyVoiceChat *partyVoice() const { return party_voice.get(); }
-    PartyInvites *partyInvites() { return &party_invites; }
+    PsnSocial *socialObject() { return &social; }
     QVariantMap accountDetails() const { return account_details; }
     QList<QmlController*> qmlControllers() const;
 
@@ -290,7 +291,7 @@ public:
     Q_INVOKABLE void loadRecentlyPlayed(bool force = false);
     // Starts a recently played title on a PS5, then streams from it
     Q_INVOKABLE void continueTitle(const QString &mac, const QString &titleId, bool over_internet = false);
-    // Asks PSN again for invitations; also done every two minutes while signed in
+    // Asks PSN again for invitations; also done as one arrives, and every two minutes while nothing would tell
     Q_INVOKABLE void loadInvitations();
     // Has the PS5 with this hardware id join an invitation, then streams from it for a game
     Q_INVOKABLE void joinInvitation(const QString &key, const QString &mac);
@@ -448,8 +449,17 @@ private:
     std::unique_ptr<CoreLibrary> core;
     std::shared_ptr<SharedSound> shared_sound = std::make_shared<SharedSound>();
     std::unique_ptr<PartyVoiceChat> party_voice;
-    PartyInvites party_invites;
     AfterLeaving after_leaving;
+    // After the core, which its calls run on
+    PsnSocial social;
+    void updateSocial();
+    void leaveSocial();
+    // Friends are invited to the party whose voice chat runs here
+    void followParty();
+    void connectAlerts();
+    void loadAlertSettings();
+    void countUnreadInvitations();
+    PsnGameInvite::Game streamedGame() const;
     libchiaking::platform::StopSource psn_hosts_stop;
     DiscoveryManager discovery_manager;
     WakingConsoles waking_consoles;
@@ -514,7 +524,7 @@ private:
     libchiaking::platform::StopSource account_stop;
     QFuture<void> account_future;
     quint64 account_run = 0;
-    // Invitations, asked of PSN on their own worker and every two minutes
+    // Invitations, asked of PSN on their own worker
     std::vector<libchiaking::consoles::GameInvitation> game_invitations;
     QVariantList shown_invitations;
     int unread_invitations = 0;
@@ -528,6 +538,8 @@ private:
     // Dismissals run on their own, so several can be in flight and none holds up a join
     QList<QFuture<void>> invitation_dismissals;
     QSet<QString> seen_invitations;
+    // One arrived while they were being asked for
+    bool invitations_wanted = false;
     // PSN may still list these for a while
     std::set<std::string> dismissed_notifications;
     QFuture<void> psn_hosts_future;

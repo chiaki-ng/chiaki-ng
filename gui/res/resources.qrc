@@ -24,6 +24,11 @@
     <file>ui/address.svg</file>
     <file>ui/back.svg</file>
     <file>ui/bell.svg</file>
+    <file>ui/message.svg</file>
+    <file>ui/group.svg</file>
+    <file>ui/send.svg</file>
+    <file>ui/reply.svg</file>
+    <file>ui/mute.svg</file>
     <file>ui/check.svg</file>
     <file>ui/invite.svg</file>
     <file>ui/mic.svg</file>

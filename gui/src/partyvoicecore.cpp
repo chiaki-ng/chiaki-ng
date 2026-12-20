@@ -124,33 +124,3 @@ std::unique_ptr<PartyVoiceChat> MakePartyVoice(std::function<CoreLibrary *()> co
 	QObject::connect(devices, &ControllerManager::AudioInputDeviceAdded, &sound->audio, &VoiceAudio::DevicesAdded);
 	return made;
 }
-
-PartyInvites::Account InvitingAccount(CoreLibrary *core)
-{
-	const auto user = core->PsnAppUser();
-	if(!user)
-		return {};
-	return {
-		.friends = [core, user](const platform::StopToken &stop) -> std::optional<QVariantList> {
-			auto listed = core->Chiaki().consoles().friends(*user, stop);
-			if(!listed)
-				return std::nullopt;
-			QVariantList friends;
-			for(const auto &one : listed.value())
-			{
-				friends.append(QVariantMap{
-					{"id", QString::number(one.account_id.value())},
-					{"name", QString::fromStdString(one.online_id)},
-					{"avatar", QString::fromStdString(one.avatar_url)},
-					{"online", one.online},
-					{"playing", QString::fromStdString(one.playing)}});
-			}
-			return friends;
-		},
-		.invite = [core, user](const std::string &party, const QStringList &ids, const platform::StopToken &stop) {
-			std::vector<AccountId> accounts;
-			for(const QString &id : ids)
-				accounts.push_back(AccountId{id.toULongLong()});
-			return core->Chiaki().consoles().invite_friends(*user, {.kind = consoles::InvitationTarget::Kind::party, .session_id = party}, accounts, stop).has_value();
-		}};
-}

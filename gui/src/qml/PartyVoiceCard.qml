@@ -242,7 +242,7 @@ C.GlassPanel {
                 visible: card.live
                 iconName: "invite"
                 text: qsTr("Invite Friends")
-                onClicked: root.showPartyInvites(card.voice.partyId)
+                onClicked: root.showPartyInvites()
             }
         }
     }

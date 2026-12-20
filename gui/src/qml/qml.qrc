@@ -20,6 +20,11 @@
     <file>StreamPlayersPanel.qml</file>
     <file>StreamPlayersOverlay.qml</file>
     <file>StreamAccountQuestion.qml</file>
+    <file>StreamMenuText.qml</file>
+    <file>AlertToast.qml</file>
+    <file>AlertSettingsView.qml</file>
+    <file>InviteFriends.qml</file>
+    <file>InviteFriendRow.qml</file>
     <file>StreamMenuWindow.qml</file>
     <file>ConfirmDialog.qml</file>
     <file>RemindDialog.qml</file>
@@ -85,13 +90,18 @@
     <file>AccountView.qml</file>
     <file>TrophiesView.qml</file>
     <file>NotificationsView.qml</file>
-    <file>PartyFriendRow.qml</file>
     <file>PartyInviteView.qml</file>
-    <file>PartyInviting.qml</file>
     <file>PartyMembers.qml</file>
     <file>PartyVoiceCard.qml</file>
     <file>PartyVoiceWords.qml</file>
     <file>StreamVoicePanel.qml</file>
+    <file>MessagesView.qml</file>
+    <file>ConversationView.qml</file>
+    <file>ConversationRow.qml</file>
+    <file>ChatBubble.qml</file>
+    <file>UnsentReply.qml</file>
+    <file>FriendPicture.qml</file>
+    <file>Ago.js</file>
     <file>controls/Button.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>

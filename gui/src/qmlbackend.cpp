@@ -383,13 +383,13 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     , settings_qml(new QmlSettings(settings, this))
     , window(window)
     , party_voice(MakePartyVoice([this] { return core.get(); }, [this] { return this->settings; }, shared_sound))
-    , party_invites([this] { return InvitingAccount(core.get()); })
     , after_leaving([this](const QString &account) { signOutNow(account); }, [this] { openProfile(); })
 {
     // Also when only the mute changes, which the lamp of a DualSense shows
     connect(party_voice.get(), &PartyVoiceChat::Changed, this, [this] {
         if (session)
             session->SetVoiceChannel(party_voice->StreamChannel(), party_voice->Muted(), party_voice->EndsByItself());
+        followParty();
     });
     qt_msg_handler = qInstallMessageHandler(msg_handler);
 
@@ -402,15 +402,14 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(this, &QmlBackend::sessionChanged, this, &QmlBackend::updateNavigators);
     qmlRegisterUncreatableType<PsnQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
-    // Invitations arrive without a push channel here, so they are asked for every two minutes
-    invitation_timer = new QTimer(this);
-    connect(invitation_timer, &QTimer::timeout, this, &QmlBackend::loadInvitations);
-    invitation_timer->start(120000);
+    connectAlerts();
     // The core saved the account to Settings before saying so: tell the screens and list its consoles
     connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this](const QString &online_id, const QString &account_id) {
         // Only this sign-in brings its account; the core's saves carry tokens alone
         this->settings->SetPsnAccountId(account_id);
         this->settings->SetPsnOnlineId(online_id);
+        // Nothing of the one before can be read any more, even while a voice chat leaves
+        updateSocial();
         after_leaving.KeepSignIn();
         onceVoiceLeft([this] {
             forgetAccount();
@@ -456,6 +455,14 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(&discovery_manager, &DiscoveryManager::HostsUpdated, this, &QmlBackend::updateDiscoveryHosts);
     core = std::make_unique<CoreLibrary>(settings);
     party_voice->SetAvailable(core->IsOpen() && core->Chiaki().party_voice().available());
+    connect(core.get(), &CoreLibrary::SignInLoaded, this, &QmlBackend::updateSocial);
+    connect(this, &QmlBackend::psnTokenChanged, this, &QmlBackend::updateSocial);
+    connect(this, &QmlBackend::sessionChanged, this, [this] {
+        social.SetStreaming(session != nullptr);
+        social.Game()->SetGame(session ? std::optional(streamedGame()) : std::nullopt);
+    });
+    loadAlertSettings();
+    updateSocial();
     discovery_manager.SetCore(core.get());
     discovery_manager.SetSettings(settings);
     setDiscoveryEnabled(true);
@@ -595,9 +602,10 @@ QmlBackend::~QmlBackend()
 {
     teardownSession();
     // Children outlive members, but what runs on the core has to end before it closes
+    // Told to stop first and waited for last, as a call needs up to a second to notice
+    social.SignOut();
     party_voice->FinishNow();
     after_leaving.Quit();
-    party_invites.Stop();
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
     stopAccountConsolesListing();
@@ -606,6 +614,7 @@ QmlBackend::~QmlBackend()
     stopTrophyWork();
     stopAccountWork();
     stopInvitationWork();
+    social.Stop();
     qDeleteAll(findChildren<QmlRegist *>(Qt::FindDirectChildrenOnly));
     qDeleteAll(findChildren<StreamSession *>(Qt::FindDirectChildrenOnly));
 #ifdef CHIAKI_HAVE_WEBENGINE
@@ -753,6 +762,7 @@ void QmlBackend::openProfile()
     discovery_manager.SetSettings(settings);
     // Only one core can be open, and what runs on this one has to end before it closes
     discovery_manager.SetCore(nullptr);
+    social.SignOut();
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
     stopAccountConsolesListing();
@@ -762,7 +772,7 @@ void QmlBackend::openProfile()
     forgetAccountDetails();
     stopInvitationWork();
     party_voice->AccountLeaves();
-    party_invites.Stop();
+    social.Stop();
     cancelRegistrations();
     lifecycle.Stop();
     clearWakeupWait();
@@ -787,6 +797,9 @@ void QmlBackend::openProfile()
     recently_played_at = 0;
     emit recentlyPlayedChanged();
     discovery_manager.SetCore(core.get());
+    connect(core.get(), &CoreLibrary::SignInLoaded, this, &QmlBackend::updateSocial);
+    loadAlertSettings();
+    updateSocial();
     window->setSettings(settings);
     setDiscoveryEnabled(true);
 
@@ -2993,7 +3006,6 @@ void QmlBackend::forgetAccount()
     stopInvitationWork();
     // The voice chat belongs to the account it was joined with
     party_voice->AccountLeaves();
-    party_invites.Stop();
     stopPsnHostsUpdate();
     psn_hosts.clear();
     recent_titles.clear();
@@ -3009,6 +3021,89 @@ void QmlBackend::forgetAccount()
     emit invitationsChanged();
 }
 
+// After signing in, as its sign-in is loaded or expires, and as another profile opens. The same account keeps
+// its conversations and unsent messages.
+void QmlBackend::updateSocial()
+{
+    if (core && core->IsOpen())
+        social.SetUser(core->Chiaki(), libchiaking::AccountId::from_base64(settings->GetPsnAccountId().toStdString()), core->PsnAppUser());
+    followParty();
+}
+
+void QmlBackend::followParty()
+{
+    const bool live = party_voice->Phase() == QLatin1String("live") && !party_voice->PartyId().isEmpty();
+    social.Party()->SetTarget(live ? std::optional(PsnInvite::Target{.kind = libchiaking::consoles::InvitationTarget::Kind::party,
+        .session_id = party_voice->PartyId().toStdString()}) : std::nullopt);
+}
+
+void QmlBackend::connectAlerts()
+{
+    auto *alerts = social.Alerts();
+    connect(alerts, &PsnAlerts::invitationsWanted, this, &QmlBackend::loadInvitations);
+    connect(alerts, &PsnAlerts::settingsChanged, this, [this, alerts] {
+        // Nothing is written for somebody who never changed them
+        if (alerts->Settings().ToJson() != PsnAlertSettings::FromJson(settings->GetPsnAlerts()).ToJson())
+            settings->SetPsnAlerts(alerts->Settings().ToJson());
+        countUnreadInvitations();
+    });
+    // The taskbar or dock says so where the window isn't in front
+    connect(alerts, &PsnAlerts::raised, this, [this] {
+        if (qGuiApp->applicationState() != Qt::ApplicationActive)
+            window->alert(0);
+    });
+    // While nothing would tell of new invitations, and while their page shows how full the sessions are
+    invitation_timer = new QTimer(this);
+    connect(invitation_timer, &QTimer::timeout, this, [this, alerts] {
+        if (!alerts->IsListening() || alerts->IsListShown())
+            loadInvitations();
+    });
+    invitation_timer->start(120000);
+}
+
+void QmlBackend::loadAlertSettings()
+{
+    social.Alerts()->SetSettings(PsnAlertSettings::FromJson(settings->GetPsnAlerts()));
+}
+
+// Unread, not yet seen on the Notifications page, and something to be told of
+void QmlBackend::countUnreadInvitations()
+{
+    const auto &wanted = social.Alerts()->Settings();
+    const int unread = static_cast<int>(std::count_if(shown_invitations.begin(), shown_invitations.end(), [&](const QVariant &shown) {
+        const auto invitation = shown.toMap();
+        return invitation["unread"].toBool() && !seen_invitations.contains(invitation["key"].toString()) && wanted.Wants(invitation["inviter"].toString(), true);
+    }));
+    if (unread == unread_invitations)
+        return;
+    unread_invitations = unread;
+    emit invitationsChanged();
+}
+
+// The game that is streamed, to find its online session
+PsnGameInvite::Game QmlBackend::streamedGame() const
+{
+    PsnGameInvite::Game game;
+    const auto console = core->FindConsoleByKey(session_info.regist_key);
+    if (console)
+        game.console = console->hardware_id();
+    game.platform = chiaki_target_is_ps5(session_info.target) ? libchiaking::consoles::GamePlatform::ps5 : libchiaking::consoles::GamePlatform::ps4;
+    // Discovery rests while a stream runs, and over the internet the console can't be asked
+    game.running = [console, away = !session_info.duid.isEmpty()](const auto &stop) -> std::optional<std::vector<std::string>> {
+        if (!console || away || !console->check(stop))
+            return std::nullopt;
+        const auto title = console->running_title();
+        return title && !title->title_id.empty() ? std::vector{title->title_id} : std::vector<std::string>();
+    };
+    return game;
+}
+
+// Somebody signs out: nothing of theirs stays
+void QmlBackend::leaveSocial()
+{
+    social.SignOut();
+}
+
 void QmlBackend::signOut()
 {
     // Leaving a voice chat still takes the sign-in
@@ -3021,6 +3116,7 @@ void QmlBackend::signOutNow(const QString &account)
     if (settings->GetPsnAccountId() != account)
         return;
     forgetAccount();
+    leaveSocial();
     core->SignOut();
     emit settings_qml->psnRefreshTokenChanged();
     emit settings_qml->psnAuthTokenChanged();
@@ -3041,8 +3137,11 @@ void QmlBackend::markInvitationsSeen()
 
 void QmlBackend::loadInvitations()
 {
-    if (invitation_future.isRunning())
+    if (invitation_future.isRunning()) {
+        invitations_wanted = true;
         return;
+    }
+    invitations_wanted = false;
     // The sign-in may only just have landed in Settings
     core->ReloadSignIn();
     const auto user = core->PsnAppUser();
@@ -3061,7 +3160,7 @@ void QmlBackend::loadInvitations()
             shown.append(QVariantMap{
                 {"key", QString::fromStdString(invitation.session_id)},
                 {"party", invitation.kind == consoles::GameInvitation::Kind::party},
-                {"inviter", QString::fromStdString(invitation.inviter)},
+                {"inviter", PsnName(invitation.inviter)},
                 {"session", QString::fromStdString(invitation.session_name)},
                 {"sent", static_cast<qint64>(invitation.sent.time_since_epoch().count())},
                 {"unread", invitation.unread},
@@ -3084,13 +3183,10 @@ void QmlBackend::loadInvitations()
             }
             game_invitations = std::move(kept);
             shown_invitations = kept_shown;
-            // Unread and not yet seen on the Notifications page
-            unread_invitations = 0;
-            for (const auto &invitation : game_invitations) {
-                if (invitation.unread && !seen_invitations.contains(QString::fromStdString(invitation.session_id)))
-                    unread_invitations++;
-            }
+            countUnreadInvitations();
             emit invitationsChanged();
+            if (invitations_wanted)
+                QTimer::singleShot(1000, this, &QmlBackend::loadInvitations);
         }, Qt::QueuedConnection);
     });
 }
@@ -3180,9 +3276,9 @@ void QmlBackend::dismissInvitation(const QString &key)
     const auto ids = found->notification_ids;
     dismissed_notifications.insert(ids.begin(), ids.end());
     game_invitations.erase(found);
-    if (shown_invitations.value(index).toMap().value("unread").toBool())
-        unread_invitations--;
     shown_invitations.removeAt(index);
+    social.Alerts()->Forget(key);
+    countUnreadInvitations();
     emit invitationsChanged();
     invitation_dismissals.removeIf([](const QFuture<void> &dismissal) { return dismissal.isFinished(); });
     invitation_dismissals.append(QtConcurrent::run([library = core.get(), user, ids, stop = invitation_stop.token()] {
@@ -3457,6 +3553,9 @@ void QmlBackend::refreshAuth()
 // A web browser sign-in is saved
 void QmlBackend::accountSignedIn()
 {
+    // Another account's ID is saved by now: nothing of the one before can be read any more, even while the core
+    // can't load the new sign-in yet
+    updateSocial();
     after_leaving.KeepSignIn();
     onceVoiceLeft([this] {
         forgetAccount();

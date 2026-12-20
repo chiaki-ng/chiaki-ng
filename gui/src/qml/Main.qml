@@ -258,8 +258,22 @@ Item {
     }
 
     // Friends to invite to the party of the voice chat
-    function showPartyInvites(partyId) {
-        stack.push(partyInviteComponent, {partyId: partyId});
+    function showPartyInvites() {
+        stack.push(partyInviteComponent);
+    }
+
+    // The account's conversations
+    function showMessages() {
+        stack.push(messagesComponent);
+    }
+
+    function showAlertSettings() {
+        stack.push(alertSettingsComponent);
+    }
+
+    // With title empty for one that has no name
+    function showConversation(group, thread, title) {
+        stack.push(conversationComponent, {group: group, thread: thread, name: title});
     }
 
     // The account's trophies
@@ -368,6 +382,16 @@ Item {
                 duration: 200
             }
         }
+    }
+
+    // Over every page and the stream, under whatever a stream says itself
+    AlertToast {
+        z: 10
+        anchors.right: parent.right
+        anchors.rightMargin: 24
+        y: Math.max(24, stack.currentItem?.messageTop ?? 0)
+        // The page that lists them says it already
+        listed: stack.currentItem?.listsAlerts ?? false
     }
 
     // Over every page and question, and never in the way of one: pages end above it
@@ -611,6 +635,21 @@ Item {
     Component {
         id: trophiesComponent
         TrophiesView { }
+    }
+
+    Component {
+        id: messagesComponent
+        MessagesView { }
+    }
+
+    Component {
+        id: alertSettingsComponent
+        AlertSettingsView { }
+    }
+
+    Component {
+        id: conversationComponent
+        ConversationView { }
     }
 
     Component {

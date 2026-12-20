@@ -41,13 +41,21 @@ chiaki_test(chiaki-streamlifecycle-test streamlifecycle_test.cpp ../gui/src/stre
 
 chiaki_test(chiaki-signinrenewal-test signinrenewal_test.cpp ../gui/src/signinrenewal.cpp ../gui/include/signinrenewal.h)
 
+chiaki_test(chiaki-psnfriends-test psnfriends_test.cpp fakepsnservice.h ../gui/src/psnservice.cpp ../gui/src/psnfriends.cpp ../gui/src/psninvite.cpp ../gui/include/psnfriends.h ../gui/include/psninvite.h)
+chiaki_test(chiaki-psnalerts-test psnalerts_test.cpp fakepsnservice.h ../gui/src/psnservice.cpp ../gui/src/psnmessages.cpp ../gui/src/psnalerts.cpp
+	../gui/include/psnmessages.h ../gui/include/psnalerts.h)
+chiaki_test(chiaki-psnsocial-test psnsocial_test.cpp fakepsnservice.h ../gui/src/psnservice.cpp ../gui/src/psnfriends.cpp ../gui/src/psninvite.cpp ../gui/src/psnmessages.cpp
+	../gui/src/psnalerts.cpp ../gui/include/psnalerts.h ../gui/src/psnsocial.cpp ../gui/include/psnfriends.h ../gui/include/psninvite.h ../gui/include/psnmessages.h ../gui/include/psnsocial.h)
+chiaki_test(chiaki-psnservice-test psnservice_test.cpp ../gui/src/psnservice.cpp)
+target_link_libraries(chiaki-psnservice-test Qt::Network)
+chiaki_test(chiaki-psnmessages-test psnmessages_test.cpp fakepsnservice.h ../gui/src/psnservice.cpp ../gui/src/psnmessages.cpp ../gui/include/psnmessages.h)
+chiaki_test(chiaki-psnmessages-walk-test psnmessages_walk_test.cpp fakepsnservice.h ../gui/src/psnservice.cpp ../gui/src/psnmessages.cpp ../gui/include/psnmessages.h)
+
 chiaki_test(chiaki-playfailure-test playfailure_test.cpp ../gui/src/playfailure.cpp)
 
 chiaki_test(chiaki-partyvoicemachine-test partyvoicemachine_test.cpp ../gui/src/partyvoicemachine.cpp ../gui/src/microphoneclaim.cpp)
 find_package(Qt6 REQUIRED COMPONENTS Concurrent)
 chiaki_test(chiaki-afterleaving-test afterleaving_test.cpp)
-chiaki_test(chiaki-partyinvites-test partyinvites_test.cpp ../gui/src/partyinvites.cpp ../gui/include/partyinvites.h)
-target_link_libraries(chiaki-partyinvites-test Qt::Concurrent)
 chiaki_test(chiaki-partyvoice-test partyvoice_test.cpp ../gui/src/partyvoice.cpp ../gui/src/partyvisits.cpp ../gui/src/partyvoicemachine.cpp
 	../gui/src/voiceaudio.cpp ../gui/src/echocanceller.cpp ../gui/src/audiodevice.cpp ../gui/include/partyvoice.h ../gui/include/partyvisits.h ../gui/include/voiceaudio.h)
 target_link_libraries(chiaki-partyvoice-test SDL3::SDL3)
@@ -205,22 +213,31 @@ add_executable(chiaki-ui-harness
 	../gui/src/corelibrary.cpp
 	../gui/src/corestores.cpp
 	../gui/src/host.cpp
+	../gui/src/psnfriends.cpp
+	../gui/src/psninvite.cpp
+	../gui/src/psnmessages.cpp
+	../gui/src/psnservice.cpp
+	../gui/src/psnalerts.cpp
+	../gui/src/psnsocial.cpp
 	../gui/src/qmlqrprovider.cpp
 	../gui/src/qmlsettings.cpp
 	../gui/src/qmlsvgprovider.cpp
 	../gui/src/sessionlog.cpp
 	../gui/src/settings.cpp
 	../gui/src/streamlifecycle.cpp
-	../gui/src/partyinvites.cpp
 	../gui/src/partyvisits.cpp
 	../gui/src/partyvoice.cpp
 	../gui/src/partyvoicemachine.cpp
-	../gui/include/partyinvites.h
 	../gui/include/partyvisits.h
 	../gui/include/partyvoice.h
 	../gui/include/controllermanager.h
 	../gui/include/controllermapper.h
 	../gui/include/corelibrary.h
+	../gui/include/psnfriends.h
+	../gui/include/psninvite.h
+	../gui/include/psnmessages.h
+	../gui/include/psnalerts.h
+	../gui/include/psnsocial.h
 	../gui/include/qmllogs.h
 	../gui/include/qmlsettings.h
 	../gui/include/settings.h

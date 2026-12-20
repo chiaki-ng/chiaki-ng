@@ -160,6 +160,8 @@ void QmlBackend::dismissAllInvitations()
     for (size_t i = 1; i < game_invitations.size(); i++)
         ids.insert(ids.end(), game_invitations[i].notification_ids.begin(), game_invitations[i].notification_ids.end());
     dismissed_notifications.insert(ids.begin(), ids.end());
+    for (const auto &invitation : game_invitations)
+        social.Alerts()->Forget(QString::fromStdString(invitation.session_id));
     game_invitations.clear();
     shown_invitations.clear();
     unread_invitations = 0;

@@ -861,6 +861,16 @@ void Settings::SetHardwareDecoder(const QString &hw_decoder)
 	settings.setValue("settings/hw_decoder", hw_decoder);
 }
 
+QByteArray Settings::GetPsnAlerts() const
+{
+	return settings.value("settings/psn_alerts").toString().toUtf8();
+}
+
+void Settings::SetPsnAlerts(const QByteArray &alerts)
+{
+	settings.setValue("settings/psn_alerts", QString::fromUtf8(alerts));
+}
+
 int Settings::GetAudioVolume() const
 {
 	return settings.value("settings/audio_volume", AUDIO_VOLUME_MAX).toInt();

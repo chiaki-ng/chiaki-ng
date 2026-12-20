@@ -264,6 +264,13 @@ Item {
         animation.start();
     }
 
+    readonly property bool scrolling: scrollY.running || scrollX.running
+    // For a view that is about to be moved itself
+    function still() {
+        scrollY.stop();
+        scrollX.stop();
+    }
+
     NumberAnimation { id: scrollY; duration: 180; easing.type: Easing.OutCubic }
     NumberAnimation { id: scrollX; duration: 180; easing.type: Easing.OutCubic }
 }

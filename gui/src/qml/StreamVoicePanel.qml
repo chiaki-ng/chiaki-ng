@@ -43,13 +43,11 @@ Column {
     }
 
     function controls() {
-        return Array.from(children).filter(row => row.control).map(row => row.control);
+        return Array.from(children).concat(Array.from(friends.children)).filter(row => row.control).map(row => row.control);
     }
     function showPicker(shows) {
         const held = controls().some(control => control.activeFocus);
         inviting = shows;
-        if (shows)
-            friends.load();
         if (held && running)
             focusWanted(shows ? backButton : live ? inviteButton : muteButton);
     }
@@ -84,10 +82,6 @@ Column {
     }
 
     PartyVoiceWords { id: words }
-    PartyInviting {
-        id: friends
-        partyId: panel.voice.partyId
-    }
     PartyMembers { id: members }
     Component.onCompleted: members.sync()
     Connections {
@@ -210,24 +204,11 @@ Column {
             onClicked: panel.showPicker(false)
         }
     }
-    StreamMenuRow {
+    InviteFriends {
+        id: friends
         width: parent.width
         visible: panel.inviting
-        label: friends.friendsNote || friends.sendNote || qsTr("Ready to send")
-        Button {
-            readonly property bool again: friends.loadFailed
-            prominent: again || friends.picked.length > 0
-            iconName: again ? "refresh" : "invite"
-            text: again ? qsTr("Try Again") : friends.sendText
-            onClicked: again ? friends.load() : friends.send()
-        }
-    }
-    Repeater {
-        model: panel.inviting ? friends.friends : []
-        delegate: PartyFriendRow {
-            width: panel.width
-            picked: friends.picked.includes(modelData.id)
-            onClicked: friends.toggle(modelData.id)
-        }
+        invite: Chiaki.social.party
+        onShows: (control) => panel.focusWanted(control)
     }
 }

@@ -3,10 +3,8 @@
 #ifndef CHIAKI_TEST_MOCKVOICE_H
 #define CHIAKI_TEST_MOCKVOICE_H
 
-#include "partyinvites.h"
 #include "partyvoice.h"
 
-#include <atomic>
 #include <memory>
 
 // The app's own party voice chat, with a party that exists nowhere and without any sound
@@ -21,9 +19,7 @@ class MockVoice
 
 		struct Party;
 		std::shared_ptr<Party> party;
-		std::shared_ptr<std::atomic_bool> friends_fail = std::make_shared<std::atomic_bool>(false);
 		PartyVoiceChat voice;
-		PartyInvites invites;
 };
 
 #endif // CHIAKI_TEST_MOCKVOICE_H

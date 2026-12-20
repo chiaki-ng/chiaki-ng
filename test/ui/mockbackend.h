@@ -3,18 +3,24 @@
 #ifndef CHIAKI_TEST_MOCKBACKEND_H
 #define CHIAKI_TEST_MOCKBACKEND_H
 
+#include "../fakepsnservice.h"
 #include "controllermapper.h"
 #include "mockplayers.h"
 #include "mockvoice.h"
+#include "psnsocial.h"
 #include "qmlsettings.h"
 #include "streamlifecycle.h"
 
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QDateTime>
 #include <QJSValue>
 #include <QObject>
 #include <QUrl>
 #include <QVariant>
 #include <QWindow>
+
+#include <atomic>
 
 // Stand-ins for what the screens reach through Chiaki. Nothing here touches a console, PSN or the
 // GPU; calls are only written down, so a test can check what a screen asked for.
@@ -188,7 +194,9 @@ class MockBackend : public QObject
 	Q_PROPERTY(QVariantList invitations MEMBER invitations NOTIFY invitationsChanged)
 	Q_PROPERTY(int unreadInvitations MEMBER unread NOTIFY invitationsChanged)
 	Q_PROPERTY(PartyVoiceChat* partyVoice READ partyVoice CONSTANT)
-	Q_PROPERTY(PartyInvites* partyInvites READ partyInvites CONSTANT)
+	// A value one step leaves for a later one to compare
+	Q_PROPERTY(QVariant kept MEMBER kept)
+	Q_PROPERTY(PsnSocial *social READ Social CONSTANT)
 	Q_PROPERTY(QVariantMap accountDetails MEMBER account_details NOTIFY accountDetailsChanged)
 
 	public:
@@ -213,6 +221,7 @@ class MockBackend : public QObject
 		QObject *sessionObject() { return session; }
 		QObject *qrObject() { return &qr; }
 		ControllerMapper *Mapper() { return &mapper; }
+		PsnSocial *Social() { return &social; }
 		// As if this controller had been chosen for mapping
 		void ChooseController(const QString &vidpid, const QString &name);
 		// Fills in consoles, a controller, invitations and trophies that exist nowhere
@@ -231,6 +240,31 @@ class MockBackend : public QObject
 		Q_INVOKABLE void shareName();
 		Q_INVOKABLE void openStreamLink() { emit streamLinkRequested("Living Room PS5", "aabbccddee01", "local"); }
 		Q_INVOKABLE void signInForTest();
+		// Conversations, friends and alerts on the app's own logic, with nobody behind them
+		void Socialise();
+		// What PlayStation Network answers from now on: a name of users::Unanswered::Reason, or nothing to work again
+		Q_INVOKABLE void breakPsn(const QString &reason = {});
+		Q_INVOKABLE void holdPsn(const QString &call) { psn->Hold(call); }
+		Q_INVOKABLE void releasePsn() { psn->LetGo(); }
+		Q_INVOKABLE void longConversation();
+		Q_INVOKABLE void oddConversation();
+		Q_INVOKABLE void tallConversation();
+		// A reply gets no answer, and then more is written than is looked through
+		Q_INVOKABLE void lostReply();
+		Q_INVOKABLE void manyConversations();
+		Q_INVOKABLE void manyFriends();
+		Q_INVOKABLE void unevenConversation();
+		Q_INVOKABLE void conversationGrows();
+		Q_INVOKABLE void alertArrives(const QString &kind, const QString &sender);
+		Q_INVOKABLE void leaveSession();
+		Q_INVOKABLE QString clipboardText() const { return QGuiApplication::clipboard()->text(); }
+		Q_INVOKABLE void enterSession(const QString &id);
+		// The friends in this order, as their numbers
+		Q_INVOKABLE void orderFriends(const QString &numbers);
+		// The last of them gets a message and is first now
+		Q_INVOKABLE void messageArrives();
+		Q_INVOKABLE void startStream() { StartSession(true); }
+		Q_INVOKABLE void leavePsn() { social.SignOut(); }
 		Q_INVOKABLE void failTrophies() { trophies_fail = true; }
 		Q_INVOKABLE void showQrCode();
 		// Covers, from pictures the app has itself
@@ -255,7 +289,6 @@ class MockBackend : public QObject
 		Q_INVOKABLE void openUrl(const QUrl &) { calls << "openUrl"; }
 
 		PartyVoiceChat *partyVoice() { return &voice.voice; }
-		PartyInvites *partyInvites() { return &voice.invites; }
 		// The screens start as in a build without the library for it
 		Q_INVOKABLE void offerVoice() { voice.voice.SetAvailable(true); }
 		// What PlayStation says about the party that was gone to
@@ -266,7 +299,6 @@ class MockBackend : public QObject
 		Q_INVOKABLE void voiceLost() { voice.Fail(libchiaking::party::VoiceChatProblem::connection_lost); }
 		Q_INVOKABLE void voiceMoves() { voice.voice.ConsoleJoined(voice.voice.PartyId()); }
 		Q_INVOKABLE void voiceWithoutMicrophone() { voice.voice.SetHasMicrophone(false); }
-		Q_INVOKABLE void failFriends() { *voice.friends_fail = true; }
 		Q_INVOKABLE void movePartyVoice(const QString &mac) { calls << QStringLiteral("movePartyVoice(%1)").arg(mac); }
 		MockVoice voice;
 
@@ -286,6 +318,13 @@ class MockBackend : public QObject
 		QVariantMap started_with;
 		QVariantMap stream_profile{{"ps5", true}, {"remote", false}, {"mac", "aabbccddee01"}};
 		QVariantList controllers, hosts, hidden_hosts, invitations;
+		std::shared_ptr<FakePsnService> psn = std::make_shared<FakePsnService>();
+		QVariant kept;
+		std::atomic_bool message_arrived = false;
+		int grown = 0;
+		std::atomic_int psn_refuses = -1;
+		// Last, so it stops before what its calls use goes
+		PsnSocial social;
 		QVariantMap recently_played, account_details, addresses;
 		QJSValue registration, browser_sign_in, steam;
 		bool steam_waits = false;

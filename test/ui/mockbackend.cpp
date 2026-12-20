@@ -64,6 +64,227 @@ void MockBackend::signInForTest()
 	emit psnTokenChanged();
 }
 
+void MockBackend::Socialise()
+{
+	using Conversation = libchiaking::messages::Conversation;
+	using ChatThread = libchiaking::messages::ChatThread;
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	const auto at = [now](int minutes) { return libchiaking::messages::MessageTime(std::chrono::milliseconds(now - minutes * 60000LL)); };
+	const auto refuses = [this] { return psn_refuses.load(); };
+	psn->noted = [this](const QString &call) { QMetaObject::invokeMethod(this, [this, call] { calls << call << call.section(' ', 0, 0); }, Qt::QueuedConnection); };
+	psn->conversations = [at, refuses]() -> PsnService::Answer<std::vector<Conversation>> {
+		if(refuses() >= 0)
+			return FakePsnService::Refuse(FakePsnService::Reason(refuses()));
+		return std::vector{
+			Conversation{.group_id = "g1", .thread_id = "t1", .members = {{"2", "friend_one"}}, .latest = FakePsnService::Message("m4", "", 0), .updated = at(3), .unread = true},
+			Conversation{.group_id = "g2", .thread_id = "t2", .group = true, .name = "Weekend Squad", .latest = FakePsnService::Message("n", "", 0, true), .updated = at(200)},
+			Conversation{.group_id = "g3", .thread_id = "t3", .group = true, .members = {{"3", "friend_two"}, {"4", "friend_three"}, {"5", "someone_with_a_long_name"}},
+				.latest = FakePsnService::Message("o", "", 0, false, "friend_two"), .updated = at(4000)}};
+	};
+	psn->thread = [now, refuses](const std::string &before) -> PsnService::Answer<ChatThread> {
+		if(refuses() >= 0)
+			return FakePsnService::Refuse(FakePsnService::Reason(refuses()));
+		if(!before.empty())
+			return ChatThread{{FakePsnService::Message("m0", "The very first message", now - 90000000)}, true};
+		auto picture = FakePsnService::Message("m3", "", now - 240000);
+		picture.kind = libchiaking::messages::ChatMessage::Kind::other;
+		return ChatThread{{FakePsnService::Message("m1", "Are you online tonight?", now - 3600000),
+			FakePsnService::Message("m2", "Yes, around eight.", now - 3000000, true), picture,
+			FakePsnService::Message("m4", "Look at https://example.com/clip before we start", now - 180000)}, false};
+	};
+	psn->send = [refuses](const std::string &text) -> PsnService::Answer<libchiaking::messages::ChatMessage> {
+		if(refuses() >= 0)
+			return FakePsnService::Refuse(FakePsnService::Reason(refuses()));
+		static std::atomic_int count = 0;
+		return FakePsnService::Message("sent" + std::to_string(++count), text, QDateTime::currentMSecsSinceEpoch(), true);
+	};
+	psn->friends = [refuses]() -> PsnService::Answer<std::vector<libchiaking::consoles::PsnFriend>> {
+		if(refuses() >= 0)
+			return FakePsnService::Refuse(FakePsnService::Reason(refuses()));
+		return std::vector{FakePsnService::Friend("2", "friend_one", true, "Sample Game", "qrc:/icons/chiaking.svg#face"), FakePsnService::Friend("3", "friend_two", true),
+			FakePsnService::Friend("4", "friend_three"), FakePsnService::Friend("5", "")};
+	};
+	psn->session = [refuses](const std::string &) -> PsnService::Answer<std::optional<libchiaking::consoles::OwnGameSession>> {
+		if(refuses() >= 0)
+			return FakePsnService::Refuse(FakePsnService::Reason(refuses()));
+		return std::optional(libchiaking::consoles::OwnGameSession{.session_id = "s1", .name = "Squad", .players = 2, .max_players = 4, .open_to_anyone = true});
+	};
+	psn->invite = [refuses]() -> PsnService::Answer<void> {
+		if(refuses() >= 0)
+			return FakePsnService::Refuse(FakePsnService::Reason(refuses()));
+		return {};
+	};
+	connect(&voice.voice, &PartyVoiceChat::Changed, this, [this] {
+		const auto &party = voice.voice;
+		social.Party()->SetTarget(party.Phase() == QLatin1String("live") ? std::optional(PsnInvite::Target{
+			.kind = libchiaking::consoles::InvitationTarget::Kind::party, .session_id = party.PartyId().toStdString()}) : std::nullopt);
+	});
+	social.Use(libchiaking::AccountId::parse("1"), psn);
+}
+
+void MockBackend::breakPsn(const QString &reason)
+{
+	const QMap<QString, FakePsnService::Reason> reasons{{"expired", FakePsnService::Reason::sign_in_expired}, {"offline", FakePsnService::Reason::unavailable},
+		{"refused", FakePsnService::Reason::rejected}, {"busy", FakePsnService::Reason::rate_limited}};
+	psn_refuses = reason.isEmpty() ? -1 : static_cast<int>(reasons.value(reason, FakePsnService::Reason::unavailable));
+}
+
+// Forty messages, read ten at a time
+void MockBackend::longConversation()
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	psn->thread = [now](const std::string &before) -> PsnService::Answer<libchiaking::messages::ChatThread> {
+		const int end = before.empty() ? 40 : std::stoi(before.substr(1)) - 100;
+		libchiaking::messages::ChatThread thread;
+		for(int i = std::max(0, end - 10); i < end; i++)
+			thread.messages.push_back(FakePsnService::Message("x" + std::to_string(100 + i), "Message number " + std::to_string(i), now - (40 - i) * 60000, i % 3 == 0));
+		thread.complete = end <= 10;
+		return thread;
+	};
+}
+
+// Forty messages of very different heights, read ten at a time
+void MockBackend::unevenConversation()
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	psn->thread = [now](const std::string &before) -> PsnService::Answer<libchiaking::messages::ChatThread> {
+		const int end = before.empty() ? 40 : std::stoi(before.substr(1)) - 100;
+		libchiaking::messages::ChatThread thread;
+		for(int i = std::max(0, end - 10); i < end; i++)
+			thread.messages.push_back(FakePsnService::Message("x" + std::to_string(100 + i), "Number " + std::to_string(i) + std::string(static_cast<size_t>(i * 37 % 11) * 90, 'w'), now - (40 - i) * 60000));
+		thread.complete = end <= 10;
+		return thread;
+	};
+}
+
+// Somebody writes in the open conversation
+void MockBackend::conversationGrows()
+{
+	psn->thread = [last = psn->thread, number = ++grown](const std::string &before) {
+		auto thread = last(before);
+		if(thread && before.empty())
+			thread->messages.push_back(FakePsnService::Message("y" + std::to_string(number), "New message " + std::to_string(number), QDateTime::currentMSecsSinceEpoch()));
+		return thread;
+	};
+	psn->ArriveMessage("friend_one", "g1", "t1");
+}
+
+// Text that could break a layout or be taken for a page
+void MockBackend::oddConversation()
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	psn->thread = [now](const std::string &) -> PsnService::Answer<libchiaking::messages::ChatThread> {
+		const auto text = [](const char8_t *value) { return std::string(reinterpret_cast<const char *>(value)); };
+		return libchiaking::messages::ChatThread{{
+			FakePsnService::Message("a", "<b>bold</b> <img src=\"https://example.invalid/x.png\"> & <a href='x'>here</a>", now - 900000),
+			FakePsnService::Message("b", text(u8"\u05e9\u05dc\u05d5\u05dd, \u05de\u05d4 \u05e0\u05e9\u05de\u05e2? \u0645\u0631\u062d\u0628\u0627"), now - 800000),
+			FakePsnService::Message("c", text(u8"\U0001F3AE\U0001F468\u200D\U0001F469\u200D\U0001F467 \U0001F44D\U0001F3FD"), now - 700000, true),
+			FakePsnService::Message("d", std::string(400, 'w'), now - 600000),
+			FakePsnService::Message("e", "one\ntwo\n\nthree https://example.com/" + std::string(200, 'p') + " http://example.org", now - 500000, false, std::string(80, 'n')),
+			FakePsnService::Message("f", "https://www.playstation.com.account.signin.and.some.more.that.goes.on.and.on.until.evil.example/login?next=" + std::string(420, 'q'), now - 400000)}, true};
+	};
+}
+
+// One message that is taller than a small window
+void MockBackend::tallConversation()
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	psn->thread = [now](const std::string &) -> PsnService::Answer<libchiaking::messages::ChatThread> {
+		return libchiaking::messages::ChatThread{{FakePsnService::Message("a", "before", now - 900000),
+			FakePsnService::Message("b", "first " + std::string(1500, 'w') + " last", now - 800000), FakePsnService::Message("c", "after", now - 700000)}, true};
+	};
+}
+
+void MockBackend::lostReply()
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	const auto sent = std::make_shared<std::atomic_bool>(false);
+	const auto send = psn->send;
+	psn->send = [sent, send](const std::string &text) -> PsnService::Answer<libchiaking::messages::ChatMessage> {
+		if(!sent->exchange(true))
+			return FakePsnService::Refuse(FakePsnService::Reason::unavailable);
+		return send(text);
+	};
+	psn->thread = [sent, now](const std::string &before) -> PsnService::Answer<libchiaking::messages::ChatThread> {
+		if(!*sent)
+			return libchiaking::messages::ChatThread{{FakePsnService::Message("a", "Before", now - 900000)}, false};
+		const int end = before.empty() ? 1000 : std::stoi(before.substr(1));
+		return libchiaking::messages::ChatThread{{FakePsnService::Message("n" + std::to_string(end - 1), "Later", now - (1000 - end) * 1000)}, false};
+	};
+}
+
+// What PlayStation Network pushes: a game, party or message
+void MockBackend::alertArrives(const QString &kind, const QString &sender)
+{
+	if(kind == "message")
+		psn->ArriveMessage(sender.toStdString(), "g1", "t1");
+	else if(kind == "party")
+		psn->ArriveParty(sender.toStdString(), "p1");
+	else
+		psn->ArriveInvitation(sender.toStdString(), "s1");
+}
+
+// Their names as long as they get, and more than are shown at once
+void MockBackend::manyFriends()
+{
+	psn->friends = [] {
+		std::vector<libchiaking::consoles::PsnFriend> all;
+		for(int i = 1; i <= 100; i++)
+			all.push_back(FakePsnService::Friend(std::to_string(i), "friend_with_a_long_name_" + std::to_string(i), i < 10, i < 5 ? "A Game Whose Name Goes On And On Until There Is No Room Left For It: The Definitive Edition" : ""));
+		return all;
+	};
+}
+
+// No online game yet, until it is found
+void MockBackend::leaveSession()
+{
+	psn->session = [](const std::string &) { return std::optional<libchiaking::consoles::OwnGameSession>(); };
+}
+
+void MockBackend::enterSession(const QString &id)
+{
+	psn->session = [id = id.toStdString()](const std::string &) {
+		return std::optional(libchiaking::consoles::OwnGameSession{.session_id = id, .name = "Squad", .players = 2, .max_players = 4, .open_to_anyone = true});
+	};
+}
+
+void MockBackend::orderFriends(const QString &numbers)
+{
+	psn->friends = [numbers] {
+		std::vector<libchiaking::consoles::PsnFriend> all;
+		for(const QString &number : numbers.split(' '))
+			all.push_back(FakePsnService::Friend(number.toStdString(), "friend_number_" + number.toStdString(), true));
+		return all;
+	};
+	social.Friends()->load();
+}
+
+void MockBackend::manyConversations()
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	psn->conversations = [this, now]() -> PsnService::Answer<std::vector<libchiaking::messages::Conversation>> {
+		std::vector<libchiaking::messages::Conversation> all;
+		for(int i = 1; i <= 40; i++)
+		{
+			const std::string number = std::to_string(i);
+			all.push_back({.group_id = "g" + number, .thread_id = "t" + number, .group = true, .name = "Conversation " + number,
+				.updated = libchiaking::messages::MessageTime(std::chrono::milliseconds(now - i * 600000))});
+		}
+		if(message_arrived)
+		{
+			std::ranges::rotate(all, all.end() - 1);
+			all.front().unread = true;
+		}
+		return all;
+	};
+}
+
+void MockBackend::messageArrives()
+{
+	message_arrived = true;
+	social.Messages()->refresh();
+}
+
 void MockBackend::failRegistration()
 {
 	registration.call({"The console didn't accept the PIN.", false, true});
@@ -305,6 +526,7 @@ void MockBackend::Populate()
 	invitations = {invitation("a", "friend_one", false, true), invitation("b", "friend_two", true, false)};
 	unread = 1;
 	psn_pages = true;
+	Socialise();
 	ChooseController("0x054c:0x0ce6", "DualSense Wireless Controller");
 	// The same keys as the real measurement and connection rows
 	session = nullptr;
@@ -347,6 +569,7 @@ void MockBackend::StartSession(bool connected)
 	window.input_grabs = 0;
 	session = new MockSession(this);
 	session->calls = &calls;
+	social.Game()->SetGame(PsnGameInvite::Game{[](const PsnService::StopToken &) { return std::optional(std::vector<std::string>{"PPSA00001"}); }, {}});
 	session->connected = connected;
 	session->players = new MockPlayers(&calls, stream_profile["ps5"].toBool(), session);
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
@@ -367,6 +590,7 @@ void MockBackend::EndSession(const QString &title, const QString &text)
 	session->deleteLater();
 	session = nullptr;
 	voice.voice.SetInStream(false);
+	social.Game()->SetGame({});
 	window.input_grabs = 0;
 	emit sessionChanged(nullptr);
 	if(next == StreamLifecycle::Next::Again || next == StreamLifecycle::Next::Resume)

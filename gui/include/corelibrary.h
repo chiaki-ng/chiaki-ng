@@ -60,6 +60,10 @@ class CoreLibrary : public QObject
 		// The user whose pairing a console is played with, or null when it has none
 		std::shared_ptr<libchiaking::users::PsUser> PlayerOf(const libchiaking::consoles::Console &console);
 
+	signals:
+		// Another user is signed in to the core, or the same one anew, or nobody is
+		void SignInLoaded();
+
 	private slots:
 		// Settings can change without the core: a host deleted in the UI, or a settings import
 		void SyncWithSettings();

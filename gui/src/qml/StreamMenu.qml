@@ -23,11 +23,15 @@ FocusScope {
         {key: "stream", name: qsTr("Stream"), panel: streamPanel},
         {key: "statistics", name: qsTr("Statistics"), panel: statisticsPanel},
         {key: "players", name: qsTr("Players"), panel: playersPanel},
+        {key: "friends", name: qsTr("Friends"), panel: friendsPanel},
         // Then to the microphone, which the stream has again
         {key: "voice", name: qsTr("Voice Chat"), panel: voicePanel, then: "sound"}
     ]
     // Those that aren't there now
-    readonly property var absent: Chiaki.partyVoice.running || Chiaki.partyVoice.endedInStream ? [] : ["voice"]
+    readonly property var absent: [
+        Chiaki.social.friends.available ? "" : "friends",
+        Chiaki.partyVoice.running || Chiaki.partyVoice.endedInStream ? "" : "voice"
+    ]
     readonly property var present: tabs.map(tab => tab.key).filter(key => !absent.includes(key))
     readonly property int place: present.indexOf(tab)
     onPresentChanged: {
@@ -112,7 +116,8 @@ FocusScope {
             return [];
         if (ownPanel())
             return ownPanel().controls();
-        return loader.item.children
+        return Array.from(loader.item.children)
+            .reduce((rows, row) => rows.concat(row.holdsRows ? Array.from(row.visible ? row.children : []) : [row]), [])
             .filter(row => row.visible && row.control && row.control.visible && row.control.enabled)
             .map(row => row.control);
     }
@@ -421,12 +426,9 @@ FocusScope {
             // Not while the panel only grows to its new height
             ScrollBar.vertical: ScrollBar {
                 parent: panel
-                anchors {
-                    right: panel.right
-                    top: panelView.top
-                    bottom: panelView.bottom
-                    rightMargin: 3
-                }
+                x: panel.width - width - 3
+                y: panelView.y
+                height: panelView.height
                 policy: panelView.contentHeight > dock.y - 24 - 72 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                 padding: 1
                 contentItem: Rectangle {
@@ -864,6 +866,14 @@ FocusScope {
         id: voicePanel
         StreamVoicePanel {
             onFocusWanted: (control) => control ? menu.focusControl(control) : menu.focusTab(menu.tab)
+        }
+    }
+
+    Component {
+        id: friendsPanel
+        InviteFriends {
+            invite: Chiaki.social.game
+            onShows: (control) => menu.focusControl(control)
         }
     }
 

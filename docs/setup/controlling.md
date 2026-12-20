@@ -226,7 +226,7 @@ Unmute microphone with either ++ctrl+m++ or the mic button on the PlayStation co
 
 ## Stream Menu
 
-The stream menu lets you change the picture, colors, sound and stream settings while you play, shows how good the connection is (such as your current Mbps) and lets you disconnect. Open it in one of these ways:
+The stream menu lets you change the picture, colors, sound and stream settings while you play, [invite friends](configuration.md#messages-friends-and-alerts) to your game, shows how good the connection is (such as your current Mbps) and lets you disconnect. Open it in one of these ways:
 
 - Controller: press `L1+R1+L3+R3` together. Choose other buttons or turn this off under `During a Stream` in Settings->General.
 - Keyboard: ++ctrl+o++ (++cmd+o++ on a Mac)

@@ -10,75 +10,44 @@ PageScaffold {
     id: page
     title: qsTr("Invite Friends")
     subtitle: qsTr("Pick the friends to invite to your party.")
-    property alias partyId: inviting.partyId
     readonly property bool live: Chiaki.partyVoice.phase === "live"
     onLiveChanged: if (!live) root.closePage(page)
 
-    StackView.onActivated: {
-        inviting.load();
-        enterList(list, message);
+    StackView.onActivated: enter()
+    // Focus on the first control there is, unless somebody went on already
+    function enter() {
+        if (unvisited())
+            Qt.callLater(() => mover.take(mover.stops(friends)[0]));
     }
-    Keys.onMenuPressed: inviting.send()
+    Keys.onMenuPressed: friends.invite.invite()
 
-    PartyInviting {
-        id: inviting
-        onLoadingChanged: if (!loading) page.enterList(list, message)
-    }
-
-    PageMessage {
-        id: message
-        anchors.centerIn: parent
-        visible: inviting.friendsNote.length > 0
-        busy: inviting.loading
-        failed: inviting.loadFailed
-        iconName: "party"
-        text: inviting.friendsNote
-        buttonText: failed ? qsTr("Try Again") : ""
-        button.iconName: "refresh"
-        onClicked: inviting.load()
-    }
-
-    ListView {
-        id: list
+    Flickable {
+        id: scroller
         anchors.fill: parent
-        visible: !message.visible
+        contentHeight: friends.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
         clip: true
-        spacing: 8
-        model: inviting.friends
-        keyNavigationEnabled: false
-        cacheBuffer: 1000
         ScrollBar.vertical: C.ScrollBar {}
-        delegate: PartyFriendRow {
-            width: ListView.view.width
-            picked: inviting.picked.includes(modelData.id)
-            onClicked: inviting.toggle(modelData.id)
+        InviteFriends {
+            id: friends
+            width: scroller.width
+            invite: Chiaki.social.party
+            onShows: (control) => page.mover.reveal(control)
         }
     }
 
     footer: [
-        Label {
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, page.width - sendButton.width - 140)
-            visible: text.length > 0
-            text: inviting.sendNote
-            elide: Text.ElideRight
-            font.pixelSize: Theme.fontCallout
-            color: inviting.sendFailed ? Theme.danger : Theme.secondaryText
-        },
         ControllerHint {
             anchors.verticalCenter: parent.verticalCenter
-            visible: list.visible && Chiaki.controllers.length > 0
+            visible: friends.invite.canInvite && Chiaki.controllers.length > 0
             button: "options"
         },
-        C.GlassButton {
-            id: sendButton
-            visible: list.visible
-            implicitHeight: 48
-            // Not disabled without any, which would lose the focus once they are sent
-            prominent: inviting.picked.length > 0
-            iconName: "invite"
-            text: inviting.sendText
-            onClicked: inviting.send()
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: friends.invite.canInvite && Chiaki.controllers.length > 0
+            text: qsTr("Send")
+            font.pixelSize: Theme.fontCallout
+            color: Theme.secondaryText
         }
     ]
 }

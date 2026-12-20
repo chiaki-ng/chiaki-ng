@@ -585,7 +585,8 @@ FocusScope {
                 visible: library.signedIn
                 iconName: "bell"
                 text: qsTr("Notifications")
-                badge: Chiaki.unreadInvitations > 9 ? "9+" : Chiaki.unreadInvitations > 0 ? String(Chiaki.unreadInvitations) : ""
+                readonly property int unseen: Chiaki.unreadInvitations + Chiaki.social.alerts.unseen
+                badge: unseen > 9 ? "9+" : unseen > 0 ? String(unseen) : ""
                 onClicked: root.showNotifications()
             }
             C.RailButton {

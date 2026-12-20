@@ -438,6 +438,10 @@ class Settings : public QObject
 		RegisteredHost GetAutoConnectHost() const;
 		void SetAutoConnectHost(const QByteArray &mac);
 
+		// What to be told of from friends, as PsnAlertSettings saves it
+		QByteArray GetPsnAlerts() const;
+		void SetPsnAlerts(const QByteArray &alerts);
+
 		int GetAudioVolume() const;
 		void SetAudioVolume(int volume);
 

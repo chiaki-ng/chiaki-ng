@@ -6,6 +6,8 @@ import QtQuick.Layouts
 
 import org.streetpea.chiaking
 
+import "." as C
+
 // A question or message over the screen. Its buttons are focus stops; it opens on firstButton, and focus goes
 // back to restoreFocusItem when it closes.
 Dialog {
@@ -39,6 +41,7 @@ Dialog {
     }
 
     onAboutToShow: {
+        reader.contentY = 0;
         answered = false;
         leaving = false;
     }
@@ -140,16 +143,40 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 24
-        Text {
-            id: label
-            textFormat: Text.PlainText
+        // Scrolls when it is too long for the window, so the buttons stay in view
+        Item {
+            id: textPlace
+            readonly property real room: root.height - 48 - dialog.topPadding - dialog.bottomPadding - (dialog.title.length > 0 ? dialog.header.height : 0) - buttonRow.height - 28
             Layout.fillWidth: true
-            visible: text.length > 0
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            lineHeight: 1.15
-            font.pixelSize: Theme.fontBody
-            color: Theme.secondaryText
+            Layout.preferredHeight: Math.min(label.implicitHeight, Math.max(60, room))
+            visible: label.text.length > 0
+            implicitWidth: label.implicitWidth
+            Flickable {
+                id: reader
+                readonly property bool scrolls: contentHeight > height + 1
+                function scroll(down) {
+                    contentY = Math.max(0, Math.min(contentHeight - height, contentY + (down ? 1 : -1) * Math.max(48, height * 0.6)));
+                }
+                // The bar is beside the text, which keeps its width
+                anchors.fill: parent
+                anchors.rightMargin: -16
+                contentHeight: label.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: scrolls
+                clip: scrolls
+                ScrollBar.vertical: C.ScrollBar { backdrop: Theme.sheet }
+                Text {
+                    id: label
+                    textFormat: Text.PlainText
+                    width: textPlace.width
+                    horizontalAlignment: Text.AlignHCenter
+                    // An address has no spaces to break at
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.15
+                    font.pixelSize: Theme.fontBody
+                    color: Theme.secondaryText
+                }
+            }
         }
         // Beside each other, or under each other when they don't fit
         Grid {
@@ -170,7 +197,11 @@ Dialog {
                 event.accepted = true;
                 const shown = buttonRow.children.filter(child => child.visible && child.enabled && child.activeFocusOnTab);
                 const next = shown[shown.findIndex(child => child.activeFocus) + (back ? -1 : 1)];
-                if (next)
+                // Up and down are for a long text, unless the buttons are under each other
+                const upright = event.key === Qt.Key_Up || event.key === Qt.Key_Down;
+                if (reader.scrolls && upright && (buttonRow.columns > 1 || !next))
+                    reader.scroll(!back);
+                else if (next)
                     next.forceActiveFocus(Qt.TabFocusReason);
             }
         }

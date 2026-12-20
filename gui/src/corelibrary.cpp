@@ -481,6 +481,7 @@ void CoreLibrary::ReloadSignIn()
 	// Hosts with no recorded account follow the profile's account
 	if(!chiaki->consoles().remember_saved())
 		qCCritical(chiakiGui) << "The core could not read saved consoles";
+	emit SignInLoaded();
 }
 
 bool CoreLibrary::IsUnnamed(quint64 account, const QString &name)

@@ -72,25 +72,11 @@ namespace
 			}};
 		};
 	}
-
-	PartyInvites::Account Friends(bool fail)
-	{
-		return {[fail](const auto &) -> std::optional<QVariantList> {
-			if(fail)
-				return std::nullopt;
-			QVariantList friends;
-			for(int i = 1; i <= 12; i++)
-				friends.append(QVariantMap{{"id", QString::number(i)}, {"name", QStringLiteral("friend_%1").arg(i)}, {"avatar", i == 1 ? "qrc:/icons/chiaking.svg#face" : ""},
-					{"online", i <= 3}, {"playing", i == 1 ? "Sample Game" : ""}});
-			return friends;
-		}, [](const auto &, const auto &, const auto &) { return true; }};
-	}
 }
 
 MockVoice::MockVoice()
 	: party(std::make_shared<Party>()),
-	voice(std::make_shared<Silence>(), SignedIn(party), [](std::function<void(bool)> answer) { answer(true); }),
-	invites([fail = friends_fail] { return Friends(*fail); })
+	voice(std::make_shared<Silence>(), SignedIn(party), [](std::function<void(bool)> answer) { answer(true); })
 {
 }
 

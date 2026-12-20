@@ -6,12 +6,13 @@ import QtQuick.Controls.Material
 import org.streetpea.chiaking
 
 import "controls" as C
+import "Ago.js" as Ago
 
-// Game and party invitations from friends, which a registered PS5 can join.
+// What friends sent: game and party invitations, which a registered PS5 can join, and messages that arrived.
 PageScaffold {
     id: page
     title: qsTr("Notifications")
-    subtitle: qsTr("Invitations from friends. Joining has your PS5 join through PlayStation, even from rest mode.")
+    subtitle: qsTr("Invitations and messages from friends. Joining has your PS5 join through PlayStation, even from rest mode.")
 
     // The registered PS5s an invitation can be joined on, at home or away: joining goes through PlayStation
     readonly property var consoles: {
@@ -28,7 +29,13 @@ PageScaffold {
     property string joinError
     property string failedKey
 
+    readonly property var alerts: Chiaki.social.alerts
+    readonly property bool listsAlerts: true
+
+    // Also while a conversation opened from here is in front
+    Component.onDestruction: alerts.setListShown(false)
     StackView.onActivated: {
+        alerts.setListShown(true);
         Chiaki.loadInvitations();
         Chiaki.markInvitationsSeen();
         if (voiceCard.offered && (Chiaki.partyVoice.busy || shown.length === 0) && unvisited())
@@ -46,12 +53,26 @@ PageScaffold {
 
     // What is listed, which stays as it is while a check finds nothing new
     property var shown: []
-    Component.onCompleted: shown = Chiaki.invitations
+    Component.onCompleted: shown = all()
+    // Invitations and messages together, newest first
+    function all() {
+        const messages = alerts.entries.map(entry => ({key: entry.key, message: true, inviter: entry.sender, sent: entry.sent,
+            count: entry.count, group: entry.group, thread: entry.thread}));
+        const list = Chiaki.invitations.concat(messages).sort((a, b) => b.sent - a.sent);
+        // Muting is offered once for everybody
+        const senders = new Set();
+        return list.map(entry => {
+            const first = entry.inviter && !senders.has(entry.inviter);
+            senders.add(entry.inviter);
+            return Object.assign({}, entry, {mutes: first});
+        });
+    }
     function follow() {
-        if (JSON.stringify(shown) === JSON.stringify(Chiaki.invitations))
+        const next = all();
+        if (JSON.stringify(shown) === JSON.stringify(next))
             return;
         const key = focusedKey;
-        shown = Chiaki.invitations;
+        shown = next;
         // New rows take the place of the old: back to the invitation that had the focus, wherever it is now
         const at = shown.findIndex(invitation => invitation.key === key);
         if (at < 0)
@@ -78,17 +99,39 @@ PageScaffold {
     Keys.onDeletePressed: dismiss(focusedKey)
 
     function dismiss(key) {
-        if (key && joining.length === 0)
+        if (key.startsWith("message:"))
+            alerts.remove(key);
+        else if (key && joining.length === 0)
             Chiaki.dismissInvitation(key);
+    }
+
+    function clearAll() {
+        alerts.clear();
+        if (Chiaki.invitations.length > 0)
+            Chiaki.dismissAllInvitations();
     }
 
     actions: [
         C.GlassButton {
-            visible: Chiaki.invitations.length > 0
+            visible: Chiaki.social.messages.available
+            iconName: "bell"
+            text: page.width < 900 ? "" : qsTr("Alerts")
+            Accessible.name: qsTr("Alerts")
+            onClicked: root.showAlertSettings()
+        },
+        C.GlassButton {
+            visible: Chiaki.social.messages.available
+            iconName: "message"
+            text: page.width < 760 ? "" : qsTr("Messages")
+            Accessible.name: qsTr("Messages")
+            onClicked: root.showMessages()
+        },
+        C.GlassButton {
+            visible: page.shown.length > 0
             enabled: page.joining.length === 0
             iconName: "delete"
             text: qsTr("Clear All")
-            onClicked: root.showConfirmDialog(qsTr("Clear all invitations?"), qsTr("They are removed from your PlayStation notifications too."), () => Chiaki.dismissAllInvitations(), null, null, {yes: qsTr("Clear All"), destructive: true})
+            onClicked: root.showConfirmDialog(qsTr("Clear all notifications?"), qsTr("Invitations are removed from your PlayStation notifications too. Your conversations stay."), () => page.clearAll(), null, null, {yes: qsTr("Clear All"), destructive: true})
         }
     ]
 
@@ -106,25 +149,17 @@ PageScaffold {
         }
     }
 
-    function sentText(ms) {
-        if (!ms)
-            return "";
-        const minutes = Math.floor((Date.now() - ms) / 60000);
-        if (minutes < 1)
-            return qsTr("Just now");
-        if (minutes < 60)
-            return qsTr("%1 min ago").arg(minutes);
-        if (minutes < 1440)
-            return qsTr("%1 h ago").arg(Math.floor(minutes / 60));
-        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
+    Connections {
+        target: page.alerts
+        function onEntriesChanged() { page.follow(); }
     }
 
     PageMessage {
         id: message
         anchors.centerIn: parent
-        visible: Chiaki.invitations.length === 0 && !voiceCard.offered
+        visible: page.shown.length === 0 && !voiceCard.offered
         iconName: "bell"
-        text: Chiaki.psnPagesAvailable ? qsTr("No invitations right now.") : qsTr("Sign in with a QR code to see invitations.")
+        text: Chiaki.psnPagesAvailable ? qsTr("Nothing new. Invitations and messages will appear here.") : qsTr("Sign in with a QR code to see invitations and messages.")
         buttonText: Chiaki.psnPagesAvailable ? "" : qsTr("Sign In")
         onClicked: root.showSignIn(false)
     }
@@ -132,7 +167,7 @@ PageScaffold {
     ListView {
         id: list
         anchors.fill: parent
-        visible: Chiaki.invitations.length > 0 || voiceCard.offered
+        visible: page.shown.length > 0 || voiceCard.offered
         clip: true
         spacing: 12
         model: page.shown
@@ -160,16 +195,20 @@ PageScaffold {
                 Component.onCompleted: page.voiceCard = card
             }
         }
-        footer: Label {
+        footer: Item {
             width: list.width
-            height: visible ? implicitHeight + 40 : 0
+            height: page.shown.length === 0 ? nothing.implicitHeight + 40 : 0
             visible: page.shown.length === 0
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.WordWrap
-            text: message.text
-            font.pixelSize: Theme.fontBody
-            color: Theme.secondaryText
+            Label {
+                id: nothing
+                width: parent.width
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: message.text
+                font.pixelSize: Theme.fontBody
+                color: Theme.secondaryText
+            }
         }
         delegate: C.GlassPanel {
             id: row
@@ -180,12 +219,14 @@ PageScaffold {
             readonly property bool narrow: width < (voiceButton.visible ? 1000 : 760)
             height: (narrow ? 160 : 112) + (narrow && voiceButton.visible ? 54 : 0)
             // This device is in its voice chat, which a PS5 that joins takes over
-            readonly property bool moves: modelData.party && Chiaki.partyVoice.running && Chiaki.partyVoice.partyId === modelData.key
+            readonly property bool moves: modelData.party === true && Chiaki.partyVoice.running && Chiaki.partyVoice.partyId === modelData.key
             radius: Theme.radiusLarge - 4
             raised: page.focusedKey === modelData.key
             readonly property bool isInvitation: true
             readonly property bool focusGroup: true
-            readonly property Item focusEntry: joinButton.visible && joinButton.enabled ? joinButton : voiceButton.visible ? voiceButton : dismissButton
+            readonly property Item focusEntry: joinButton.visible && joinButton.enabled ? joinButton : voiceButton.visible ? voiceButton : replyButton.visible ? replyButton : dismissButton
+            readonly property bool isMessage: modelData.message === true
+            readonly property bool isMuted: page.alerts.muted.includes(modelData.inviter)
             readonly property bool busy: page.joining === modelData.key
             function join() {
                 if (modelData.joinable && page.consoles.length > 0 && page.joining.length === 0)
@@ -208,12 +249,12 @@ PageScaffold {
                     color: row.modelData.party ? Theme.slate : Qt.rgba(0.8, 0.86, 0.16, 0.25)
                     C.Icon {
                         anchors.centerIn: parent
-                        name: row.modelData.party ? "party" : "gamepad"
+                        name: row.isMessage ? "message" : row.modelData.party ? "party" : "gamepad"
                         size: 26
                     }
                     // Not seen before
                     Rectangle {
-                        visible: row.modelData.unread
+                        visible: row.modelData.unread === true
                         anchors.right: parent.right
                         anchors.top: parent.top
                         width: 12; height: 12; radius: 6
@@ -228,7 +269,7 @@ PageScaffold {
                     Label {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: Chiaki.settings.streamerMode ? qsTr("A friend") : row.modelData.inviter
+                        text: Chiaki.settings.streamerMode ? qsTr("A friend") : row.modelData.inviter || qsTr("A friend")
                         font.pixelSize: Theme.fontBody
                         font.weight: Font.DemiBold
                         color: Theme.text
@@ -237,7 +278,8 @@ PageScaffold {
                     Label {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: row.modelData.party ? qsTr("Invited you to a party") : qsTr("Invited you to play %1").arg(row.modelData.session || qsTr("a game"))
+                        text: row.isMessage ? (row.modelData.count > 1 ? qsTr("Sent %1 messages").arg(row.modelData.count) : qsTr("Sent you a message"))
+                            : row.modelData.party ? qsTr("Invited you to a party") : qsTr("Invited you to play %1").arg(!Chiaki.settings.streamerMode && row.modelData.session || qsTr("a game"))
                         font.pixelSize: Theme.fontCallout
                         color: Theme.secondaryText
                         elide: Text.ElideRight
@@ -246,7 +288,7 @@ PageScaffold {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
                         text: page.failedKey === row.modelData.key ? page.joinError
-                            : [page.sentText(row.modelData.sent), row.modelData.maxPlayers > 0 ? qsTr("%1 of %2 players").arg(row.modelData.players).arg(row.modelData.maxPlayers) : ""].filter(t => t).join(" · ")
+                            : [Ago.text(row.modelData.sent), row.modelData.maxPlayers > 0 ? qsTr("%1 of %2 players").arg(row.modelData.players).arg(row.modelData.maxPlayers) : ""].filter(t => t).join(" · ")
                             + (row.modelData.state === "full" ? " · " + qsTr("full") : row.modelData.state === "joined" ? " · " + qsTr("you're in it") : "")
                         font.pixelSize: Theme.fontCaption
                         color: page.failedKey === row.modelData.key ? Theme.danger : Theme.tertiaryText
@@ -255,7 +297,7 @@ PageScaffold {
                 }
                 C.GlassButton {
                     id: voiceButton
-                    visible: row.modelData.party && page.offersVoice && !Chiaki.partyVoice.busy
+                    visible: row.modelData.party === true && page.offersVoice && !Chiaki.partyVoice.busy
                     Layout.columnSpan: row.narrow ? 2 : 1
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                     iconName: "mic"
@@ -265,11 +307,17 @@ PageScaffold {
                 RowLayout {
                     Layout.columnSpan: row.narrow ? 2 : 1
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    spacing: 16
+                    // Together at the right, with the choice of console giving way where there is little room
+                    Layout.fillWidth: false
+                    Layout.preferredWidth: Math.min(implicitWidth, row.width - 40)
+                    spacing: row.narrow ? 10 : 16
                     C.ComboBox {
                         id: target
-                        visible: row.modelData.joinable && page.consoles.length > 1
+                        visible: row.modelData.joinable === true && page.consoles.length > 1
                         Layout.preferredWidth: 240
+                        Layout.minimumWidth: 110
+                        Layout.fillWidth: row.narrow
+                        Layout.maximumWidth: 240
                         navigate: page.mover.move
                         function place() {
                             return Math.max(0, page.consoles.findIndex(c => c.mac === page.targets[row.modelData.key]));
@@ -292,18 +340,31 @@ PageScaffold {
                     }
                     C.GlassButton {
                         id: joinButton
-                        visible: row.modelData.joinable && page.consoles.length > 0
+                        visible: row.modelData.joinable === true && page.consoles.length > 0
                         // Keeps the focus while it runs, so not disabled for a moment either
                         enabled: page.joining.length === 0 || page.joining === row.modelData.key
                         prominent: !row.busy
                         text: row.busy ? (row.moves ? qsTr("Moving…") : qsTr("Joining…")) : row.moves ? (page.consoles.length === 1 ? qsTr("Move to %1").arg(page.consoles[0].name) : qsTr("Move")) : page.consoles.length === 1 ? qsTr("Join on %1").arg(page.consoles[0].name) : qsTr("Join")
                         onClicked: row.join()
                     }
+                    C.GlassButton {
+                        id: replyButton
+                        visible: row.isMessage && !!row.modelData.group && !!row.modelData.thread
+                        iconName: "reply"
+                        text: qsTr("Reply")
+                        onClicked: root.showConversation(row.modelData.group, row.modelData.thread, row.modelData.inviter)
+                    }
+                    C.IconButton {
+                        visible: row.modelData.mutes === true
+                        iconName: row.isMuted ? "bell" : "mute"
+                        name: row.isMuted ? qsTr("Unmute") : qsTr("Mute")
+                        onClicked: page.alerts.setMuted(row.modelData.inviter, !row.isMuted)
+                    }
                     C.IconButton {
                         id: dismissButton
                         iconName: "close"
                         name: qsTr("Dismiss")
-                        enabled: page.joining.length === 0
+                        enabled: row.isMessage || page.joining.length === 0
                         onClicked: page.dismiss(row.modelData.key)
                     }
                 }
