@@ -313,10 +313,13 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     setConnectState(PsnConnectState::NotStarted);
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
-    // applies at once, also during a stream
-    connect(settings_qml, &QmlSettings::dropRepeatedFramesChanged, this, [this]() {
-        drop_repeated_frames = this->settings->GetDropRepeatedFrames();
-    });
+    // dropping repeats and interpolating apply at once, also during a stream
+    auto updateFrameRateSettings = [this]() {
+        drop_repeated_frames = this->settings->GetDropRepeatedFrames() || this->settings->GetFrameInterpolation();
+        this->window->setFrameInterpolation(this->settings->GetFrameInterpolation());
+    };
+    connect(settings_qml, &QmlSettings::dropRepeatedFramesChanged, this, updateFrameRateSettings);
+    connect(settings_qml, &QmlSettings::frameInterpolationChanged, this, updateFrameRateSettings);
         connect(settings_qml,
             &QmlSettings::vSyncEnabledChanged,
             window,
@@ -976,7 +979,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     session_info = connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
-    drop_repeated_frames = settings->GetDropRepeatedFrames();
+    // interpolating between a frame and its repeat would show no motion half of the time
+    drop_repeated_frames = settings->GetDropRepeatedFrames() || settings->GetFrameInterpolation();
     {
         QMutexLocker locker(&hw_transfer_state_mutex);
         logged_hw_transfer_formats.clear();

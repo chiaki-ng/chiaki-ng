@@ -959,7 +959,8 @@ DialogView {
                     C.ComboBox {
                         Layout.preferredWidth: 400
                         model: [qsTr("Direct Mapping"), qsTr("Frame Queue")]
-                        currentIndex: Chiaki.settings.directFrameMapping ? 0 : 1
+                        enabled: !Chiaki.settings.frameInterpolation
+                        currentIndex: Chiaki.settings.directFrameMapping && !Chiaki.settings.frameInterpolation ? 0 : 1
                         onActivated: (index) => {
                             const direct = index === 0;
                             if (direct === Chiaki.settings.directFrameMapping)
@@ -1001,13 +1002,36 @@ DialogView {
                     C.ComboBox {
                         Layout.preferredWidth: 400
                         model: [qsTr("Show"), qsTr("Drop (30 fps games, experimental)")]
-                        currentIndex: Chiaki.settings.dropRepeatedFrames ? 1 : 0
+                        enabled: !Chiaki.settings.frameInterpolation
+                        currentIndex: Chiaki.settings.dropRepeatedFrames || Chiaki.settings.frameInterpolation ? 1 : 0
                         onActivated: index => Chiaki.settings.dropRepeatedFrames = index === 1
                     }
 
                     Label {
                         Layout.alignment: Qt.AlignRight
                         text: qsTr("(Show)")
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        text: qsTr("Frame Interpolation:")
+                    }
+
+                    C.ComboBox {
+                        Layout.preferredWidth: 400
+                        model: [qsTr("Off"), qsTr("Motion (30 fps games, experimental)")]
+                        currentIndex: Chiaki.settings.frameInterpolation ? 1 : 0
+                        onActivated: (index) => {
+                            // applies at once; a stream that renders frames directly (Direct Frame
+                            // Mapping) switches to the frame queue when it next connects
+                            Chiaki.settings.frameInterpolation = index === 1;
+                        }
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        text: Chiaki.settings.frameInterpolation && !Chiaki.window.frameInterpolationActive
+                            ? qsTr("(from the next connection)") : qsTr("(Off)")
                     }
 
                     Label {

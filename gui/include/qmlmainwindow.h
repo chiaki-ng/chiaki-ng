@@ -2,6 +2,7 @@
 
 #include "streamsession.h"
 #include "settings.h"
+#include "framegen.h"
 
 #include <QMutex>
 #include <QAtomicInteger>
@@ -9,6 +10,7 @@
 #include <QQuickWindow>
 #include <QLoggingCategory>
 #include <deque>
+#include <memory>
 #include <atomic>
 
 extern "C" {
@@ -60,6 +62,8 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(int droppedFrames READ droppedFrames NOTIFY droppedFramesChanged)
     Q_PROPERTY(QString frameCadence READ frameCadence NOTIFY frameCadenceChanged)
     Q_PROPERTY(int repeatedFramesDropped READ repeatedFramesDropped NOTIFY repeatedFramesDroppedChanged)
+    Q_PROPERTY(int interpolatedFrames READ interpolatedFrames NOTIFY interpolatedFramesChanged)
+    Q_PROPERTY(bool frameInterpolationActive READ frameInterpolationActive NOTIFY frameInterpolationActiveChanged)
     Q_PROPERTY(bool keepVideo READ keepVideo WRITE setKeepVideo NOTIFY keepVideoChanged)
     Q_PROPERTY(bool loadingTransitionComplete READ loadingTransitionComplete NOTIFY loadingTransitionCompleteChanged)
     Q_PROPERTY(VideoMode videoMode READ videoMode WRITE setVideoMode NOTIFY videoModeChanged)
@@ -119,6 +123,11 @@ public:
     int repeatedFramesDropped() const;
     // called from the frame thread for every decoded frame
     void noteFrameCadence(int cadence_mode, bool dropped_repeat);
+    // frames built by motion interpolation during the last second
+    int interpolatedFrames() const;
+    bool frameInterpolationActive() const { return frame_interpolation.load(std::memory_order_relaxed); }
+    // takes effect with the next render; see applyFrameInterpolationSetting
+    void setFrameInterpolation(bool enabled);
 
     bool directStream() const;
     int runtimeRendererBackend() const { return static_cast<int>(render_backend); }
@@ -182,6 +191,8 @@ signals:
     void droppedFramesChanged();
     void frameCadenceChanged();
     void repeatedFramesDroppedChanged();
+    void interpolatedFramesChanged();
+    void frameInterpolationActiveChanged();
     void keepVideoChanged();
     void videoModeChanged();
     void zoomFactorChanged();
@@ -299,7 +310,8 @@ private:
     bool queue_rollback_pending = false;
     quint64 placebo_queue_resets = 0;
     // Direct rendering retains the displayed mapping and replaces only pending input.
-    bool bypass_frame_queue = true;
+    // written on the render thread (see applyFrameInterpolationSetting), read by the frame thread too
+    std::atomic<bool> bypass_frame_queue{true};
     QMutex direct_frame_mutex;
     AVFrame *direct_pending_frame = nullptr;
     struct pl_frame direct_frame = {};
@@ -329,6 +341,81 @@ private:
     int repeated_frames_dropped = 0;
     QAtomicInteger<int> frame_cadence_mode_current = 0;
     QAtomicInteger<int> repeated_frames_dropped_current = 0;
+    // frame interpolation (see framegen.h): the settings' wish is set on the main thread and applied
+    // by render() at its start, where frame_interpolation changes; the interpolator lives on the
+    // render thread
+    std::atomic<bool> frame_interpolation{false};
+    std::atomic<bool> frame_interpolation_wanted{false};
+    // a stream just started: render() may still move between direct rendering and the frame queue
+    std::atomic<bool> frame_queue_switch_allowed{false};
+    bool direct_frame_mapping = true; // the setting, read in init()
+    void applyFrameInterpolationSetting();
+    void switchFrameQueue(bool bypass);
+    void resetFramegenPacing();
+    std::unique_ptr<FrameInterpolator> frame_interpolator;
+    bool frame_interpolator_disabled = false;
+    int frame_interpolator_failures = 0;
+    int interpolated_frames = 0;
+    QAtomicInteger<int> interpolated_frames_current = 0;
+    // duration of the latest queued frame (frame thread), and how far display currently lags behind
+    // arrival so the next frame is queued when a frame between two is due (render thread)
+    QAtomicInteger<int> queued_frame_duration_us = 0;
+    double interpolation_delay_s = 0.0;
+    bool interpolatedFrameForMix(const struct pl_frame_mix &mix, struct pl_frame *out);
+    bool ensureFrameInterpolator();
+    void checkFramegenLoad(double vsync_duration);
+    // Overload guard: vsyncs missed while interpolating, counted per second; too many turn
+    // interpolation off for a while (render thread only)
+    qint64 framegen_load_last_render_us = 0;
+    qint64 framegen_load_quiet_until_us = 0; // no late renders are counted until then, after a pause
+    qint64 framegen_load_window_us = 0;
+    int framegen_load_late = 0;
+    int framegen_load_late_previous = 0;
+    qint64 framegen_backoff_until_us = 0;
+    qint64 framegen_backoff_s = 0;
+    qint64 framegen_backoff_clean_since_us = 0;
+    bool framegen_backoff_active = false;
+    bool framegen_interpolated_last = false;
+    void noteFramegenRender(double vsync_duration);
+    static void framegenRenderInfo(void *priv, const struct pl_render_info *info);
+    // GPU time of libplacebo's passes per second, for interpolated and for ordinary frames, and of
+    // the interpolator's own passes (CHIAKI_FRAMEGEN_LOG)
+    bool framegen_rendering_interpolated = false;
+    std::atomic<uint64_t> framegen_render_interp_ns{0};
+    std::atomic<uint64_t> framegen_render_mix_ns{0};
+    qint64 framegen_gpu_times_us = 0;
+    QMutex framegen_gpu_times_mutex;
+    QString framegen_gpu_times;
+    QMap<QString, quint64> framegen_render_passes; // by shader description, i: interpolated, m: ordinary
+    // CHIAKI_FRAMEGEN_LOG=1: once a second, how often render() ran and why frames were not
+    // interpolated (written on the render thread, read and reset by the stats timer)
+    enum FramegenStat {
+        FramegenRenders, FramegenSingleFrame, FramegenVsync, FramegenNoNext, FramegenGap,
+        FramegenEdge, FramegenFailed, FramegenDone, FramegenLate, FramegenDeferred, FramegenArrived,
+        FramegenPrepared, FramegenBackoff, FramegenStatCount
+    };
+    bool framegen_log = false;
+    std::atomic<int> framegen_stats[FramegenStatCount] = {};
+    std::atomic<int> framegen_max_interval_us{0};
+    std::atomic<int> framegen_vsync_milli{0};
+    std::atomic<int> framegen_delay_us{0};
+    std::atomic<int> framegen_lead_min_us{0};
+    std::atomic<int> framegen_t_hist[10] = {}; // where between two frames each vsync fell, in tenths
+    std::atomic<double> framegen_newest_arrival_pts{-1.0};
+    // display clock on the frame-time grid while interpolating (render thread), -1 when not running
+    double framegen_display_pts_s = -1.0;
+    double framegen_phase_err_frames = 0.0; // last vsync's distance from the grid (render thread)
+    bool framegen_phase_err_valid = false;
+    double framegen_phase_corr_s = 0.0;
+    double framegen_grid_anchor_s = -1.0; // newest arrived frame on the queue timeline (render thread)
+    qint64 framegen_last_render_us = 0;
+    // smallest lead of the newest queued frame over the display: this half second, and the last four
+    static constexpr int kLeadWindows = 4;
+    double framegen_lead_min_s = 1e9;
+    double framegen_lead_windows_s[kLeadWindows] = {1e9, 1e9, 1e9, 1e9};
+    qint64 framegen_lead_window_us = 0;
+    qint64 framegen_pace_last_us = 0;         // last render that paced interpolation (render thread)
+    qint64 framegen_lead_ignore_until_us = 0; // leads are not measured until then, after a pause
     bool is_window_adjustable = false;
     bool is_stream_window_adjustable = false;
     QAtomicInteger<int> dropped_frames_current = 0;
