@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=chiaki-ng
-Comment=PlayStation Remote Play Client
+Comment=Stream your PlayStation
 Exec=chiaki %u
 Icon=chiaking
 Categories=Game;Network;RemoteAccess;

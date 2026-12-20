@@ -3,10 +3,16 @@
   <id>io.github.streetpea.Chiaki4deck</id>
   <launchable type="desktop-id">chiaking.desktop</launchable>
   <name>chiaki-ng</name>
-  <summary>Free and Open Source Client for PlayStation Remote Play</summary>
+  <summary>Stream your PlayStation</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
-  <developer_name>Street Pea</developer_name>
+  <developer id="io.github.streetpea">
+    <name>Street Pea</name>
+  </developer>
+  <branding>
+    <color type="primary" scheme_preference="light">#d5e66a</color>
+    <color type="primary" scheme_preference="dark">#52610f</color>
+  </branding>
   <url type="homepage">https://chiaki-ng.github.io/chiaki-ng/</url>
   <url type="donation">https://buymeacoffee.com/streetpea</url>
   <url type="help">https://chiaki-ng.github.io/chiaki-ng/setup/</url>
@@ -19,12 +25,31 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/chiaki-ng/chiaki-ng/main/assets/screenshot.png</image>
+      <image>https://raw.githubusercontent.com/chiaki-ng/chiaki-ng/e18248d05b57d98a0683b39a3fad3a30f684182a/assets/screenshot.png</image>
+      <caption>Play your console's games in a window or in full screen</caption>
     </screenshot>
   </screenshots>
   <update_contact>streetpea@proton.me</update_contact>
   <content_rating type="oars-1.1" />
   <releases>
+    <release date="2026-12-19" version="2.0.0~beta" type="development">
+      <description>
+        <p>This is a beta of chiaki-ng 2.0. It provides the following improvements:</p>
+        <ul>
+          <li>add a new console library with your games, trophies and invitations, and continue your last game on a PS5 right from its card</li>
+          <li>sign in to PlayStation with a QR code, which also registers your consoles for you</li>
+          <li>add several PlayStation accounts and change between them on the account page, each with its own consoles, games, trophies and invitations; profiles still keep separate settings</li>
+          <li>play together on one console: up to three others can join a stream from its menu, each with their own controller (or the keyboard), account, rumble, motion and settings</li>
+          <li>read and answer PlayStation messages, see friends and invite them to your game from the stream menu, and get alerts for new messages and invitations, also over a stream</li>
+          <li>talk with friends in a PlayStation party on the device you stream with, from the notifications and the stream menu, also without a stream</li>
+          <li>play DualSense haptics over Bluetooth, and change controller buttons, gyro and touch on a picture of your controller</li>
+          <li>show stream statistics with HDR measurements, and ask for HDR when the screen can show it</li>
+          <li>use the whole app with a controller, with an on-screen keyboard for typing</li>
+          <li>run on Intel and Apple Silicon Macs with macOS 12 or later from one universal app</li>
+          <li>move to the new chiaki-ng core and SDL3, and use one icon style on every system</li>
+        </ul>
+      </description>
+    </release>
     <release date="2026-11-03" version="1.10.1">
       <description>
         <p>This release provides the following improvements:</p>
@@ -199,7 +224,7 @@
         <p>This release provides the following improvements:</p>
         <ul>
           <li>adds Controllers section to chiaki-ng settings which allows you to configure the mapping for your controller (especially nice for mapping Xbox and Switch controllers to PlayStation inputs)</li>
-          <li>adds Custom renderer option which allows you to configure your renderer options very granularly with the options at https://libplacebo.org/options/</li>
+          <li>adds Custom renderer option which allows you to configure your renderer options very granularly with the options from the libplacebo documentation</li>
           <li>add defaults to all settings so users are aware of the defaults/which settings they've changed</li>
           <li>add different haptic rumble intensity settings for users to configure if the default is not to their liking</li>
           <li>for manual connection show 1 pane with all relevant information instead of 2 panes when console is discovered + allow user to choose between registered consoles (regardless of whether or not they are currently discovered) + make PS5 default console type</li>
