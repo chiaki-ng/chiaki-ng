@@ -4,6 +4,7 @@
 #define CHIAKI_SETTINGS_H
 
 #include "chiakitypes.h"
+#include "stickinput.h"
 
 #include "host.h"
 
@@ -268,6 +269,22 @@ class Settings : public QObject
 		RumbleHapticsIntensity GetRumbleHapticsIntensity() const;
 		void SetRumbleHapticsIntensity(RumbleHapticsIntensity intensity);
 
+		bool GetReconnectAfterDrop() const { return settings.value("settings/reconnect_after_drop", true).toBool(); }
+		void SetReconnectAfterDrop(bool enabled) { settings.setValue("settings/reconnect_after_drop", enabled); }
+		bool GetDetailedStreamStats() const { return settings.value("settings/detailed_stream_stats", false).toBool(); }
+		void SetDetailedStreamStats(bool enabled) { settings.setValue("settings/detailed_stream_stats", enabled); }
+		bool GetAudio3d() const { return settings.value("settings/audio_3d", false).toBool(); }
+		void SetAudio3d(bool value) { settings.setValue("settings/audio_3d", value); }
+		// How much of a stick's way is ignored around its centre, in percent
+		int GetStickDeadZone() const { return settings.value("settings/stick_dead_zone", 0).toInt(); }
+		void SetStickDeadZone(int value) { settings.setValue("settings/stick_dead_zone", value); }
+		bool GetInvertRightStick() const { return settings.value("settings/invert_right_stick", false).toBool(); }
+		void SetInvertRightStick(bool value) { settings.setValue("settings/invert_right_stick", value); }
+		bool GetSwapSticks() const { return settings.value("settings/swap_sticks", false).toBool(); }
+		void SetSwapSticks(bool value) { settings.setValue("settings/swap_sticks", value); }
+		// 0xRRGGBB, or -1 to follow the game
+		int GetLightBarColor() const { return settings.value("settings/light_bar_color", -1).toInt(); }
+		void SetLightBarColor(int value) { settings.setValue("settings/light_bar_color", value); }
 		bool GetShowStreamStats() const            { return settings.value("settings/show_stream_stats", false).toBool(); }
 		void SetShowStreamStats(bool enabled)      { settings.setValue("settings/show_stream_stats", enabled); }
 
@@ -447,6 +464,18 @@ class Settings : public QObject
 		bool GetKeyboardEnabled() const;
 		void SetKeyboardEnabled(bool enabled);
 
+		// Keys go to a PS5 as a keyboard's own, instead of as a controller
+		bool GetKeyboardTypesOnConsole() const { return settings.value("settings/keyboard_types_on_console", false).toBool(); }
+		void SetKeyboardTypesOnConsole(bool enabled) { settings.setValue("settings/keyboard_types_on_console", enabled); }
+
+		StickGyroMode GetStickGyroMode() const;
+		void SetStickGyroMode(StickGyroMode mode) { settings.setValue("settings/stick_gyro_mode", static_cast<int>(mode)); }
+		// Buttons as the stream menu's shortcuts save them: 0 for none, then the buttons in order
+		uint GetStickGyroButton() const { return settings.value("settings/stick_gyro_button", 12).toUInt(); }
+		void SetStickGyroButton(uint button) { settings.setValue("settings/stick_gyro_button", button); }
+		uint GetStickTouchButton() const { return settings.value("settings/stick_touch_button", 14).toUInt(); }
+		void SetStickTouchButton(uint button) { settings.setValue("settings/stick_touch_button", button); }
+
 		bool GetMouseTouchEnabled() const;
 		void SetMouseTouchEnabled(bool enabled);
 
@@ -494,6 +523,14 @@ class Settings : public QObject
 
 		QString GetPsnDeviceId() const;
 		void SetPsnDeviceId(QString device_id);
+
+		// App access belongs to one account, so another account's sign-in does not pick it up
+		quint64 GetPsnAppAccount() const { return settings.value("settings/psn_app_account").toULongLong(); }
+		QString GetPsnAppToken() const { return settings.value("settings/psn_app_token").toString(); }
+		qint64 GetPsnAppTokenExpiry() const { return settings.value("settings/psn_app_token_expiry").toLongLong(); }
+		QString GetPsnAppRefreshToken() const { return settings.value("settings/psn_app_refresh_token").toString(); }
+		void SetPsnAppAccess(quint64 account, const QString &token, qint64 expires_ms, const QString &refresh_token);
+		void ClearPsnAppAccess();
 
 		QString GetTimeFormat() const     { return time_format; }
 		void ClearKeyMapping();

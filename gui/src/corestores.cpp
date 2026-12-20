@@ -191,9 +191,9 @@ auto CoreConsoleStore::remove_console(HardwareId console) -> Expected<void, Erro
 	return {};
 }
 
-// The app logs in with the Remote Play client, which gives it Remote Play tokens and no NPSSO. The
-// core requires one, but only reaches for it on paths this app never takes: the store, the cloud
-// and the library. Remote Play access is renewed from its refresh token.
+// The core requires an NPSSO, which opens the whole account, so Settings does not keep it. The core
+// renews app access with the app refresh token once PSN refuses this one. Without that token nothing
+// may ask for app access: the refusal would expire the account, and with it internet play.
 static constexpr std::string_view no_npsso = "chiaki-ng-remote-play-sign-in";
 
 auto CoreCredentialStore::load_saved_users() -> Expected<std::vector<users::SavedSignIn>, Error>
@@ -208,6 +208,11 @@ auto CoreCredentialStore::load_saved_users() -> Expected<std::vector<users::Save
 			users::SavedSignIn::Time{std::chrono::milliseconds{stored->token_expires_ms}});
 	if(!stored->refresh_token.isEmpty())
 		saved.remote_play_refresh.emplace(users::RemotePlayRefreshToken{stored->refresh_token.toStdString()});
+	if(!stored->app_token.isEmpty())
+		saved.store.emplace(users::AppToken{stored->app_token.toStdString()},
+			users::SavedSignIn::Time{std::chrono::milliseconds{stored->app_token_expires_ms}});
+	if(!stored->app_refresh_token.isEmpty())
+		saved.store_refresh.emplace(users::AppRefreshToken{stored->app_refresh_token.toStdString()});
 	if(!stored->device_id.isEmpty())
 	{
 		if(auto device = users::DeviceId::parse(stored->device_id.toStdString()))
@@ -238,6 +243,13 @@ auto CoreCredentialStore::save(const users::SavedSignIn &user) -> Expected<void,
 	}
 	if(user.remote_play_refresh)
 		stored.refresh_token = QString::fromUtf8(user.remote_play_refresh->token.view());
+	if(user.store)
+	{
+		stored.app_token = QString::fromUtf8(user.store->token.view());
+		stored.app_token_expires_ms = std::chrono::duration_cast<std::chrono::milliseconds>(user.store->expires_at.time_since_epoch()).count();
+	}
+	if(user.store_refresh)
+		stored.app_refresh_token = QString::fromUtf8(user.store_refresh->token.view());
 	if(user.device)
 		stored.device_id = QString::fromUtf8(user.device->view());
 	records.SaveSignIn(stored);

@@ -29,6 +29,11 @@ using controllers::AccelZero;
 #define STEAMDECK_HAPTIC_CONNECT_DELAY_MS 1100
 #define NEW_DPAD_TOUCH_INTERVAL_MS 500
 #define DPAD_TOUCH_UPDATE_INTERVAL_MS 10
+#define STICK_INPUT_INTERVAL_MS 4
+#define CONNECTION_DETAILS_MS 1000
+
+// The DualSense effect that leaves a trigger loose
+static constexpr uint8_t trigger_released = 0x05;
 #define STEAMDECK_HAPTIC_PACKETS_PER_ANALYSIS 4 // send packets every interval * packets per analysis
 #define RUMBLE_HAPTICS_PACKETS_PER_RUMBLE 3
 #define STEAMDECK_HAPTIC_SAMPLING_RATE 3000
@@ -321,6 +326,17 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->stretch = stretch;
 	const bool keyboard_controller_enabled_setting = settings->GetKeyboardEnabled();
 	this->keyboard_controller_enabled = keyboard_controller_enabled_setting;
+	this->keyboard_types = settings->GetKeyboardTypesOnConsole() && chiaki_target_is_ps5(target);
+	this->reconnect_after_drop = settings->GetReconnectAfterDrop();
+	this->audio_3d = settings->GetAudio3d();
+	this->stick_options.dead_zone = static_cast<float>(std::clamp(settings->GetStickDeadZone(), 0, 50)) / 100.0f;
+	this->stick_options.invert_right_y = settings->GetInvertRightStick();
+	this->stick_options.swap = settings->GetSwapSticks();
+	this->light_bar_color = settings->GetLightBarColor();
+	const auto button_of = [](uint index) { return index > 0 && index <= 16 ? 1u << (index - 1) : 0u; };
+	this->stick_gyro_mode = settings->GetStickGyroMode();
+	this->stick_gyro_button = button_of(settings->GetStickGyroButton());
+	this->stick_touch_button = button_of(settings->GetStickTouchButton());
 	this->mouse_touch_enabled = settings->GetMouseTouchEnabled();
 	this->enable_keyboard = false;
 	this->enable_dualsense = true;
@@ -401,7 +417,8 @@ static play::Preferences PreferencesOf(const StreamSessionConnectInfo &connect_i
 	preferences.developer = *developer;
 	preferences.internet = *internet;
 	// The app reconnects by itself, showing the user what is going on
-	preferences.reconnect_after_drop = false;
+	preferences.reconnect_after_drop = connect_info.reconnect_after_drop;
+	preferences.controls = play::ControlsRequest(play::ControllerChoice::console_default, play::FeedbackStyle::standard, true);
 	return preferences;
 }
 
@@ -629,6 +646,17 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	audio_buffer_size = connect_info.audio_buffer_size;
 	mouse_touch_enabled = connect_info.mouse_touch_enabled;
 	keyboard_controller_enabled = connect_info.keyboard_controller_enabled;
+	keyboard_types = connect_info.keyboard_types;
+	audio_3d = connect_info.audio_3d;
+	stick_options = connect_info.stick_options;
+	light_bar_color = connect_info.light_bar_color;
+	stick_gyro_mode = connect_info.stick_gyro_mode;
+	stick_gyro_button = connect_info.stick_gyro_button;
+	stick_touch_button = connect_info.stick_touch_button;
+	stick_timer = new QTimer(this);
+	stick_timer->setTimerType(Qt::PreciseTimer);
+	stick_timer->setInterval(STICK_INPUT_INTERVAL_MS);
+	connect(stick_timer, &QTimer::timeout, this, &StreamSession::SendFeedbackState);
 	host = connect_info.host;
 	dpad_touch_shortcut1 = connect_info.dpad_touch_shortcut1;
 	dpad_touch_shortcut2 = connect_info.dpad_touch_shortcut2;
@@ -966,6 +994,8 @@ void StreamSession::RunSession(platform::StopToken stop)
 		return;
 	}
 	const auto active = std::move(started.value());
+	if(audio_3d)
+		static_cast<void>(active->set_audio_3d(true));
 	{
 		QMutexLocker lock(&core_session_mutex);
 		core_session = active;
@@ -1121,8 +1151,85 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 	SendFeedbackState();
 }
 
+void StreamSession::SendTypedKeys()
+{
+	if(const auto active = ActiveSession())
+		static_cast<void>(active->send_keyboard(typed_keys.State()));
+}
+
+void StreamSession::ReleaseTypedKeys()
+{
+	if(typed_keys.ReleaseAll())
+		SendTypedKeys();
+}
+
+void StreamSession::TypeKey(QKeyEvent *event)
+{
+	if(event->isAutoRepeat())
+		return;
+	const bool down = event->type() == QEvent::Type::KeyPress;
+#if defined(Q_OS_MACOS)
+	const uint16_t usage = HidKeyboard::UsageFromMacKeyCode(event->nativeVirtualKey());
+	// macOS reports no release for a key let go while Command is held
+	if(down && event->modifiers().testFlag(Qt::ControlModifier) && event->key() != Qt::Key_Control)
+		return;
+#elif defined(Q_OS_WIN)
+	const uint16_t usage = HidKeyboard::UsageFromWindowsScanCode(event->nativeScanCode());
+#else
+	// X11 and Wayland number keys 8 above the kernel
+	const uint16_t usage = event->nativeScanCode() > 8 ? HidKeyboard::UsageFromEvdev(event->nativeScanCode() - 8) : 0;
+#endif
+	bool changed;
+	if(usage == HidKeyboard::caps_lock)
+	{
+#if defined(Q_OS_MACOS)
+		// A press is the light going on and a release it going off
+		changed = typed_keys.SetCapsLock(down);
+#else
+		changed = down && typed_keys.SetCapsLock(!(typed_keys.State().leds() & play::KeyboardState::caps_lock));
+#endif
+	}
+	else
+		changed = typed_keys.Press(usage, down);
+	if(changed)
+		SendTypedKeys();
+}
+
+void StreamSession::setAudio3d(bool enabled)
+{
+	const auto active = ActiveSession();
+	if(active && !active->set_audio_3d(enabled))
+		CHIAKI_LOGW(GetChiakiLog(), "3D audio could not be switched");
+}
+
+void StreamSession::setConsoleKeyboardText(const QString &text)
+{
+	const auto active = ActiveSession();
+	if(active && !active->keyboard().set_text(text.toStdString()))
+		CHIAKI_LOGW(GetChiakiLog(), "The console's keyboard did not take the text");
+}
+
+void StreamSession::finishConsoleKeyboard(const QString &text, bool accept)
+{
+	const auto active = ActiveSession();
+	if(!active || !active->keyboard().active())
+		return;
+	if(!accept)
+	{
+		static_cast<void>(active->keyboard().reject());
+		return;
+	}
+	setConsoleKeyboardText(text);
+	static_cast<void>(active->keyboard().accept());
+}
+
 void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 {
+	if(keyboard_types)
+	{
+		TypeKey(event);
+		return;
+	}
 	if(!keyboard_controller_enabled)
 		return;
 	if(key_map.contains(Qt::Key(event->key())) == false)
@@ -1343,6 +1450,7 @@ void StreamSession::UpdateGamepads()
 		{
 			CHIAKI_LOGI(log.GetChiakiLog(), "Controller %d disconnected", controller->GetDeviceID());
 			controllers.remove(controller_id);
+			stick_inputs.remove(controller_id);
 			if (controller->IsDualSense() || controller->IsDualSenseEdge())
 			{
 				DisconnectHaptics();
@@ -1372,6 +1480,25 @@ void StreamSession::UpdateGamepads()
 			connect(controller, &Controller::StateChanged, this, &StreamSession::SendFeedbackState);
 			connect(controller, &Controller::MicButtonPush, this, &StreamSession::ToggleMute);
 			controllers[controller_id] = controller;
+			if(light_bar_color >= 0)
+			{
+				const uint8_t color[3] = {static_cast<uint8_t>(light_bar_color >> 16), static_cast<uint8_t>(light_bar_color >> 8), static_cast<uint8_t>(light_bar_color)};
+				controller->ChangeLEDColor(color);
+			}
+			bool has_motion = controller->HasMotionSensors();
+#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
+			has_motion = has_motion || sdeck;
+#endif
+			StickGyroMode gyro_mode = stick_gyro_mode;
+			if(gyro_mode == StickGyroMode::Automatic)
+				gyro_mode = has_motion ? StickGyroMode::Off : StickGyroMode::WhileHeld;
+			stick_inputs[controller_id].Configure({
+				.gyro_mode = gyro_mode,
+				.gyro_button = stick_gyro_button,
+				.touch_button = controller->HasTouchpad() ? 0 : stick_touch_button,
+				.touchpad_width = PS_TOUCHPAD_MAX_X,
+				.touchpad_height = PS_TOUCHPAD_MAX_Y,
+			});
 			if(controller->IsHandheld())
 			{
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
@@ -1444,6 +1571,27 @@ void StreamSession::RetryHaptics(quint64 generation)
 	QTimer::singleShot(retry_delays_ms[haptics_retry_attempt++], this, [this, generation] { RetryHaptics(generation); });
 }
 
+ChiakiControllerState StreamSession::ControllersState()
+{
+	ChiakiControllerState merged;
+	merged.set_idle();
+	const uint64_t now = chiaki_time_now_monotonic_us();
+	bool tick = false;
+	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+	{
+		StickInput &stick = stick_inputs[it.key()];
+		ChiakiControllerState state = it.value()->GetState();
+		AdjustSticks(state, stick_options);
+		merged = merged.merged(stick.Apply(state, now));
+		tick = tick || stick.NeedsTick();
+	}
+	if(!tick)
+		stick_timer->stop();
+	else if(!stick_timer->isActive())
+		stick_timer->start();
+	return merged;
+}
+
 void StreamSession::DpadSendFeedbackState()
 {
 	ChiakiControllerState state;
@@ -1454,11 +1602,7 @@ void StreamSession::DpadSendFeedbackState()
 	state = setsu_state;
 #endif
 
-	for(auto controller : controllers)
-	{
-		auto controller_state = controller->GetState();
-		state = state.merged(controller_state);
-	}
+	state = state.merged(ControllersState());
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	state = state.merged(sdeck_state);
@@ -1510,11 +1654,7 @@ void StreamSession::SendFeedbackState()
 	state = setsu_state;
 #endif
 
-	for(auto controller : controllers)
-	{
-		auto controller_state = controller->GetState();
-		state = state.merged(controller_state);
-	}
+	state = state.merged(ControllersState());
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	state = state.merged(sdeck_state);
@@ -1560,7 +1700,8 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 {
 	StopAudioOutDrainThread();
 	allow_unmute = true;
-	if(start_mic_unmuted)
+	// Only for the first audio: a later format change must not switch the microphone
+	if(std::exchange(start_mic_unmuted, false))
 		ToggleMute();
 	if(audio_out)
 	{
@@ -2693,7 +2834,10 @@ void StreamSession::on_state(play::SessionState state)
 		return;
 	QMetaObject::invokeMethod(this, [this] {
 		connect_timer.invalidate();
-		connected = true;
+		SetConnectionNotice(QString());
+		// A reconnected stream has been connected all along for the rest of the app
+		if(std::exchange(connected, true))
+			return;
 		emit ConnectedChanged();
 	}, Qt::QueuedConnection);
 }
@@ -2718,7 +2862,7 @@ void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_
 {
 	if(can_retry && !stopped.load() && !connected && duid.isEmpty() && chiaki_quit_reason_is_error(reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 	{
-		QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
+		QTimer::singleShot(SESSION_RETRY_SECONDS * 1000 / 3, this, &StreamSession::Start);
 		return;
 	}
 	connected = false;
@@ -2733,8 +2877,29 @@ void StreamSession::SessionEnded(ChiakiQuitReason reason, const QString &reason_
 	emit SessionQuit(reason, reason_str);
 }
 
+void StreamSession::SetConnectionNotice(const QString &notice)
+{
+	QMetaObject::invokeMethod(this, [this, notice] {
+		if(connection_notice == notice)
+			return;
+		connection_notice = notice;
+		emit ConnectionNoticeChanged();
+	}, Qt::QueuedConnection);
+}
+
+void StreamSession::on_connection_waiting(bool waiting)
+{
+	SetConnectionNotice(waiting ? tr("Connection lost. Waiting for the console...") : QString());
+}
+
 void StreamSession::on_connect_progress(const play::ConnectProgress &progress)
 {
+	if(progress.reconnecting)
+	{
+		// The screens for the first connection are long gone
+		SetConnectionNotice(tr("Reconnecting, attempt %1...").arg(progress.attempt));
+		return;
+	}
 	if(duid.isEmpty())
 		return;
 	switch(progress.step)
@@ -2758,6 +2923,21 @@ void StreamSession::on_connect_progress(const play::ConnectProgress &progress)
 void StreamSession::on_login_pin_needed(bool previous_was_wrong)
 {
 	emit LoginPINRequested(previous_was_wrong);
+}
+
+void StreamSession::on_keyboard_opened(std::string_view text)
+{
+	emit ConsoleKeyboardOpened(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+}
+
+void StreamSession::on_keyboard_text(std::string_view text)
+{
+	emit ConsoleKeyboardTextChanged(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+}
+
+void StreamSession::on_keyboard_closed()
+{
+	emit ConsoleKeyboardClosed();
 }
 
 void StreamSession::on_picture_blocked(bool blocked)
@@ -2913,6 +3093,8 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 		uint8_t led_state[3];
 		memcpy(led_state, led_color, 3);
 		QMetaObject::invokeMethod(this, [this, led_state]() {
+			if(light_bar_color >= 0)
+				return;
 			for(auto controller : controllers)
 				controller->ChangeLEDColor(led_state);
 		});
@@ -2978,6 +3160,12 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 		{
 			case FeedbackIntensity::off:
 				ps5_trigger_intensity = -1;
+				// An effect that is on now would stay on, since later ones are dropped
+				QMetaObject::invokeMethod(this, [this]() {
+					const uint8_t clear_effect[10] = {0};
+					for(auto controller : controllers)
+						controller->SetTriggerEffects(trigger_released, clear_effect, trigger_released, clear_effect);
+				});
 				break;
 			case FeedbackIntensity::strong:
 				ps5_trigger_intensity = 0x00;
@@ -2995,7 +3183,9 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 	}
 	else if(const auto *effects = feedback.get<controllers::TriggerEffects>())
 	{
-		if(ps5_trigger_intensity < 0)
+		// Letting go of the triggers counts even while their effects are off
+		const bool released = effects->left.mode == trigger_released && effects->right.mode == trigger_released;
+		if(ps5_trigger_intensity < 0 && !released)
 			return;
 		const controllers::TriggerEffects held = *effects;
 		QMetaObject::invokeMethod(this, [this, held]() {
@@ -3026,6 +3216,42 @@ void StreamSession::SendMicFrame(const int16_t *pcm)
 		static_cast<void>(active->microphone().push(*frame));
 }
 
+void StreamSession::UpdateConnectionDetails(const play::Statistics &statistics)
+{
+	if(details_timer.isValid() && details_timer.elapsed() < CONNECTION_DETAILS_MS)
+		return;
+	details_timer.start();
+	const auto &link = statistics.link;
+	QVariantList details;
+	const auto add = [&details](const QString &name, const QString &value) {
+		details.append(QVariantMap{{"name", name}, {"value", value}});
+	};
+	const auto ms = [](uint64_t us) { return QString::number(static_cast<double>(us) / 1000.0, 'f', 1); };
+	if(link.round_trip.present)
+	{
+		add(tr("round trip"), tr("%1 ms").arg(ms(link.round_trip.smoothed_us)));
+		add(tr("round trip, slowest 1%"), tr("%1 ms").arg(ms(link.round_trip.p99_us)));
+	}
+	if(link.reception.present)
+		add(tr("jitter"), tr("%1 ms").arg(ms(link.reception.jitter_us)));
+	if(link.video_metrics.present)
+		add(tr("frame transfer"), tr("%1 ms").arg(ms(static_cast<uint64_t>(std::max(link.video_metrics.transfer_time_us, 0)))));
+	if(link.available)
+	{
+		add(tr("repaired frames"), QString::number(link.fec_repaired_frames));
+		add(tr("late or dropped packets"), QString::number(link.reorder_skipped + link.reorder_dropped));
+	}
+	add(tr("keyframe requests"), QString::number(statistics.video.keyframe_requests));
+	if(statistics.video.decoder_rejections)
+		add(tr("frames the decoder refused"), QString::number(statistics.video.decoder_rejections));
+	if(statistics.protocol_version)
+		add(tr("Takion version"), QString::number(*statistics.protocol_version));
+	if(details == connection_details)
+		return;
+	connection_details = details;
+	emit ConnectionDetailsChanged();
+}
+
 void StreamSession::UpdateStatistics()
 {
 	const auto active = ActiveSession();
@@ -3054,6 +3280,8 @@ void StreamSession::UpdateStatistics()
 		emit FramesLostChanged();
 	}
 	pending_frames_lost = total;
+
+	UpdateConnectionDetails(statistics);
 
 	if(!bitrate_timer.isValid())
 		bitrate_timer.start();

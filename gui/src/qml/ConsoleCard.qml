@@ -105,7 +105,7 @@ C.GlassPanel {
             Layout.alignment: Qt.AlignVCenter
             fillMode: Image.PreserveAspectFit
             source: "image://svg/console-ps" + (card.host.ps5 ? "5" : "4") + (card.resting ? "#light_standby" : "#light_on")
-            sourceSize: Qt.size(width * 2, height * 2)
+            sourceSize: card.wide ? Qt.size(264, 360) : Qt.size(180, 240)
             opacity: card.host.discovered || card.overInternet ? 1 : 0.6
         }
 

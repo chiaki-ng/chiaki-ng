@@ -1,0 +1,4 @@
+# Paths chiaki-ui-harness has to walk without a failure, one per line: options, then steps.
+open:showSettingsDialog focus:ComboBox r1 focus:ComboBox l1 focus:ComboBox circle
+open:showManualHostDialog circle
+open:showProfileDialog circle

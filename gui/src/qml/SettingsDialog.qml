@@ -1763,6 +1763,21 @@ DialogView {
 
                         Label {
                             Layout.alignment: Qt.AlignRight
+                            text: qsTr("3D Audio (PS5, Headphones):")
+                        }
+
+                        C.CheckBox {
+                            checked: Chiaki.settings.audio3d
+                            onToggled: Chiaki.settings.audio3d = checked
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Unchecked)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
                             text: qsTr("Start Mic Unmuted:")
                         }
 
@@ -1784,7 +1799,7 @@ DialogView {
 
                         C.CheckBox {
                             text: qsTr("Noise suppression + echo cancellation")
-                            checked: Chiaki.settings.speechProcessing
+                            checked: Chiaki.settings.speechProcessing ?? false
                             onToggled: Chiaki.settings.speechProcessing = !Chiaki.settings.speechProcessing
                             visible: typeof Chiaki.settings.speechProcessing !== "undefined"
                         }
@@ -1807,7 +1822,7 @@ DialogView {
                             to: 60
                             stepSize: 1
                             visible: if (typeof Chiaki.settings.speechProcessing !== "undefined") {Chiaki.settings.speechProcessing} else {false}
-                            value: Chiaki.settings.noiseSuppressLevel
+                            value: Chiaki.settings.noiseSuppressLevel ?? 0
                             onMoved: Chiaki.settings.noiseSuppressLevel = value
 
                             Label {
@@ -1837,7 +1852,7 @@ DialogView {
                             from: 0
                             to: 60
                             stepSize: 1
-                            value: Chiaki.settings.echoSuppressLevel
+                            value: Chiaki.settings.echoSuppressLevel ?? 0
                             visible: if (typeof Chiaki.settings.speechProcessing !== "undefined") {Chiaki.settings.speechProcessing} else {false}
                             onMoved: Chiaki.settings.echoSuppressLevel = value
 
@@ -1930,13 +1945,43 @@ DialogView {
 
                         Label {
                             Layout.alignment: Qt.AlignRight
+                            text: qsTr("Reconnect After a Dropped Connection")
+                        }
+
+                        C.CheckBox {
+                            checked: Chiaki.settings.reconnectAfterDrop
+                            onToggled: Chiaki.settings.reconnectAfterDrop = !Chiaki.settings.reconnectAfterDrop
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Checked)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
                             text: qsTr("Show Stream Stats During Gameplay")
                         }
 
                         C.CheckBox {
-                            lastInFocusChain: true
                             checked: Chiaki.settings.showStreamStats
                             onToggled: Chiaki.settings.showStreamStats = !Chiaki.settings.showStreamStats
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Unchecked)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("Add Connection Details to Stream Stats")
+                        }
+
+                        C.CheckBox {
+                            lastInFocusChain: true
+                            checked: Chiaki.settings.detailedStreamStats
+                            onToggled: Chiaki.settings.detailedStreamStats = !Chiaki.settings.detailedStreamStats
                         }
 
                         Label {
@@ -2459,6 +2504,79 @@ DialogView {
                             }
                         }
                         CheckBox {
+                            text: qsTr("Type on the PS5 instead")
+                            checked: {
+                                Chiaki.settings.keyboardTypesOnConsole
+                            }
+                            onToggled: Chiaki.settings.keyboardTypesOnConsole = checked
+                            Layout.alignment: Qt.AlignRight
+                            property bool firstInFocusChain: false
+                            property bool lastInFocusChain: false
+                            Material.roundedScale: Material.SmallScale
+                            Material.background: visualFocus ? Material.accent : undefined
+                            Material.foreground: visualFocus ? Theme.accentText : undefined
+                            onActiveFocusChanged: if (activeFocus) keysFlick.ensureItemVisible(this)
+
+                            Component.onDestruction: {
+                                if (visualFocus) {
+                                    let item = nextItemInFocusChain();
+                                    if (item)
+                                        item.forceActiveFocus(Qt.TabFocusReason);
+                                }
+                            }
+                            Keys.onPressed: (event) => {
+                                switch (event.key) {
+                                    case Qt.Key_Left:
+                                        if (!firstInFocusChain) {
+                                            let item = nextItemInFocusChain(false);
+                                            if (item) {
+                                                item.forceActiveFocus(Qt.TabFocusReason);
+                                                keysFlick.ensureItemVisible(item);
+                                            }
+                                            event.accepted = true;
+                                        }
+                                        break;
+                                    case Qt.Key_Right:
+                                        if  (!lastInFocusChain) {
+                                            let item = nextItemInFocusChain();
+                                            if (item) {
+                                                item.forceActiveFocus(Qt.TabFocusReason);
+                                                keysFlick.ensureItemVisible(item);
+                                            }
+                                            event.accepted = true;
+                                        }
+                                        break;
+                                    case Qt.Key_Down:
+                                        if (!lastInFocusChain) {
+                                            let item = nextItemInFocusChain();
+                                            if (item) {
+                                                item.forceActiveFocus(Qt.TabFocusReason);
+                                                keysFlick.ensureItemVisible(item);
+                                            }
+                                            for(var i = 0; i < 3; i++)
+                                            {
+                                                let item2 = item.nextItemInFocusChain();
+                                                if (item)
+                                                {
+                                                    item.forceActiveFocus(Qt.TabFocusReason);
+                                                    keysFlick.ensureItemVisible(item);
+                                                    item = item2;
+                                                }
+                                            }
+                                            event.accepted = true;
+                                        }
+                                        break;
+                                    case Qt.Key_Return:
+                                        if (visualFocus) {
+                                            toggle();
+                                            toggled();
+                                        }
+                                        event.accepted = true;
+                                        break;
+                                }
+                            }
+                        }
+                        CheckBox {
                             text: qsTr("Enable Mouse Touchpad")
                             checked: {
                                 Chiaki.settings.mouseTouchEnabled
@@ -2881,7 +2999,7 @@ DialogView {
                                     else
                                         dpadTouch;
                                 }
-                                KeyNavigation.down: rumbleHaptics
+                                KeyNavigation.down: stickGyro
                                 KeyNavigation.left: posButtons
                                 KeyNavigation.right: posButtons
                             }
@@ -2889,6 +3007,187 @@ DialogView {
                             Label {
                                 Layout.alignment: Qt.AlignRight
                                 text: qsTr("(Unchecked)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Right Stick As Gyro:")
+                            }
+
+                            C.ComboBox {
+                                id: stickGyro
+                                Layout.preferredWidth: 400
+                                model: [qsTr("Automatic (while held, without motion sensors)"), qsTr("Off"), qsTr("While held"), qsTr("Always")]
+                                currentIndex: Chiaki.settings.stickGyroMode
+                                onActivated: (index) => Chiaki.settings.stickGyroMode = index
+                                KeyNavigation.priority: popup.visible ? KeyNavigation.AfterItem : KeyNavigation.BeforeItem
+                                KeyNavigation.up: posButtons
+                                KeyNavigation.down: stickGyroButton.visible ? stickGyroButton : stickTouchButton
+                                KeyNavigation.left: stickGyro
+                                KeyNavigation.right: stickGyro
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Automatic)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: Chiaki.settings.stickGyroMode === 0 || Chiaki.settings.stickGyroMode === 2
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Hold For Gyro:")
+                            }
+
+                            C.ComboBox {
+                                id: stickGyroButton
+                                Layout.preferredWidth: 400
+                                model: [qsTr("Not Used"), qsTr("Cross"), qsTr("Moon"), qsTr("Box"), qsTr("Pyramid"), qsTr("Dpad Left"), qsTr("Dpad Right"), qsTr("Dpad Up"), qsTr("Dpad Down"), qsTr("L1"), qsTr("R1"), qsTr("L3"), qsTr("R3"), qsTr("Options"), qsTr("Share"), qsTr("Touchpad"), qsTr("PS")]
+                                currentIndex: Chiaki.settings.stickGyroButton
+                                onActivated: (index) => Chiaki.settings.stickGyroButton = index
+                                KeyNavigation.priority: popup.visible ? KeyNavigation.AfterItem : KeyNavigation.BeforeItem
+                                KeyNavigation.up: stickGyro
+                                KeyNavigation.down: stickTouchButton
+                                KeyNavigation.left: stickGyroButton
+                                KeyNavigation.right: stickGyroButton
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(R3)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Hold For Touchpad (Without One):")
+                            }
+
+                            C.ComboBox {
+                                id: stickTouchButton
+                                Layout.preferredWidth: 400
+                                model: [qsTr("Not Used"), qsTr("Cross"), qsTr("Moon"), qsTr("Box"), qsTr("Pyramid"), qsTr("Dpad Left"), qsTr("Dpad Right"), qsTr("Dpad Up"), qsTr("Dpad Down"), qsTr("L1"), qsTr("R1"), qsTr("L3"), qsTr("R3"), qsTr("Options"), qsTr("Share"), qsTr("Touchpad"), qsTr("PS")]
+                                currentIndex: Chiaki.settings.stickTouchButton
+                                onActivated: (index) => Chiaki.settings.stickTouchButton = index
+                                KeyNavigation.priority: popup.visible ? KeyNavigation.AfterItem : KeyNavigation.BeforeItem
+                                KeyNavigation.up: stickGyroButton.visible ? stickGyroButton : stickGyro
+                                KeyNavigation.down: stickDeadZone
+                                KeyNavigation.left: stickTouchButton
+                                KeyNavigation.right: stickTouchButton
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Share)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Stick Dead Zone:")
+                            }
+
+                            C.ComboBox {
+                                id: stickDeadZone
+                                readonly property var percents: [0, 5, 8, 12, 15, 20, 25, 30]
+                                Layout.preferredWidth: 400
+                                model: percents.map(p => p ? qsTr("%1%").arg(p) : qsTr("Off"))
+                                currentIndex: Math.max(0, percents.indexOf(Chiaki.settings.stickDeadZone))
+                                onActivated: (index) => Chiaki.settings.stickDeadZone = percents[index]
+                                KeyNavigation.priority: popup.visible ? KeyNavigation.AfterItem : KeyNavigation.BeforeItem
+                                KeyNavigation.up: stickTouchButton
+                                KeyNavigation.down: invertRightStick
+                                KeyNavigation.left: stickDeadZone
+                                KeyNavigation.right: stickDeadZone
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Off)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Invert Right Stick Up/Down:")
+                            }
+
+                            C.CheckBox {
+                                id: invertRightStick
+                                checked: Chiaki.settings.invertRightStick
+                                onToggled: Chiaki.settings.invertRightStick = checked
+                                KeyNavigation.priority: KeyNavigation.BeforeItem
+                                KeyNavigation.up: stickDeadZone
+                                KeyNavigation.down: swapSticks
+                                KeyNavigation.left: invertRightStick
+                                KeyNavigation.right: invertRightStick
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Unchecked)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Swap Sticks:")
+                            }
+
+                            C.CheckBox {
+                                id: swapSticks
+                                checked: Chiaki.settings.swapSticks
+                                onToggled: Chiaki.settings.swapSticks = checked
+                                KeyNavigation.priority: KeyNavigation.BeforeItem
+                                KeyNavigation.up: invertRightStick
+                                KeyNavigation.down: lightBarColor
+                                KeyNavigation.left: swapSticks
+                                KeyNavigation.right: swapSticks
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Unchecked)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Light Bar:")
+                            }
+
+                            C.ComboBox {
+                                id: lightBarColor
+                                readonly property var colors: [-1, 0x0050ff, 0xff2020, 0x20d040, 0xff40a0, 0x8a40ff, 0xff8000, 0x00d0e0, 0xffffff, 0]
+                                Layout.preferredWidth: 400
+                                model: [qsTr("Follow the game"), qsTr("Blue"), qsTr("Red"), qsTr("Green"), qsTr("Pink"), qsTr("Purple"), qsTr("Orange"), qsTr("Cyan"), qsTr("White"), qsTr("Off")]
+                                currentIndex: Math.max(0, colors.indexOf(Chiaki.settings.lightBarColor))
+                                onActivated: (index) => Chiaki.settings.lightBarColor = colors[index]
+                                KeyNavigation.priority: popup.visible ? KeyNavigation.AfterItem : KeyNavigation.BeforeItem
+                                KeyNavigation.up: swapSticks
+                                KeyNavigation.down: rumbleHaptics
+                                KeyNavigation.left: lightBarColor
+                                KeyNavigation.right: lightBarColor
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Follow the game)")
                             }
                         }
                         RowLayout {
@@ -3014,6 +3313,37 @@ DialogView {
                             visible: Chiaki.settings.psnRefreshToken && Chiaki.settings.psnAuthToken && Chiaki.settings.psnAuthTokenExpiry && Chiaki.settings.psnAccountId
                         }
 
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("NAT Type:")
+                        }
+
+                        C.Button {
+                            id: natTypeButton
+                            property bool checking: false
+                            text: checking ? qsTr("Checking...") : qsTr("Check")
+                            enabled: !checking
+                            onClicked: {
+                                natTypeResult.text = "";
+                                checking = true;
+                                Chiaki.checkNatType();
+                            }
+                            Material.roundedScale: Material.SmallScale
+
+                            Connections {
+                                target: Chiaki
+                                function onNatTypeChecked(result) {
+                                    natTypeButton.checking = false;
+                                    natTypeResult.text = result;
+                                }
+                            }
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            id: natTypeResult
+                        }
 
                         Label {
                             Layout.alignment: Qt.AlignRight

@@ -62,7 +62,7 @@ PageScaffold {
     Label {
         anchors.centerIn: parent
         visible: Chiaki.invitations.length === 0
-        text: qsTr("No invitations right now.")
+        text: Chiaki.psnPagesAvailable ? qsTr("No invitations right now.") : qsTr("Sign in with a QR code to see invitations.")
         font.pixelSize: Theme.fontBody
         color: Theme.secondaryText
     }

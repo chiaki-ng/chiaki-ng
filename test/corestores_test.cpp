@@ -297,6 +297,28 @@ class CoreStoresTest : public QObject
 			QVERIFY(!records.sign_in->device_id.isEmpty());
 		}
 
+		void AppAccessOutlivesTheAppAndTheNpssoIsNotSaved()
+		{
+			using libchiaking::users::SavedSignIn;
+			FakeRecords records;
+			CoreCredentialStore store(records);
+			SavedSignIn signed_in{AccountId{42}, "someone", libchiaking::users::Npsso{"the-npsso"}};
+			const SavedSignIn::Time expires{std::chrono::milliseconds{4102444800123}};
+			signed_in.store.emplace(libchiaking::users::AppToken{"app"}, expires);
+			signed_in.store_refresh.emplace(libchiaking::users::AppRefreshToken{"app-refresh"});
+
+			QVERIFY(store.save(signed_in).has_value());
+			QVERIFY(records.sign_in->HasAppAccess());
+			const auto users = store.load_saved_users();
+
+			QCOMPARE(users->size(), 1u);
+			const auto &loaded = users->front();
+			QVERIFY(loaded.store && loaded.store->token.view() == "app");
+			QVERIFY(loaded.store->expires_at == expires);
+			QVERIFY(loaded.store_refresh && loaded.store_refresh->token.view() == "app-refresh");
+			QVERIFY(loaded.npsso.view() != "the-npsso");
+		}
+
 		void ALibraryOpensOnTheseStores()
 		{
 			// The core has to accept what the stores hand back, not just compile against them

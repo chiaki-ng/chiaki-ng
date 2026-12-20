@@ -93,6 +93,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool controllerMappingAltered READ controllerMappingAltered NOTIFY controllerMappingAlteredChanged)
     Q_PROPERTY(bool enableAnalogStickMapping READ enableAnalogStickMapping WRITE setEnableAnalogStickMapping NOTIFY enableAnalogStickMappingChanged)
     Q_PROPERTY(PsnQrSignIn* qrSignIn READ qrSignIn CONSTANT)
+    // Whether the sign-in opens trophies, invitations and games, which takes a QR code
+    Q_PROPERTY(bool psnPagesAvailable READ psnPagesAvailable NOTIFY psnTokenChanged)
     // What was played recently on each PS5, by hardware id: name, cover, titleId and lastPlayed (ms)
     Q_PROPERTY(QVariantMap recentlyPlayed READ recentlyPlayed NOTIFY recentlyPlayedChanged)
     // Game and party invitations from friends, newest first, and how many are unread
@@ -123,6 +125,7 @@ public:
     QmlSettings *qmlSettings() const;
     StreamSession *qmlSession() const;
     PsnQrSignIn *qrSignIn() { return &qr_sign_in; }
+    bool psnPagesAvailable();
     QVariantMap recentlyPlayed() const { return recently_played; }
     QVariantList invitations() const { return shown_invitations; }
     int unreadInvitations() const { return unread_invitations; }
@@ -220,6 +223,8 @@ public:
     Q_INVOKABLE void autoRegister();
     // Starts signing in to PSN with a QR code, shown through qrSignIn
     Q_INVOKABLE void startQrSignIn();
+    // Finds out how open this network is, answered by natTypeChecked
+    Q_INVOKABLE void checkNatType();
     // The Takion versions a console of this generation can stream with, newest last, and which the core uses
     Q_INVOKABLE QVariantMap takionVersions(bool ps5) const;
     Q_INVOKABLE int consoleTakionVersion(const QString &mac) const;
@@ -281,6 +286,7 @@ signals:
     void error(const QString &title, const QString &text);
     void sessionError(const QString &title, const QString &text);
     void sessionPinDialogRequested();
+    void natTypeChecked(const QString &result);
     void sessionStopDialogRequested();
     void registDialogRequested(const QString &host, bool ps5, const QString &duid);
     // Each console has duid, name, ps5, remotePlayEnabled and registered; error is empty unless listing failed
@@ -323,7 +329,9 @@ private:
     void updateControllerMappings();
     void updateDiscoveryHosts();
     void updatePsnHosts();
-    void updatePsnHostsThread(CoreLibrary *library, libchiaking::platform::StopToken stop);
+    void updatePsnHostsThread(CoreLibrary *library, quint64 run, libchiaking::platform::StopToken stop);
+    std::optional<RegisteredHost> registeredHostOf(const PsnHost &psn_host) const;
+    QList<PsnHost> visiblePsnHosts() const;
     void stopPsnHostsUpdate();
     void listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, libchiaking::platform::StopToken stop);
     void stopAccountConsolesListing();
@@ -336,6 +344,9 @@ private:
     void updateStreamShortcut();
     QString getExecutable();
     void teardownSession();
+    void savedPinRefused();
+    void stopNatCheck();
+    void rememberTypedPin();
 
     Settings *settings = {};
     QmlSettings *settings_qml = {};
@@ -355,6 +366,8 @@ private:
     QList<QString> waking_sleeping_nicknames;
     QHash<int, QmlController*> controllers;
     DisplayServer regist_dialog_server;
+    // The login PIN typed for this session, saved once the stream has held with it
+    QString typed_pin;
     StreamSessionConnectInfo session_info = {};
     SystemdInhibit *sleep_inhibit = {};
 #ifdef Q_OS_MACOS
@@ -365,6 +378,7 @@ private:
     bool controller_mapping_default_mapping = false;
     bool controller_mapping_altered = false;
     bool updating_psn_hosts = false;
+    quint64 psn_hosts_run = 0;
     QFutureWatcher<void> psn_hosts_watcher;
     PsnQrSignIn qr_sign_in;
     libchiaking::platform::StopSource account_consoles_stop;
@@ -401,6 +415,9 @@ private:
     QList<QFuture<void>> invitation_dismissals;
     QSet<QString> seen_invitations;
     QFuture<void> psn_hosts_future;
+    libchiaking::platform::StopSource nat_stop;
+    QFuture<void> nat_future;
+    quint64 nat_run = 0;
     bool disable_zero_copy = false;
     QMutex hw_transfer_state_mutex;
     QSet<int> logged_hw_transfer_formats;

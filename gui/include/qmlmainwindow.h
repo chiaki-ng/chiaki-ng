@@ -1,6 +1,7 @@
 #pragma once
 
 #include "streamsession.h"
+#include "lightmeter.h"
 #include "settings.h"
 
 #include <QMutex>
@@ -67,6 +68,12 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(int runtimeRendererBackend READ runtimeRendererBackend CONSTANT)
     Q_PROPERTY(double queueDepthAverage READ queueDepthAverage NOTIFY queueDepthAverageChanged)
     Q_PROPERTY(double pendingFrameAge READ pendingFrameAge NOTIFY pendingFrameAgeChanged)
+    // What is drawn over the picture: 0 for nothing, 1 for a heatmap, 2 for highlights
+    Q_PROPERTY(int pictureAnalysis READ pictureAnalysis WRITE setPictureAnalysis NOTIFY pictureAnalysisChanged)
+    // Whether the renderer can measure brightness; colouring the picture by it always works
+    Q_PROPERTY(bool measuresBrightness READ measuresBrightness CONSTANT)
+    // The picture's brightness, or why there is none, as {name, value} rows
+    Q_PROPERTY(QVariantList pictureLevels READ pictureLevels NOTIFY pictureLevelsChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -127,6 +134,10 @@ public:
 
     double queueDepthAverage() const;
     double pendingFrameAge() const;
+    int pictureAnalysis() const { return picture_analysis.loadRelaxed(); }
+    void setPictureAnalysis(int analysis);
+    QVariantList pictureLevels() const { return picture_levels; }
+    bool measuresBrightness() const { return measures_brightness; }
     QString describePlaceboDiscardReason(qint64 now_us) const;
 
     // Whether the screen this window is on shows HDR now, so a stream can ask the console for it.
@@ -183,6 +194,8 @@ signals:
     void directStreamChanged();
     void queueDepthAverageChanged();
     void pendingFrameAgeChanged();
+    void pictureAnalysisChanged();
+    void pictureLevelsChanged();
     void loadingTransitionCompleteChanged();
     void statsOverlayActiveChanged();
 
@@ -412,6 +425,20 @@ private:
     QAtomicInteger<int> stats_overlay_active = 0;
     StatsOverlayWidget *stats_overlay_widget = nullptr;
     bool stats_overlay_visible = false;
+    QVariantList picture_levels;
+    QAtomicInteger<int> picture_analysis = 0;
+    QAtomicInteger<int> measure_light = 0;
+    QAtomicInteger<int> light_reset = 0;
+    // Where the pointer is in the window, from 0 to 1
+    std::atomic<float> marker_x = 0.5f;
+    std::atomic<float> marker_y = 0.5f;
+    // The render thread's
+    LightMeter light_meter;
+    uint64_t light_shown = 0;
+    qint64 light_shown_us = 0;
+    bool measures_brightness = false;
+    void showLightLevels(const LightLevels &levels);
+    void explainMissingLightLevels();
     QAtomicInteger<quint64> startup_video_visible_generation = 0;
     bool startup_warmup_frame_active = false;
     bool vulkan_deferred_swap_enabled = false;

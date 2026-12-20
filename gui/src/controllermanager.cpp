@@ -191,7 +191,17 @@ void ControllerManager::CheckMoved()
 
 void ControllerManager::SetIsAppActive(bool active)
 {
+	const bool stops_listening = is_app_active && !active && !joystick_allow_background_events;
 	this->is_app_active = active;
+	if(!stops_listening)
+		return;
+	// What is let go of from here on goes unseen
+	for(auto controller : std::as_const(open_controllers))
+	{
+		controller->state.set_idle();
+		controller->touch_ids.clear();
+		emit controller->StateChanged();
+	}
 }
 
 void ControllerManager::SetButtonsByPos()
@@ -211,7 +221,7 @@ void ControllerManager::UpdateAvailableControllers()
 			continue;
 
 		// We'll try to identify pads with Motion Control
-		SDL_JoystickGUID guid = SDL_JoystickGetGUID(SDL_JoystickOpen(i));
+		SDL_JoystickGUID guid = SDL_JoystickGetDeviceGUID(i);
 		char guid_str[256];
 		SDL_JoystickGetGUIDString(guid, guid_str, sizeof(guid_str));
 
@@ -367,7 +377,7 @@ void ControllerManager::ControllerClosed(Controller *controller)
 }
 
 Controller::Controller(int device_id, ControllerManager *manager)
-: QObject(manager), ref(0), last_motion_timestamp(0), micbutton_push(false), is_dualsense(false),
+: QObject(manager), ref(0), last_motion_timestamp(0), is_dualsense(false),
   is_dualsense_edge(false), has_led(false), firmware_version(0), updating_mapping_button(false), is_handheld(false),
   is_steam_virtual(false), is_steam_virtual_unmasked(false), enable_analog_stick_mapping(false)
 {
@@ -552,8 +562,9 @@ inline bool Controller::HandleButtonEvent(SDL_ControllerButtonEvent event) {
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_PS;
 			break;
 		case SDL_CONTROLLER_BUTTON_MISC1:
-			micbutton_push = true;
-			break;
+			if(event.type == SDL_CONTROLLERBUTTONUP)
+				emit MicButtonPush();
+			return false;
 		case SDL_CONTROLLER_BUTTON_PADDLE1:
 			return false;
 		case SDL_CONTROLLER_BUTTON_PADDLE2:
@@ -571,21 +582,9 @@ inline bool Controller::HandleButtonEvent(SDL_ControllerButtonEvent event) {
 			return false;
 		}
 	if(event.type == SDL_CONTROLLERBUTTONDOWN)
-	{
-		if(!micbutton_push)
-			state.state().buttons |= ps_btn;
-	}
+		state.state().buttons |= ps_btn;
 	else
-	{
-		if(micbutton_push)
-		{
-			micbutton_push = false;
-			emit MicButtonPush();
-			return false;
-		}
-		else
-			state.state().buttons &= ~ps_btn;
-	}
+		state.state().buttons &= ~ps_btn;
 	return true;
 }
 
@@ -779,6 +778,24 @@ QString Controller::GetVIDPIDString()
 ChiakiControllerState Controller::GetState()
 {
 	return state;
+}
+
+bool Controller::HasMotionSensors()
+{
+#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && SDL_VERSION_ATLEAST(2, 0, 14)
+	return controller && SDL_GameControllerHasSensor(controller, SDL_SENSOR_GYRO);
+#else
+	return false;
+#endif
+}
+
+bool Controller::HasTouchpad()
+{
+#if defined(CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER) && SDL_VERSION_ATLEAST(2, 0, 14)
+	return controller && SDL_GameControllerGetNumTouchpads(controller) > 0;
+#else
+	return false;
+#endif
 }
 
 bool Controller::IsWireless()

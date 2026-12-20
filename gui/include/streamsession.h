@@ -4,6 +4,8 @@
 #define CHIAKI_STREAMSESSION_H
 
 #include "chiakitypes.h"
+#include "hidkeyboard.h"
+#include "stickinput.h"
 #include "videodecoder.h"
 
 #include <libchiaking/play.hpp>
@@ -105,6 +107,15 @@ class SdeckHapticsWorker;
 		bool stretch;
 		bool enable_keyboard;
 		bool keyboard_controller_enabled;
+		bool reconnect_after_drop = false;
+		bool audio_3d = false;
+		StickOptions stick_options;
+		int light_bar_color = -1;
+		// Keys reach a PS5 as a keyboard's own
+		bool keyboard_types = false;
+		StickGyroMode stick_gyro_mode = StickGyroMode::Off;
+		uint32_t stick_gyro_button = 0;
+		uint32_t stick_touch_button = 0;
 		bool mouse_touch_enabled;
 		bool enable_dualsense;
 		bool auto_regist;
@@ -170,6 +181,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 	Q_PROPERTY(bool muted READ GetMuted WRITE SetMuted NOTIFY MutedChanged)
 	Q_PROPERTY(bool cantDisplay READ GetCantDisplay NOTIFY CantDisplayChanged)
 	Q_PROPERTY(int framesLost READ GetFramesLost NOTIFY FramesLostChanged)
+	// What is wrong with the connection right now, or empty
+	Q_PROPERTY(QString connectionNotice READ GetConnectionNotice NOTIFY ConnectionNoticeChanged)
+	// The connection in detail, as {name, value} rows
+	Q_PROPERTY(QVariantList connectionDetails READ GetConnectionDetails NOTIFY ConnectionDetailsChanged)
 
 	private:
 		SessionLog log;
@@ -264,6 +279,19 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		int8_t mouse_touch_id;
 		ChiakiControllerState dpad_touch_state;
 		uint16_t dpad_touch_increment;
+		bool keyboard_types = false;
+		HidKeyboard typed_keys;
+		bool audio_3d = false;
+		StickOptions stick_options;
+		int light_bar_color = -1;
+		QString connection_notice;
+		QVariantList connection_details;
+		QElapsedTimer details_timer;
+		StickGyroMode stick_gyro_mode = StickGyroMode::Off;
+		uint32_t stick_gyro_button = 0;
+		uint32_t stick_touch_button = 0;
+		QHash<int, StickInput> stick_inputs;
+		QTimer *stick_timer = nullptr;
 		float trigger_override;
 		float haptic_override;
 		bool keyboard_controller_enabled;
@@ -338,6 +366,12 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void PushHapticsFrame(const uint8_t *buf, size_t buf_size);
 		void CantDisplayMessage(bool cant_display);
 		void SendControllerState(const ChiakiControllerState &state);
+		// Every controller's input in one, with what their right sticks stand in for
+		ChiakiControllerState ControllersState();
+		void SendTypedKeys();
+		void SetConnectionNotice(const QString &notice);
+		void UpdateConnectionDetails(const libchiaking::play::Statistics &statistics);
+		void TypeKey(QKeyEvent *event);
 		void SendMicFrame(const int16_t *pcm);
 		bool ConfigureAudio(const libchiaking::media::AudioFormat &format, bool raw_pcm);
 		void UpdateStatistics();
@@ -361,6 +395,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void on_connect_progress(const libchiaking::play::ConnectProgress &progress) override;
 		void on_login_pin_needed(bool previous_was_wrong) override;
 		void on_picture_blocked(bool blocked) override;
+		void on_connection_waiting(bool waiting) override;
+		void on_keyboard_opened(std::string_view text) override;
+		void on_keyboard_text(std::string_view text) override;
+		void on_keyboard_closed() override;
 #ifdef Q_OS_MACOS
 		void SetMicAuthorization(Authorization authorization);
 #endif
@@ -409,6 +447,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void GoHome();
 		QString GetHost() { return host; }
 		bool GetConnected() { return connected; }
+		QString GetConnectionNotice() const { return connection_notice; }
+		QVariantList GetConnectionDetails() const { return connection_details; }
 		double GetMeasuredBitrate()	{ return measured_bitrate; }
 		double GetAveragePacketLoss()	{ return average_packet_loss; }
 		quint64 DecoderFlushGeneration() const { return decoder_flush_generation.loadRelaxed(); }
@@ -424,6 +464,13 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		// False once the session has ended, when a decoded frame should no longer be shown
 		bool VideoPresented();
 		void HandleKeyboardEvent(QKeyEvent *event);
+		// Lets go of every typed key, as when the window stops getting them
+		void ReleaseTypedKeys();
+		// Answers the console's on-screen keyboard
+		Q_INVOKABLE void setConsoleKeyboardText(const QString &text);
+		// A PS5 mixes its sound for headphones when asked to
+		Q_INVOKABLE void setAudio3d(bool enabled);
+		Q_INVOKABLE void finishConsoleKeyboard(const QString &text, bool accept);
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
 		void HandleDpadTouchEvent(ChiakiControllerState *state, bool placeholder = false);
 		void HandleMouseReleaseEvent(QMouseEvent *event);
@@ -436,7 +483,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void DrainMicRingBuffer();
 		void ReadMic(const QByteArray &micdata);
 
-		void BlockInput(bool block) { input_block = block ? 1 : 2; SendFeedbackState(); }
+		void BlockInput(bool block) { input_block = block ? 1 : 2; if(block) ReleaseTypedKeys(); SendFeedbackState(); }
 
 	signals:
 		void FfmpegFrameAvailable();
@@ -447,6 +494,11 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void DualSenseIntensityChanged(uint8_t intensity);
 		void SessionQuit(ChiakiQuitReason reason, const QString &reason_str);
 		void LoginPINRequested(bool incorrect);
+		void ConsoleKeyboardOpened(const QString &text);
+		void ConsoleKeyboardTextChanged(const QString &text);
+		void ConsoleKeyboardClosed();
+		void ConnectionNoticeChanged();
+		void ConnectionDetailsChanged();
 		void DataHolepunchProgress(bool finished);
 		void AutoRegistSucceeded(const HostMAC &mac, const QString &nickname);
 		void ConsoleLinking();

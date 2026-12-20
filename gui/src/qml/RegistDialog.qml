@@ -100,7 +100,7 @@ DialogView {
                     topPadding: 18
                     bottomPadding: 18
                     text: qsTr("PSN Login")
-                    onClicked: stack.push(psnLoginDialogComponent, {login: true, callback: (id) => accountId.text = id})
+                    onClicked: root.showSignIn(false)
                     visible: !Chiaki.settings.psnAccountId
                     Material.roundedScale: Material.SmallScale
                     KeyNavigation.priority: KeyNavigation.BeforeItem

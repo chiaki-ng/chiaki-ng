@@ -174,10 +174,17 @@ public:
         droppedFramesRow = makeRow(tr("dropped frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, droppedFramesValue);
         lostFramesRow = makeRow(tr("lost frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, lostFramesValue);
 
+        detailsValue = new QLabel(panel);
+        detailsValue->setFont(titleFont);
+        detailsValue->setTextFormat(Qt::RichText);
+        detailsValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        panelLayout->addWidget(detailsValue);
+
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::pictureLevelsChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::droppedFramesChanged, this, &StatsOverlayWidget::refresh);
         if (backend) {
             connect(backend, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
@@ -236,6 +243,7 @@ public:
             connect(current_session, &StreamSession::AveragePacketLossChanged, this, &StatsOverlayWidget::refresh);
             connect(current_session, &StreamSession::FramesLostChanged, this, &StatsOverlayWidget::refresh);
             connect(current_session, &StreamSession::ConnectedChanged, this, &StatsOverlayWidget::refresh);
+            connect(current_session, &StreamSession::ConnectionDetailsChanged, this, &StatsOverlayWidget::refresh);
         }
     }
 
@@ -272,6 +280,17 @@ public:
             lostFramesValue->setText(QString::number(session->GetFramesLost()));
         else
             lostFramesValue->clear();
+
+        QString details;
+        if (hasSession && backend && backend->qmlSettings()->detailedStreamStats()) {
+            for (const auto &entry : session->GetConnectionDetails() + (owner ? owner->pictureLevels() : QVariantList())) {
+                const auto row = entry.toMap();
+                details += QStringLiteral("<div>%1 <b><font color=\"#90caf9\">%2</font></b></div>")
+                    .arg(row.value("name").toString().toHtmlEscaped(), row.value("value").toString().toHtmlEscaped());
+            }
+        }
+        detailsValue->setVisible(!details.isEmpty());
+        detailsValue->setText(details);
     }
 
 private:
@@ -290,6 +309,7 @@ private:
     QLabel *packetLossValue = nullptr;
     QLabel *droppedFramesValue = nullptr;
     QLabel *lostFramesValue = nullptr;
+    QLabel *detailsValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread
@@ -2678,6 +2698,7 @@ QmlMainWindow::~QmlMainWindow()
     }
     pl_cache_destroy(&placebo_cache);
     pl_queue_destroy(&placebo_queue);
+    light_meter.Destroy(placeboGpu());
     pl_renderer_destroy(&placebo_renderer);
     // User shader hooks hold a reference to the GPU (their descriptors destroy
     // buffers/textures via p->gpu), so they must be released before the GPU is.
@@ -2813,8 +2834,54 @@ void QmlMainWindow::setOverlayInteractionActive(bool active)
         scheduleUpdate(true, UpdateRequestReason::Unknown);
 }
 
+void QmlMainWindow::setPictureAnalysis(int analysis)
+{
+    analysis = qBound(0, analysis, static_cast<int>(PictureAnalysis::Highlights));
+    if (picture_analysis.fetchAndStoreRelaxed(analysis) == analysis)
+        return;
+    if (!analysis && !measure_light.loadRelaxed() && !picture_levels.isEmpty()) {
+        picture_levels.clear();
+        emit pictureLevelsChanged();
+    }
+    if (analysis)
+        explainMissingLightLevels();
+    emit pictureAnalysisChanged();
+}
+
+void QmlMainWindow::explainMissingLightLevels()
+{
+    if (measures_brightness)
+        return;
+    picture_levels = {QVariantMap{{"name", tr("brightness in nits")}, {"value", render_backend == RenderBackend::OpenGL
+        ? tr("needs Vulkan (Settings > Video > Renderer Backend)") : tr("not supported by this graphics driver")}}};
+    emit pictureLevelsChanged();
+}
+
+void QmlMainWindow::showLightLevels(const LightLevels &levels)
+{
+    QVariantList rows;
+    const auto add = [&rows](const QString &name, const QString &value) {
+        rows.append(QVariantMap{{"name", name}, {"value", value}});
+    };
+    const auto nits = [](double value) { return tr("%1 nits").arg(value, 0, 'f', value < 10 ? 1 : 0); };
+    add(tr("picture"), levels.hdr ? tr("HDR") : tr("SDR"));
+    if (picture_analysis.loadRelaxed())
+        add(tr("at the marker"), nits(levels.marker));
+    add(tr("peak"), nits(levels.peak));
+    add(tr("average"), nits(levels.average));
+    if (levels.hdr)
+        add(tr("brighter than SDR"), QStringLiteral("%1%").arg(levels.above_percent, 0, 'f', 1));
+    add(tr("highest peak (MaxCLL)"), nits(levels.max_cll));
+    add(tr("highest average (MaxFALL)"), nits(levels.max_fall));
+    picture_levels = rows;
+    emit pictureLevelsChanged();
+}
+
 void QmlMainWindow::setStatsOverlayActive(bool active)
 {
+    measure_light.storeRelaxed(active && settings->GetDetailedStreamStats() ? 1 : 0);
+    if (measure_light.loadRelaxed())
+        explainMissingLightLevels();
     const bool previous = stats_overlay_visible;
     stats_overlay_visible = active;
     if (stats_overlay_widget)
@@ -5117,6 +5184,8 @@ renderer_backend_ready:
     );
 
     placebo_queue = pl_queue_create(placeboGpu());
+    // macOS has no compute shaders in OpenGL
+    measures_brightness = placeboGpu()->glsl.compute;
 
     if (render_backend == RenderBackend::Vulkan) {
         struct pl_vulkan_sem_params sem_params = {
@@ -5165,6 +5234,8 @@ renderer_backend_ready:
         startup_warmup_preserve_next_session_change = false;
         session = s;
         stream_session_active.storeRelease(s ? 1 : 0);
+        light_reset.storeRelaxed(1);
+        setPictureAnalysis(0);
         startup_video_visible_generation.fetchAndAddRelaxed(1);
         grab_input = 0;
         if (session)
@@ -7555,10 +7626,40 @@ void QmlMainWindow::render()
                                                fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
         }
     }
-    const struct pl_hook *active_hooks[] = {fsrcnnx_hook};
-    if (fsrcnnx_hook) {
+    if (light_reset.fetchAndStoreRelaxed(0)) {
+        light_meter.Reset();
+        light_shown = 0;
+    }
+    LightMeter::Request light;
+    light.analysis = static_cast<PictureAnalysis>(picture_analysis.loadRelaxed());
+    light.measure = light.analysis != PictureAnalysis::Off || measure_light.loadRelaxed();
+    if (light.analysis != PictureAnalysis::Off && pl_rect_w(target_frame.crop) && pl_rect_h(target_frame.crop)) {
+        // The pointer is in the window, and the picture may be letterboxed or zoomed in it
+        const float x = marker_x.load(std::memory_order_relaxed) * swapchain_size.width();
+        const float y = marker_y.load(std::memory_order_relaxed) * swapchain_size.height();
+        light.marker_x = qBound(0.0f, (x - target_frame.crop.x0) / pl_rect_w(target_frame.crop), 1.0f);
+        light.marker_y = qBound(0.0f, (y - target_frame.crop.y0) / pl_rect_h(target_frame.crop), 1.0f);
+    }
+    const struct pl_hook *light_hook = light_meter.Hook(placeboGpu(), light);
+    const LightLevels &light_levels = light_meter.Levels();
+    const qint64 light_now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    if (light.measure && light_levels.measurements != light_shown && light_now_us - light_shown_us >= 250000) {
+        light_shown = light_levels.measurements;
+        light_shown_us = light_now_us;
+        QMetaObject::invokeMethod(this, [this, levels = light_levels] { showLightLevels(levels); }, Qt::QueuedConnection);
+    }
+
+    const struct pl_hook *active_hooks[2] = {};
+    int num_active_hooks = 0;
+    if (light_hook)
+        active_hooks[num_active_hooks++] = light_hook;
+    if (fsrcnnx_hook)
+        active_hooks[num_active_hooks++] = fsrcnnx_hook;
+    if (num_active_hooks) {
         params.hooks = active_hooks;
-        params.num_hooks = 1;
+        params.num_hooks = num_active_hooks;
+    }
+    if (fsrcnnx_hook) {
         switch (video_preset) {
         case VideoPreset::HighQualitySpatial:
             if (fsrcnnx_hook == fsr_hook)
@@ -7725,6 +7826,11 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::MouseButtonRelease:
         if (static_cast<QMouseEvent*>(event)->source() != Qt::MouseEventNotSynthesized)
             return true;
+        if (event->type() == QEvent::MouseMove && picture_analysis.loadRelaxed() && width() > 0 && height() > 0) {
+            const QPointF at = static_cast<QMouseEvent*>(event)->position();
+            marker_x.store(static_cast<float>(at.x() / width()), std::memory_order_relaxed);
+            marker_y.store(static_cast<float>(at.y() / height()), std::memory_order_relaxed);
+        }
         if (session && !grab_input) {
             if (event->type() == QEvent::MouseMove)
                 session->HandleMouseMoveEvent(static_cast<QMouseEvent*>(event), width(), height());
@@ -7761,6 +7867,11 @@ bool QmlMainWindow::event(QEvent *event)
             return true;
         }
         QGuiApplication::sendEvent(quick_window, event);
+        break;
+    case QEvent::FocusOut:
+        // The releases of keys held now go to another window
+        if (session)
+            session->ReleaseTypedKeys();
         break;
     case QEvent::TouchBegin:
     case QEvent::TouchUpdate:

@@ -42,6 +42,9 @@ void PSNAccountID::handUserIDResponse(const QString& url, const QJsonDocument& j
     QJsonObject object = jsonDocument.object();
     QString user_id = object.value("user_id").toString();
     QByteArray byte_representation = to_bytes_little_endian(std::stoll(user_id.toStdString()), 8);
+    // This sign-in brings no online ID, and the one saved may be another account's
+    if(settings->GetPsnAccountId() != byte_representation.toBase64())
+        settings->SetPsnOnlineId(QString());
     settings->SetPsnAccountId(byte_representation.toBase64());
     emit AccountIDResponse(byte_representation.toBase64());
     emit Finished();

@@ -161,6 +161,12 @@ class SettingsRecords final : public CoreRecords
 			sign_in.token_expires_ms = expiry.isValid() ? expiry.toMSecsSinceEpoch() : 0;
 			sign_in.refresh_token = refresh_token;
 			sign_in.device_id = settings->GetPsnDeviceId();
+			if(settings->GetPsnAppAccount() == sign_in.account)
+			{
+				sign_in.app_token = settings->GetPsnAppToken();
+				sign_in.app_token_expires_ms = settings->GetPsnAppTokenExpiry();
+				sign_in.app_refresh_token = settings->GetPsnAppRefreshToken();
+			}
 			return sign_in;
 		}
 
@@ -176,6 +182,7 @@ class SettingsRecords final : public CoreRecords
 			OnSettingsThread([settings = settings, sign_in] {
 				const QString expiry = QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(settings->GetTimeFormat());
 				settings->SetPsnDeviceId(sign_in.device_id);
+				settings->SetPsnAppAccess(sign_in.account, sign_in.app_token, sign_in.app_token_expires_ms, sign_in.app_refresh_token);
 				settings->SetPsnAuthToken(sign_in.token);
 				settings->SetPsnRefreshToken(sign_in.refresh_token);
 				settings->SetPsnAuthTokenExpiry(expiry);
@@ -382,6 +389,12 @@ std::shared_ptr<consoles::Console> CoreLibrary::ConsoleWithKeys(const QByteArray
 	return FindConsole(HostMAC(reinterpret_cast<const uint8_t *>(console.mac.constData())));
 }
 
+std::shared_ptr<users::PsUser> CoreLibrary::PsnAppUser()
+{
+	const auto sign_in = records->LoadSignIn();
+	return sign_in && sign_in->HasAppAccess() ? PsnUser() : nullptr;
+}
+
 std::shared_ptr<users::PsUser> CoreLibrary::PsnUser()
 {
 	if(!IsOpen())
@@ -411,6 +424,13 @@ void CoreLibrary::ReloadSignIn()
 			});
 		}
 		return;
+	}
+	// Refused app access expires the whole account for the core, and playing over the internet with it.
+	// Remote Play has its own tokens, so carry on with those until the next QR code sign-in.
+	if(const auto user = PsnUser(); user && user->is_expired() && settings->GetPsnAppAccount())
+	{
+		qCWarning(chiakiGui) << "PSN refused the saved app access, forgetting it";
+		settings->ClearPsnAppAccess();
 	}
 	const auto signed_in = records->LoadSignIn();
 	const auto known = records->KnownSignIn();

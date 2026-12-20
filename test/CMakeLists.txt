@@ -13,6 +13,9 @@ chiaki_test(chiaki-corestores-test corestores_test.cpp ../gui/src/corestores.cpp
 
 find_package(Qt6 REQUIRED COMPONENTS Gui Quick)
 chiaki_test(chiaki-dualsensewave-test dualsensewave_test.cpp ../gui/src/dualsensewave.cpp)
+chiaki_test(chiaki-stickinput-test stickinput_test.cpp ../gui/src/stickinput.cpp ../gui/src/hidkeyboard.cpp ../gui/src/chiakitypes.cpp)
+chiaki_test(chiaki-lightmeter-test lightmeter_test.cpp ../gui/src/lightmeter.cpp)
+target_link_libraries(chiaki-lightmeter-test PkgConfig::LIBPLACEBO)
 chiaki_test(chiaki-qrprovider-test qrprovider_test.cpp ../gui/src/qmlqrprovider.cpp)
 target_link_libraries(chiaki-qrprovider-test Qt::Gui Qt::Quick qrcodegen)
 
@@ -30,6 +33,8 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/host.cpp
 	../gui/src/sessionlog.cpp
 	../gui/src/settings.cpp
+	../gui/src/hidkeyboard.cpp
+	../gui/src/stickinput.cpp
 	../gui/src/streamsession.cpp
 	../gui/src/videodecoder.cpp
 	../gui/include/controllermanager.h
@@ -45,3 +50,39 @@ endif()
 find_package(Qt6 REQUIRED COMPONENTS Gui)
 target_link_libraries(chiaki-streamsession-test Qt::Gui FFMPEG::avcodec FFMPEG::avutil SDL2::SDL2 libchiaking::media_opus)
 set_tests_properties(chiaki-streamsession-test PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy;QT_QPA_PLATFORM=offscreen")
+
+# The app's real screens with a stand-in backend, driven with controller keys
+find_package(Qt6 REQUIRED COMPONENTS Concurrent Qml QuickControls2 Svg Widgets)
+if(Qt6_VERSION VERSION_GREATER_EQUAL "6.10.0")
+	find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+endif()
+add_executable(chiaki-ui-harness
+	ui/mockbackend.h
+	ui/mockbackend.cpp
+	ui/uiharness.cpp
+	../gui/src/chiakitypes.cpp
+	../gui/src/controllermanager.cpp
+	../gui/src/dualsensewave.cpp
+	../gui/src/corelibrary.cpp
+	../gui/src/corestores.cpp
+	../gui/src/host.cpp
+	../gui/src/qmlqrprovider.cpp
+	../gui/src/qmlsettings.cpp
+	../gui/src/qmlsvgprovider.cpp
+	../gui/src/sessionlog.cpp
+	../gui/src/settings.cpp
+	../gui/include/controllermanager.h
+	../gui/include/corelibrary.h
+	../gui/include/qmlsettings.h
+	../gui/include/settings.h
+	../gui/src/qml/qml.qrc
+	../gui/res/resources.qrc)
+set_target_properties(chiaki-ui-harness PROPERTIES AUTOMOC ON AUTORCC ON)
+target_compile_features(chiaki-ui-harness PRIVATE cxx_std_23)
+target_include_directories(chiaki-ui-harness PRIVATE ui ../gui/include)
+target_compile_definitions(chiaki-ui-harness PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Qt::Qml Qt::Quick Qt::QuickControls2 Qt::Svg Qt::Widgets
+	libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking PkgConfig::LIBPLACEBO
+	FFMPEG::avcodec FFMPEG::avutil SDL2::SDL2 qrcodegen)
+add_test(NAME chiaki-ui-navigation COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:chiaki-ui-harness>
+	-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/navigation.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)

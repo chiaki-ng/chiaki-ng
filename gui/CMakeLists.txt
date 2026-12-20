@@ -70,6 +70,12 @@ set(SOURCE_FILES
 	src/displayhdr.cpp
 	include/dualsensewave.h
 	src/dualsensewave.cpp
+	include/hidkeyboard.h
+	src/hidkeyboard.cpp
+	include/lightmeter.h
+	src/lightmeter.cpp
+	include/stickinput.h
+	src/stickinput.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
 	)

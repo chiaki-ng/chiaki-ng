@@ -287,6 +287,10 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, &profiles);
 }
 
+static constexpr const char *psn_app_keys[] = {
+	"settings/psn_app_account", "settings/psn_app_token", "settings/psn_app_token_expiry", "settings/psn_app_refresh_token"
+};
+
 void Settings::ExportSettings(QString filepath)
 {
 	// append ini if not already added
@@ -307,6 +311,9 @@ void Settings::ExportSettings(QString filepath)
     {
         settings_backup.setValue( *i, settings.value( *i ) );
     }
+	// These reach more of the account than playing needs, so they stay on this computer
+	for(const char *key : psn_app_keys)
+		settings_backup.remove(key);
 	// set hw decoder to auto since it's recommended and a platform specific decoder could cause a crash if imported on another platform
 	settings_backup.setValue("settings/hw_decoder", "auto");
 	settings_backup.setValue("settings/this_profile", GetCurrentProfile());
@@ -1015,6 +1022,14 @@ void Settings::SetKeyboardEnabled(bool enabled)
 	settings.setValue("settings/keyboard_enabled", enabled);
 }
 
+StickGyroMode Settings::GetStickGyroMode() const
+{
+	const int mode = settings.value("settings/stick_gyro_mode", static_cast<int>(StickGyroMode::Automatic)).toInt();
+	if(mode < static_cast<int>(StickGyroMode::Automatic) || mode > static_cast<int>(StickGyroMode::Always))
+		return StickGyroMode::Automatic;
+	return static_cast<StickGyroMode>(mode);
+}
+
 bool Settings::GetMouseTouchEnabled() const
 {
 	return settings.value("settings/mouse_touch_enabled", true).toBool();
@@ -1141,6 +1156,20 @@ QString Settings::GetPsnDeviceId() const
 void Settings::SetPsnDeviceId(QString device_id)
 {
 	settings.setValue("settings/psn_device_id", device_id);
+}
+
+void Settings::SetPsnAppAccess(quint64 account, const QString &token, qint64 expires_ms, const QString &refresh_token)
+{
+	settings.setValue("settings/psn_app_account", account);
+	settings.setValue("settings/psn_app_token", token);
+	settings.setValue("settings/psn_app_token_expiry", expires_ms);
+	settings.setValue("settings/psn_app_refresh_token", refresh_token);
+}
+
+void Settings::ClearPsnAppAccess()
+{
+	for(const char *key : psn_app_keys)
+		settings.remove(key);
 }
 
 ChiakiConnectVideoProfile Settings::GetVideoProfileLocalPS4()

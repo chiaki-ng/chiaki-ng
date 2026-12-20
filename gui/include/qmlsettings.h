@@ -31,6 +31,13 @@ class QmlSettings : public QObject
     Q_PROPERTY(int echoSuppressLevel READ echoSuppressLevel WRITE setEchoSuppressLevel NOTIFY echoSuppressLevelChanged)
 #endif
     Q_PROPERTY(bool showStreamStats READ showStreamStats WRITE setShowStreamStats NOTIFY showStreamStatsChanged)
+    Q_PROPERTY(bool audio3d READ audio3d WRITE setAudio3d NOTIFY audio3dChanged)
+    Q_PROPERTY(int stickDeadZone READ stickDeadZone WRITE setStickDeadZone NOTIFY stickDeadZoneChanged)
+    Q_PROPERTY(bool invertRightStick READ invertRightStick WRITE setInvertRightStick NOTIFY invertRightStickChanged)
+    Q_PROPERTY(bool swapSticks READ swapSticks WRITE setSwapSticks NOTIFY swapSticksChanged)
+    Q_PROPERTY(int lightBarColor READ lightBarColor WRITE setLightBarColor NOTIFY lightBarColorChanged)
+    Q_PROPERTY(bool reconnectAfterDrop READ reconnectAfterDrop WRITE setReconnectAfterDrop NOTIFY reconnectAfterDropChanged)
+    Q_PROPERTY(bool detailedStreamStats READ detailedStreamStats WRITE setDetailedStreamStats NOTIFY detailedStreamStatsChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
     Q_PROPERTY(float hapticOverride READ hapticOverride WRITE setHapticOverride NOTIFY hapticOverrideChanged)
     Q_PROPERTY(int displayTargetContrast READ displayTargetContrast WRITE setDisplayTargetContrast NOTIFY displayTargetContrastChanged)
@@ -86,6 +93,10 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString psnOnlineId READ psnOnlineId NOTIFY psnAccountIdChanged)
     Q_PROPERTY(bool mouseTouchEnabled READ mouseTouchEnabled WRITE setMouseTouchEnabled NOTIFY mouseTouchEnabledChanged)
     Q_PROPERTY(bool keyboardEnabled READ keyboardEnabled WRITE setKeyboardEnabled NOTIFY keyboardEnabledChanged)
+    Q_PROPERTY(bool keyboardTypesOnConsole READ keyboardTypesOnConsole WRITE setKeyboardTypesOnConsole NOTIFY keyboardTypesOnConsoleChanged)
+    Q_PROPERTY(int stickGyroMode READ stickGyroMode WRITE setStickGyroMode NOTIFY stickGyroModeChanged)
+    Q_PROPERTY(uint stickGyroButton READ stickGyroButton WRITE setStickGyroButton NOTIFY stickGyroButtonChanged)
+    Q_PROPERTY(uint stickTouchButton READ stickTouchButton WRITE setStickTouchButton NOTIFY stickTouchButtonChanged)
     Q_PROPERTY(bool dpadTouchEnabled READ dpadTouchEnabled WRITE setDpadTouchEnabled NOTIFY dpadTouchEnabledChanged)
     Q_PROPERTY(bool iDROnFECFailureEnabled READ iDROnFECFailureEnabled WRITE setIDROnFECFailureEnabled NOTIFY iDROnFECFailureEnabledChanged)
     Q_PROPERTY(uint16_t dpadTouchIncrement READ dpadTouchIncrement WRITE setDpadTouchIncrement NOTIFY dpadTouchIncrementChanged)
@@ -180,6 +191,27 @@ public:
 
     int audioVideoDisabled() const;
     void setAudioVideoDisabled(int disabled);
+
+    bool reconnectAfterDrop() const;
+    void setReconnectAfterDrop(bool enabled);
+
+    bool detailedStreamStats() const;
+    void setDetailedStreamStats(bool enabled);
+
+    bool audio3d() const;
+    void setAudio3d(bool value);
+
+    int stickDeadZone() const;
+    void setStickDeadZone(int value);
+
+    bool invertRightStick() const;
+    void setInvertRightStick(bool value);
+
+    bool swapSticks() const;
+    void setSwapSticks(bool value);
+
+    int lightBarColor() const;
+    void setLightBarColor(int value);
 
     bool showStreamStats() const;
     void setShowStreamStats(bool enabled);
@@ -556,6 +588,18 @@ public:
     bool mouseTouchEnabled() const;
     void setMouseTouchEnabled(bool enabled);
 
+    bool keyboardTypesOnConsole() const;
+    void setKeyboardTypesOnConsole(bool value);
+
+    int stickGyroMode() const;
+    void setStickGyroMode(int value);
+
+    uint stickGyroButton() const;
+    void setStickGyroButton(uint value);
+
+    uint stickTouchButton() const;
+    void setStickTouchButton(uint value);
+
     bool keyboardEnabled() const;
     void setKeyboardEnabled(bool enabled);
 
@@ -650,6 +694,13 @@ signals:
     void hapticOverrideChanged();
     void audioVideoDisabledChanged();
     void showStreamStatsChanged();
+    void audio3dChanged();
+    void stickDeadZoneChanged();
+    void invertRightStickChanged();
+    void swapSticksChanged();
+    void lightBarColorChanged();
+    void reconnectAfterDropChanged();
+    void detailedStreamStatsChanged();
     void streamerModeChanged();
     void fpsLocalPS4Changed();
     void fpsRemotePS4Changed();
@@ -693,6 +744,10 @@ signals:
     void psnAccountIdChanged();
     void mouseTouchEnabledChanged();
     void keyboardEnabledChanged();
+    void keyboardTypesOnConsoleChanged();
+    void stickGyroModeChanged();
+    void stickGyroButtonChanged();
+    void stickTouchButtonChanged();
     void dpadTouchEnabledChanged();
     void dpadTouchIncrementChanged();
     void dpadTouchShortcut1Changed();

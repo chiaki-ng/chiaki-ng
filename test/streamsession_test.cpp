@@ -12,6 +12,7 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QKeyEvent>
 #include <QTest>
 
 #include <SDL.h>
@@ -182,6 +183,78 @@ class StreamSessionTest : public QObject
 				session.BlockInput(true);
 				session.BlockInput(false);
 				QTRY_VERIFY_WITH_TIMEOUT(!f.link->controller_samples(controllers::SeatNumber::first()).empty(), wait_ms);
+			}
+		}
+
+		void ReconnectingFollowsTheSetting()
+		{
+			Fixture f;
+			QVERIFY(f.info.reconnect_after_drop);
+			std::atomic<bool> reconnects = false;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			f.info.starter = [&reconnects, starter = f.info.starter](media::MediaSink &sink, play::SessionEvents &events, const play::Preferences &preferences) {
+				reconnects = preferences.reconnect_after_drop;
+				events.on_connection_waiting(true);
+				return starter(sink, events, preferences);
+			};
+			{
+				StreamSession session(f.info);
+				QStringList notices;
+				connect(&session, &StreamSession::ConnectionNoticeChanged, this, [&] { notices.append(session.GetConnectionNotice()); });
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+				QVERIFY(reconnects);
+				// Shown while nothing arrives and gone once the stream plays
+				QTRY_COMPARE_WITH_TIMEOUT(notices.size(), 2, wait_ms);
+				QVERIFY(!notices[0].isEmpty());
+				QVERIFY(notices[1].isEmpty());
+				QTRY_VERIFY_WITH_TIMEOUT(!session.GetConnectionDetails().isEmpty(), wait_ms);
+			}
+		}
+
+		void TypedKeysAreLetGoOfWhenInputIsBlocked()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			f.info.keyboard_types = true;
+			{
+				StreamSession session(f.info);
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+
+				// The A key as each system numbers it
+#if defined(Q_OS_MACOS)
+				QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, 0, 0, 0);
+#else
+				QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, 30 + (QSysInfo::kernelType() == "winnt" ? 0 : 8), 0, 0);
+#endif
+				session.HandleKeyboardEvent(&press);
+				QTRY_COMPARE_WITH_TIMEOUT(f.link->count("keyboard"), size_t(1), wait_ms);
+				session.BlockInput(true);
+				QTRY_COMPARE_WITH_TIMEOUT(f.link->count("keyboard"), size_t(2), wait_ms);
+				session.ReleaseTypedKeys();
+			}
+		}
+
+		void TheConsolesKeyboardIsAnswered()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.open_keyboard("old");
+			});
+			{
+				StreamSession session(f.info);
+				QSignalSpy opened(&session, &StreamSession::ConsoleKeyboardOpened);
+				session.Start();
+				QVERIFY(opened.wait(wait_ms));
+				QCOMPARE(opened[0][0].toString(), QString("old"));
+
+				session.finishConsoleKeyboard("new", true);
+				QTRY_COMPARE_WITH_TIMEOUT(f.link->count("keyboard_accept"), size_t(1), wait_ms);
+				QCOMPARE(f.link->count("keyboard_text"), size_t(1));
 			}
 		}
 

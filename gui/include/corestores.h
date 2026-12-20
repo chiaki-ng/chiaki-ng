@@ -47,6 +47,12 @@ struct StoredSignIn
 	qint64 token_expires_ms = 0;
 	QString refresh_token;
 	QString device_id;
+	// Access to PSN's own pages, which only a QR code sign-in brings
+	QString app_token;
+	qint64 app_token_expires_ms = 0;
+	QString app_refresh_token;
+
+	bool HasAppAccess() const { return !app_refresh_token.isEmpty() || !app_token.isEmpty(); }
 
 	bool operator==(const StoredSignIn &) const = default;
 };

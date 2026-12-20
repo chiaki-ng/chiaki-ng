@@ -100,6 +100,83 @@ void QmlSettings::setHideCursor(bool enabled)
     emit hideCursorChanged();
 }
 
+bool QmlSettings::reconnectAfterDrop() const
+{
+    return settings->GetReconnectAfterDrop();
+}
+
+void QmlSettings::setReconnectAfterDrop(bool enabled)
+{
+    settings->SetReconnectAfterDrop(enabled);
+    emit reconnectAfterDropChanged();
+}
+
+bool QmlSettings::detailedStreamStats() const
+{
+    return settings->GetDetailedStreamStats();
+}
+
+void QmlSettings::setDetailedStreamStats(bool enabled)
+{
+    settings->SetDetailedStreamStats(enabled);
+    emit detailedStreamStatsChanged();
+}
+
+bool QmlSettings::audio3d() const
+{
+    return settings->GetAudio3d();
+}
+
+void QmlSettings::setAudio3d(bool value)
+{
+    settings->SetAudio3d(value);
+    emit audio3dChanged();
+}
+
+int QmlSettings::stickDeadZone() const
+{
+    return settings->GetStickDeadZone();
+}
+
+void QmlSettings::setStickDeadZone(int value)
+{
+    settings->SetStickDeadZone(value);
+    emit stickDeadZoneChanged();
+}
+
+bool QmlSettings::invertRightStick() const
+{
+    return settings->GetInvertRightStick();
+}
+
+void QmlSettings::setInvertRightStick(bool value)
+{
+    settings->SetInvertRightStick(value);
+    emit invertRightStickChanged();
+}
+
+bool QmlSettings::swapSticks() const
+{
+    return settings->GetSwapSticks();
+}
+
+void QmlSettings::setSwapSticks(bool value)
+{
+    settings->SetSwapSticks(value);
+    emit swapSticksChanged();
+}
+
+int QmlSettings::lightBarColor() const
+{
+    return settings->GetLightBarColor();
+}
+
+void QmlSettings::setLightBarColor(int value)
+{
+    settings->SetLightBarColor(value);
+    emit lightBarColorChanged();
+}
+
 bool QmlSettings::showStreamStats() const
 {
     return settings->GetShowStreamStats();
@@ -834,6 +911,50 @@ void QmlSettings::setMouseTouchEnabled(bool enabled)
 {
     settings->SetMouseTouchEnabled(enabled);
     emit mouseTouchEnabledChanged();
+}
+
+bool QmlSettings::keyboardTypesOnConsole() const
+{
+    return settings->GetKeyboardTypesOnConsole();
+}
+
+void QmlSettings::setKeyboardTypesOnConsole(bool value)
+{
+    settings->SetKeyboardTypesOnConsole(value);
+    emit keyboardTypesOnConsoleChanged();
+}
+
+int QmlSettings::stickGyroMode() const
+{
+    return static_cast<int>(settings->GetStickGyroMode());
+}
+
+void QmlSettings::setStickGyroMode(int value)
+{
+    settings->SetStickGyroMode(static_cast<StickGyroMode>(value));
+    emit stickGyroModeChanged();
+}
+
+uint QmlSettings::stickGyroButton() const
+{
+    return settings->GetStickGyroButton();
+}
+
+void QmlSettings::setStickGyroButton(uint value)
+{
+    settings->SetStickGyroButton(value);
+    emit stickGyroButtonChanged();
+}
+
+uint QmlSettings::stickTouchButton() const
+{
+    return settings->GetStickTouchButton();
+}
+
+void QmlSettings::setStickTouchButton(uint value)
+{
+    settings->SetStickTouchButton(value);
+    emit stickTouchButtonChanged();
 }
 
 bool QmlSettings::keyboardEnabled() const
@@ -1925,6 +2046,13 @@ void QmlSettings::refreshAllKeys()
     emit allowJoystickBackgroundEventsChanged();
     emit startMicUnmutedChanged();
     emit showStreamStatsChanged();
+    emit audio3dChanged();
+    emit stickDeadZoneChanged();
+    emit invertRightStickChanged();
+    emit swapSticksChanged();
+    emit lightBarColorChanged();
+    emit reconnectAfterDropChanged();
+    emit detailedStreamStatsChanged();
     emit streamerModeChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     emit verticalDeckChanged();
@@ -1977,6 +2105,10 @@ void QmlSettings::refreshAllKeys()
     emit psnAccountIdChanged();
     emit mouseTouchEnabledChanged();
     emit keyboardEnabledChanged();
+    emit keyboardTypesOnConsoleChanged();
+    emit stickGyroModeChanged();
+    emit stickGyroButtonChanged();
+    emit stickTouchButtonChanged();
     emit dpadTouchEnabledChanged();
     emit iDROnFECFailureEnabledChanged();
     emit dpadTouchIncrementChanged();

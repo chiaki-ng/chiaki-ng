@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+// Opens the app's real screens without a window, a console or the user's settings, sends the keys a
+// controller sends and says where the focus went.
+
+#include "mockbackend.h"
+#include "qmlqrprovider.h"
+#include "qmlsvgprovider.h"
+
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QImage>
+#include <QKeyEvent>
+#include <QMetaProperty>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickGraphicsDevice>
+#include <QQuickItem>
+#include <QQuickRenderControl>
+#include <QQuickRenderTarget>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSet>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QTextStream>
+#include <rhi/qrhi.h>
+
+#include <functional>
+
+static QStringList qml_problems;
+static QTextStream out(stdout);
+
+static void Message(QtMsgType type, const QMessageLogContext &, const QString &text)
+{
+	// What a screen gets wrong shows up only as a warning
+	static const QStringList bad = {"TypeError", "ReferenceError", "Cannot assign", "is not defined", "is not a function",
+		"is not a type", "Unable to assign", "Binding loop", "Cannot open", "non-existent property", "Syntax error"};
+	for(const QString &mark : bad)
+		if(text.contains(mark))
+		{
+			if(!qml_problems.contains(text))
+				qml_problems.append(text);
+			return;
+		}
+	if(type >= QtCriticalMsg || qEnvironmentVariableIsSet("CHIAKI_UI_VERBOSE"))
+		QTextStream(stderr) << text << "\n";
+}
+
+struct KeyName
+{
+	const char *name;
+	Qt::Key key;
+	Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+};
+
+// As QmlController sends them
+static constexpr KeyName key_names[] = {
+	{"up", Qt::Key_Up}, {"down", Qt::Key_Down}, {"left", Qt::Key_Left}, {"right", Qt::Key_Right},
+	{"cross", Qt::Key_Return}, {"circle", Qt::Key_Escape}, {"square", Qt::Key_No}, {"triangle", Qt::Key_Yes},
+	{"l1", Qt::Key_PageUp}, {"r1", Qt::Key_PageDown}, {"options", Qt::Key_Menu}, {"l3", Qt::Key_F1}, {"r3", Qt::Key_F2},
+	{"streammenu", Qt::Key_O, Qt::ControlModifier}};
+
+class Harness
+{
+	public:
+		Harness(QSize size) : size(size), window(&control)
+		{
+			window.setColor(QColor("#0e1621"));
+			window.setGeometry(0, 0, size.width(), size.height());
+			window.contentItem()->setSize(size);
+		}
+
+		~Harness()
+		{
+			delete root;
+			window.setRenderTarget({});
+			target.reset();
+			pass.reset();
+			depth.reset();
+			texture.reset();
+			control.invalidate();
+		}
+
+		bool Load(QQmlEngine &engine)
+		{
+			if(!control.initialize())
+			{
+				out << "no graphics device here\n";
+				return false;
+			}
+			QRhi *rhi = window.rhi();
+			texture.reset(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+			depth.reset(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size, 1));
+			if(!texture->create() || !depth->create())
+				return false;
+			QRhiTextureRenderTargetDescription description{QRhiColorAttachment(texture.get())};
+			description.setDepthStencilBuffer(depth.get());
+			target.reset(rhi->newTextureRenderTarget(description));
+			pass.reset(target->newCompatibleRenderPassDescriptor());
+			target->setRenderPassDescriptor(pass.get());
+			if(!target->create())
+				return false;
+			window.setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(target.get()));
+			QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/Main.qml")));
+			root = qobject_cast<QQuickItem *>(component.createWithInitialProperties({{"parent", QVariant::fromValue(window.contentItem())}}));
+			if(!root)
+			{
+				out << component.errorString() << "\n";
+				return false;
+			}
+			root->setSize(size);
+			// The app gives its offscreen window the focus the same way
+			QFocusEvent focus(QEvent::FocusIn);
+			QCoreApplication::sendEvent(&window, &focus);
+			Settle(600);
+			return true;
+		}
+
+		void Settle(int ms)
+		{
+			QElapsedTimer timer;
+			timer.start();
+			do
+			{
+				QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+				control.polishItems();
+				control.beginFrame();
+				control.sync();
+				control.render();
+				control.endFrame();
+			} while(timer.elapsed() < ms);
+			QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		}
+
+		bool Send(const QString &name, int settle = 350)
+		{
+			for(const KeyName &key : key_names)
+				if(name == QLatin1String(key.name))
+				{
+					Press(key.key, key.modifiers);
+					Settle(settle);
+					return true;
+				}
+			return false;
+		}
+
+		void Press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+		{
+			QKeyEvent press(QEvent::KeyPress, key, modifiers);
+			QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+			QCoreApplication::sendEvent(&window, &press);
+			QCoreApplication::sendEvent(&window, &release);
+		}
+
+		QImage Grab()
+		{
+			Settle(50);
+			QRhiReadbackResult result;
+			control.beginFrame();
+			control.sync();
+			control.render();
+			QRhiResourceUpdateBatch *batch = window.rhi()->nextResourceUpdateBatch();
+			batch->readBackTexture({texture.get()}, &result);
+			control.commandBuffer()->resourceUpdate(batch);
+			control.endFrame();
+			window.rhi()->finish();
+			QImage image(reinterpret_cast<const uchar *>(result.data.constData()), result.pixelSize.width(), result.pixelSize.height(), QImage::Format_RGBA8888_Premultiplied);
+			return window.rhi()->isYUpInFramebuffer() ? image.flipped() : image.copy();
+		}
+
+		static bool IsStop(const QQuickItem *item)
+		{
+			return item->isVisible() && item->isEnabled() && item->activeFocusOnTab() && item->width() > 0 && item->height() > 0 && Opacity(item) > 0.05;
+		}
+
+		static double Opacity(const QQuickItem *item)
+		{
+			double opacity = 1;
+			for(; item; item = item->parentItem())
+				opacity *= item->opacity();
+			return opacity;
+		}
+
+		QList<QQuickItem *> Stops() const
+		{
+			QList<QQuickItem *> stops;
+			std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+				if(!item->isVisible() || !item->isEnabled())
+					return;
+				if(IsStop(item))
+					stops.append(item);
+				for(QQuickItem *child : item->childItems())
+					walk(child);
+			};
+			walk(window.contentItem());
+			return stops;
+		}
+
+		QRectF Area(const QQuickItem *item) const { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
+
+		QString Describe(const QQuickItem *item) const
+		{
+			if(!item)
+				return "NOTHING";
+			QString type = QString::fromLatin1(item->metaObject()->className()).section("_QML", 0, 0);
+			QString label;
+			for(const char *property : {"text", "displayText", "title", "placeholderText", "name"})
+				if(label.isEmpty())
+					label = item->property(property).toString().simplified().left(50);
+			if(label.isEmpty())
+				if(const QObject *accessible = qmlAttachedPropertiesObject<QQuickItem>(item, false))
+					label = accessible->property("name").toString();
+			const QRectF area = Area(item);
+			return QStringLiteral("%1 \"%2\"%3 @%4,%5 %6x%7").arg(type, label, item->objectName().isEmpty() ? "" : " #" + item->objectName())
+				.arg(qRound(area.x())).arg(qRound(area.y())).arg(qRound(area.width())).arg(qRound(area.height()));
+		}
+
+		// A focused control the player can't see is as bad as none
+		QString FocusProblem() const
+		{
+			const QQuickItem *item = window.activeFocusItem();
+			if(!item || item == window.contentItem())
+				return "focus is lost";
+			if(!IsStop(item))
+				return "focus is on something that isn't a control";
+			const QRectF area = Area(item);
+			const QRectF seen = area.intersected(QRectF(QPointF(), QSizeF(size)));
+			if(seen.height() < std::min(area.height(), double(size.height())) * 0.6 || seen.width() < std::min(area.width(), double(size.width())) * 0.6)
+				return "the focused control is off the screen";
+			return {};
+		}
+
+		// Walks every direction from every control that can be reached, and returns how many problems there are
+		int Audit()
+		{
+			static const std::pair<const char *, Qt::Key> directions[] = {{"up", Qt::Key_Up}, {"down", Qt::Key_Down}, {"left", Qt::Key_Left}, {"right", Qt::Key_Right}};
+			int problems = 0;
+			const auto report = [&](const QString &text) { out << "PROBLEM " << text << "\n"; problems++; };
+			if(const QString problem = FocusProblem(); !problem.isEmpty())
+			{
+				report("on opening: " + problem + ": " + Describe(window.activeFocusItem()));
+				const QList<QQuickItem *> stops = Stops();
+				if(stops.isEmpty())
+					return problems;
+				stops.first()->forceActiveFocus(Qt::TabFocusReason);
+				Settle(350);
+			}
+			QList<QPointer<QQuickItem>> queue{window.activeFocusItem()};
+			QSet<QQuickItem *> reached{window.activeFocusItem()};
+			out << "START " << Describe(queue.first()) << "\n";
+			for(int i = 0; i < queue.size() && i < 400; i++)
+			{
+				const QPointer<QQuickItem> from = queue[i];
+				for(const auto &[name, key] : directions)
+				{
+					if(!from || !IsStop(from))
+						break;
+					from->forceActiveFocus(Qt::TabFocusReason);
+					Settle(20);
+					const QString before = Describe(from);
+					Press(key);
+					Settle(20);
+					QQuickItem *to = window.activeFocusItem();
+					if(to == from)
+						continue;
+					out << "  " << before << " --" << name << "--> " << Describe(to) << "\n";
+					if(to && reached.contains(to))
+						continue;
+					// Scrolling may still be bringing it into view
+					Settle(350);
+					to = window.activeFocusItem();
+					if(const QString problem = FocusProblem(); !problem.isEmpty())
+					{
+						report(name + QString(" from ") + before + ": " + problem + ": " + Describe(to));
+						continue;
+					}
+					if(!reached.contains(to))
+					{
+						reached.insert(to);
+						queue.append(to);
+					}
+				}
+			}
+			for(QQuickItem *stop : Stops())
+			{
+				// A control's own parts, such as a combo box's text, come with it
+				bool part = false;
+				for(QQuickItem *parent = stop; parent; parent = parent->parentItem())
+					part = part || reached.contains(parent);
+				if(!part)
+					report("can't be reached: " + Describe(stop));
+			}
+			out << "REACHED " << reached.size() << " controls, " << problems << " problems\n";
+			return problems;
+		}
+
+		QQuickItem *root = nullptr;
+		QSize size;
+		QQuickRenderControl control;
+		QQuickWindow window;
+
+	private:
+		std::unique_ptr<QRhiTexture> texture;
+		std::unique_ptr<QRhiRenderBuffer> depth;
+		std::unique_ptr<QRhiTextureRenderTarget> target;
+		std::unique_ptr<QRhiRenderPassDescriptor> pass;
+};
+
+int main(int argc, char **argv)
+{
+	// Before anything can read the user's own settings
+	QTemporaryDir folder;
+	if(!folder.isValid())
+		return 2;
+	QSettings::setDefaultFormat(QSettings::IniFormat);
+	for(const auto format : {QSettings::IniFormat, QSettings::NativeFormat})
+		for(const auto scope : {QSettings::UserScope, QSettings::SystemScope})
+			QSettings::setPath(format, scope, folder.path());
+	if(!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
+		qputenv("QT_QPA_PLATFORM", "offscreen");
+	// Without this the offscreen platform draws in software, which leaves the effects out
+	if(!qEnvironmentVariableIsSet("QT_QUICK_BACKEND"))
+		qputenv("QT_QUICK_BACKEND", "rhi");
+	QCoreApplication::setOrganizationName("ChiakiUiHarness");
+	QCoreApplication::setApplicationName("ChiakiUiHarness");
+	qInstallMessageHandler(Message);
+	QApplication app(argc, argv);
+#ifdef Q_OS_MACOS
+	// The offscreen platform would ask for OpenGL, which it can't make here
+	QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+#endif
+
+	QCommandLineParser parser;
+	parser.setApplicationDescription("Drives the app's screens with controller keys. Steps run in order:\n"
+		"  <key>            up down left right cross circle square triangle l1 r1 options l3 r3 streammenu\n"
+		"  <key>*<n>        the key n times\n"
+		"  open:<function>  calls a function of Main.qml, such as open:showSettingsDialog\n"
+		"  emit:<signal>    emits a signal of the backend that takes no arguments\n"
+		"  set:<name>=<v>   changes one of the app's settings\n"
+		"  wait:<ms>        lets time pass\n"
+		"  shot:<file>      saves a picture\n"
+		"  audit            walks every direction from every control and lists what can't be reached\n"
+		"  focus:<text>     fails unless the focused control's description contains the text\n"
+		"  called:<name>    fails unless a screen called this function of the backend");
+	parser.addHelpOption();
+	QCommandLineOption size_option("size", "The window's size", "WxH", "1280x800");
+	QCommandLineOption empty_option("empty", "Without consoles, controllers and invitations");
+	QCommandLineOption session_option("session", "While a stream runs");
+	QCommandLineOption first_option("first-run", "With the questions a new user is asked");
+	QCommandLineOption quiet_option("quiet", "Says only what is wrong");
+	parser.addOptions({size_option, empty_option, session_option, first_option, quiet_option});
+	parser.addPositionalArgument("steps", "What to do", "[steps...]");
+	parser.process(app);
+
+	Settings settings{QString()};
+	if(!parser.isSet(first_option))
+	{
+		settings.SetRemotePlayAsk(false);
+		settings.SetAddSteamShortcutAsk(false);
+	}
+	QmlSettings qml_settings(&settings);
+	MockBackend backend(&qml_settings);
+	const QStringList size = parser.value(size_option).split('x');
+
+	const char *uri = "org.streetpea.chiaking";
+	qmlRegisterSingletonInstance(uri, 1, 0, "Chiaki", &backend);
+	qmlRegisterUncreatableType<MockWindow>(uri, 1, 0, "ChiakiWindow", {});
+	qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
+	qmlRegisterUncreatableType<MockSession>(uri, 1, 0, "ChiakiSession", {});
+	qmlRegisterUncreatableType<MockQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
+	qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
+
+	int failures = 0;
+	{
+		QQmlEngine engine;
+		engine.addImageProvider(QStringLiteral("svg"), new QmlSvgProvider);
+		engine.addImageProvider(QStringLiteral("qr"), new QmlQrProvider);
+		if(!parser.isSet(empty_option))
+			backend.Populate();
+		if(parser.isSet(session_option))
+			backend.StartSession();
+		Harness harness(QSize(size.value(0).toInt(), size.value(1).toInt()));
+		if(!harness.Load(engine))
+			return 2;
+		const auto fail = [&](const QString &text) { out << "FAIL " << text << "\n"; failures++; };
+		const bool quiet = parser.isSet(quiet_option);
+		for(const QString &step : parser.positionalArguments())
+		{
+			const QString name = step.section(':', 0, 0);
+			const QString value = step.section(':', 1);
+			if(name == "open")
+			{
+				if(!QMetaObject::invokeMethod(harness.root, value.toLatin1().constData()))
+					fail("no function " + value);
+				harness.Settle(700);
+			}
+			else if(name == "emit")
+			{
+				if(!QMetaObject::invokeMethod(&backend, value.toLatin1().constData()))
+					fail("no signal " + value);
+				harness.Settle(500);
+			}
+			else if(name == "set")
+			{
+				if(!qml_settings.setProperty(value.section('=', 0, 0).toLatin1().constData(), value.section('=', 1)))
+					fail("no setting " + value);
+				harness.Settle(50);
+			}
+			else if(name == "wait")
+				harness.Settle(value.toInt());
+			else if(name == "shot")
+			{
+				if(!harness.Grab().save(value))
+					fail("couldn't save " + value);
+			}
+			else if(name == "audit")
+				failures += harness.Audit();
+			else if(name == "focus")
+			{
+				if(!harness.Describe(harness.window.activeFocusItem()).contains(value))
+					fail("the focus is on " + harness.Describe(harness.window.activeFocusItem()) + ", not " + value);
+			}
+			else if(name == "called")
+			{
+				if(!backend.calls.contains(value))
+					fail("nothing called " + value + ", only " + backend.calls.join(' '));
+			}
+			else
+			{
+				const int times = std::max(1, step.section('*', 1).toInt());
+				for(int i = 0; i < times; i++)
+				{
+					if(!harness.Send(step.section('*', 0, 0)))
+					{
+						fail("no step " + step);
+						break;
+					}
+					if(!quiet)
+						out << step.section('*', 0, 0) << " -> " << harness.Describe(harness.window.activeFocusItem()) << "\n";
+					if(const QString problem = harness.FocusProblem(); !problem.isEmpty() && !quiet)
+						out << "  note: " << problem << "\n";
+				}
+			}
+			out.flush();
+		}
+	}
+	for(const QString &problem : std::as_const(qml_problems))
+		out << "QML " << problem << "\n";
+	failures += qml_problems.size();
+	out << (failures ? QStringLiteral("%1 failures\n").arg(failures) : QStringLiteral("ok\n"));
+	out.flush();
+	return failures ? 1 : 0;
+}

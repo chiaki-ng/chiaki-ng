@@ -29,6 +29,7 @@ Item {
     property int separateDialogY: 0
     property bool sessionStopDialogActive: false
     property bool sessionPinDialogActive: false
+    property bool consoleKeyboardActive: false
 
     function grabInput(item) {
         Chiaki.window.grabInput();
@@ -73,6 +74,7 @@ Item {
             sessionStopDialogActive ||
             separateSessionStopWindow.visible ||
             sessionPinDialogActive ||
+            consoleKeyboardActive ||
             separateSessionPinWindow.visible
         );
     }
@@ -304,6 +306,48 @@ Item {
         }
     }
 
+    // The measured brightness while the picture shows it as colours
+    Label {
+        anchors {
+            left: parent.left
+            top: parent.top
+            margins: 20
+        }
+        visible: Chiaki.window.pictureAnalysis !== 0 && text.length > 0
+        text: Chiaki.window.pictureLevels.map(row => row.name + ": " + row.value).join("\n")
+        color: "white"
+        font.pixelSize: 16
+        padding: 12
+        background: Rectangle {
+            color: "#c0000000"
+            radius: 10
+        }
+        onTextChanged: if (visible) Chiaki.window.requestOverlayUpdate()
+    }
+
+    // Says why the picture stands still while the connection is down
+    Rectangle {
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            top: parent.top
+            topMargin: 40
+        }
+        width: connectionNoticeLabel.implicitWidth + 40
+        height: connectionNoticeLabel.implicitHeight + 24
+        radius: height / 2
+        color: "#c0000000"
+        visible: !sessionError && connectionNoticeLabel.text.length > 0
+        onVisibleChanged: Chiaki.window.requestOverlayUpdate()
+
+        Label {
+            id: connectionNoticeLabel
+            anchors.centerIn: parent
+            text: Chiaki.session ? Chiaki.session.connectionNotice : ""
+            color: "white"
+            font.pixelSize: 20
+        }
+    }
+
     Component {
         id: streamStatsContent
         Item {
@@ -444,6 +488,29 @@ Item {
                         color: "#ef9a9a"
                         font.bold: true
                         font.pixelSize: 18
+                    }
+                }
+
+                Repeater {
+                    model: Chiaki.settings.detailedStreamStats && Chiaki.session ? Chiaki.session.connectionDetails.concat(Chiaki.window.pictureLevels) : []
+
+                    Label {
+                        required property var modelData
+                        Layout.alignment: Qt.AlignRight
+                        text: modelData.name
+                        font.pixelSize: 15
+
+                        Label {
+                            anchors {
+                                right: parent.left
+                                baseline: parent.baseline
+                                rightMargin: 5
+                            }
+                            text: parent.modelData.value
+                            color: "#90caf9"
+                            font.bold: true
+                            font.pixelSize: 18
+                        }
                     }
                 }
             }
@@ -722,16 +789,58 @@ Item {
                 icon.source: "qrc:/icons/settings-20px.svg";
                 onClicked: root.openDisplaySettings()
                 KeyNavigation.left: customButton
-                KeyNavigation.right: {
-                    if(Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom)
-                        placeboSettingsButton;
-                    else
-                        displaySettingsButton;
-                }
+                KeyNavigation.right: analysisButton
                 Keys.onReturnPressed: {
                     menuController.close();
                     clicked();
                 }
+                Keys.onEscapePressed: menuController.close()
+            }
+
+            ToolButton {
+                id: analysisButton
+                text: (Chiaki.window.pictureAnalysis === 1 ? qsTr("Brightness: Heatmap")
+                    : Chiaki.window.pictureAnalysis === 2 ? qsTr("Brightness: Highlights") : qsTr("Brightness"))
+                    + (Chiaki.window.pictureAnalysis !== 0 && !Chiaki.window.measuresBrightness ? "\n" + qsTr("(colours only, nits need Vulkan)") : "")
+                padding: 10
+                checkable: false
+                highlighted: Chiaki.window.pictureAnalysis !== 0
+                onClicked: Chiaki.window.pictureAnalysis = (Chiaki.window.pictureAnalysis + 1) % 3
+                KeyNavigation.left: displaySettingsButton
+                KeyNavigation.right: audio3dButton
+                Keys.onReturnPressed: clicked()
+                Keys.onEscapePressed: menuController.close()
+            }
+
+            ToolButton {
+                id: audio3dButton
+                text: qsTr("3D Audio")
+                padding: 10
+                checkable: true
+                checked: Chiaki.settings.audio3d
+                onToggled: {
+                    Chiaki.settings.audio3d = !Chiaki.settings.audio3d;
+                    if (Chiaki.session)
+                        Chiaki.session.setAudio3d(Chiaki.settings.audio3d);
+                }
+                KeyNavigation.left: analysisButton
+                KeyNavigation.right: homeScreenButton
+                Keys.onReturnPressed: toggled()
+                Keys.onEscapePressed: menuController.close()
+            }
+
+            ToolButton {
+                id: homeScreenButton
+                text: qsTr("Home Screen")
+                padding: 10
+                checkable: false
+                onClicked: {
+                    menuController.close();
+                    Chiaki.sessionGoHome();
+                }
+                KeyNavigation.left: audio3dButton
+                KeyNavigation.right: placeboSettingsButton.visible ? placeboSettingsButton : homeScreenButton
+                Keys.onReturnPressed: clicked()
                 Keys.onEscapePressed: menuController.close()
             }
 
@@ -742,7 +851,7 @@ Item {
                 padding: 10
                 checkable: false
                 onClicked: root.openPlaceboSettings()
-                KeyNavigation.left: displaySettingsButton
+                KeyNavigation.left: homeScreenButton
                 visible: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom
                 Keys.onReturnPressed: {
                     menuController.close();
@@ -1127,6 +1236,159 @@ Item {
         }
     }
 
+    // The text field the console's on-screen keyboard is open for
+    Dialog {
+        id: consoleKeyboardDialog
+        // Whether the console still waits for an answer
+        property bool asking: false
+        parent: Overlay.overlay
+        x: Math.round((root.width - width) / 2)
+        y: Math.round((root.height - height) / 2)
+        title: qsTr("Console text")
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAboutToShow: {
+            view.grabInput(consoleKeyboardField);
+            consoleKeyboardActive = true;
+            view.updateOverlayInteractionActive();
+        }
+        onClosed: {
+            view.releaseInput();
+            consoleKeyboardActive = false;
+            view.updateOverlayInteractionActive();
+        }
+        onAccepted: view.finishConsoleKeyboard(true)
+        onRejected: view.finishConsoleKeyboard(false)
+        Material.roundedScale: Material.MediumScale
+
+        TextField {
+            id: consoleKeyboardField
+            implicitWidth: 420
+            Keys.onReturnPressed: consoleKeyboardDialog.accept()
+            Keys.onEscapePressed: consoleKeyboardDialog.reject()
+            onTextEdited: if (Chiaki.session) Chiaki.session.setConsoleKeyboardText(text)
+        }
+    }
+
+    Window {
+        id: separateConsoleKeyboardWindow
+        readonly property int dialogWidth: 460
+        readonly property int dialogHeight: 220
+        visible: false
+        flags: Qt.Dialog | Qt.FramelessWindowHint
+        color: "transparent"
+        transientParent: view.hostWindow
+        modality: Qt.ApplicationModal
+        x: separateDialogX
+        y: separateDialogY
+        width: dialogWidth
+        height: dialogHeight
+
+        onVisibleChanged: {
+            if (visible) {
+                view.updateSeparateDialogGeometry(width, height);
+                requestActivate();
+                view.grabInput(separateConsoleKeyboardField);
+            } else {
+                view.releaseInput();
+            }
+            view.updateOverlayInteractionActive();
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 12
+            color: Material.background
+            border.color: "#666666"
+            border.width: 1
+        }
+
+        ColumnLayout {
+            anchors {
+                fill: parent
+                margins: 24
+            }
+
+            Label {
+                Layout.alignment: Qt.AlignCenter
+                text: qsTr("Console text")
+                font.bold: true
+                font.pixelSize: 24
+            }
+
+            TextField {
+                id: separateConsoleKeyboardField
+                Layout.topMargin: 20
+                Layout.fillWidth: true
+                Keys.onReturnPressed: view.closeConsoleKeyboard(true)
+                Keys.onEscapePressed: view.closeConsoleKeyboard(false)
+                onTextEdited: if (Chiaki.session) Chiaki.session.setConsoleKeyboardText(text)
+            }
+
+            RowLayout {
+                Layout.topMargin: 20
+                Layout.alignment: Qt.AlignRight
+                spacing: 16
+
+                Button {
+                    text: qsTr("Cancel")
+                    Keys.onReturnPressed: clicked()
+                    onClicked: view.closeConsoleKeyboard(false)
+                }
+
+                Button {
+                    text: qsTr("OK")
+                    Keys.onReturnPressed: clicked()
+                    onClicked: view.closeConsoleKeyboard(true)
+                }
+            }
+        }
+    }
+
+    function finishConsoleKeyboard(accept) {
+        if (!consoleKeyboardDialog.asking)
+            return;
+        consoleKeyboardDialog.asking = false;
+        const field = useSeparateMenuWindow ? separateConsoleKeyboardField : consoleKeyboardField;
+        if (Chiaki.session)
+            Chiaki.session.finishConsoleKeyboard(field.text, accept);
+    }
+
+    function closeConsoleKeyboard(accept) {
+        finishConsoleKeyboard(accept);
+        separateConsoleKeyboardWindow.visible = false;
+        consoleKeyboardDialog.close();
+    }
+
+    Connections {
+        target: Chiaki.session
+
+        function onConsoleKeyboardOpened(text) {
+            menuController.close();
+            consoleKeyboardField.text = text;
+            separateConsoleKeyboardField.text = text;
+            consoleKeyboardDialog.asking = true;
+            if (useSeparateMenuWindow)
+                separateConsoleKeyboardWindow.visible = true;
+            else
+                consoleKeyboardDialog.open();
+            Chiaki.window.requestOverlayUpdate();
+        }
+
+        function onConsoleKeyboardTextChanged(text) {
+            // An echo of older typing must not replace what is being typed
+            const field = useSeparateMenuWindow ? separateConsoleKeyboardField : consoleKeyboardField;
+            if (!field.activeFocus)
+                field.text = text;
+        }
+
+        function onConsoleKeyboardClosed() {
+            consoleKeyboardDialog.asking = false;
+            view.closeConsoleKeyboard(false);
+        }
+    }
+
     Window {
         id: separateSessionPinWindow
         readonly property int dialogWidth: 360
@@ -1181,7 +1443,10 @@ Item {
                 echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
                 validator: RegularExpressionValidator { regularExpression: /[0-9]{4}/ }
                 Keys.onReturnPressed: if (acceptableInput) separatePinOkButton.clicked()
-                Keys.onEscapePressed: separateSessionPinWindow.visible = false
+                Keys.onEscapePressed: {
+                    separateSessionPinWindow.visible = false;
+                    Chiaki.stopSession(false);
+                }
             }
 
             RowLayout {

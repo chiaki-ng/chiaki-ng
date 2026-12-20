@@ -40,6 +40,9 @@ class CoreLibrary : public QObject
 				ChiakiTarget target, const QString &nickname, const QString &host);
 		// The user signed in to PSN, or null when there is none
 		std::shared_ptr<libchiaking::users::PsUser> PsnUser();
+		// The same user when the sign-in also opens PSN's pages (trophies, invitations, games), else null.
+		// Call on the main thread.
+		std::shared_ptr<libchiaking::users::PsUser> PsnAppUser();
 		// Brings the core up to date with the PSN sign-in in Settings. Call on the main thread.
 		void ReloadSignIn();
 		// Core log lines go here as well as to the app's log, until set back to null
