@@ -34,12 +34,15 @@ struct DiscoveryHost
 	DiscoveryHostState state = DiscoveryHostState::Unknown;
 	ChiakiTarget target = CHIAKI_TARGET_PS4_UNKNOWN;
 	QString host_addr;
+	// The name a console was saved by, when it was saved by one
+	QString host_saved_name;
 	QString host_name;
 	QString host_id;
 	QString running_app_titleid;
 	QString running_app_name;
 
 	HostMAC GetHostMAC() const;
+	bool IsAt(const QString &host) const { return host == host_addr || (!host_saved_name.isEmpty() && host == host_saved_name); }
 };
 
 Q_DECLARE_METATYPE(DiscoveryHost)
@@ -70,11 +73,15 @@ class DiscoveryManager : public QObject
 		QMutex watched_mutex;
 		QList<ManualTarget> manual_targets;
 		QSet<QString> nearby_macs;
+		// Those among them saved by name, and the addresses they answer from once these are known
+		QSet<QString> named_macs;
+		QHash<QString, QString> named_addresses;
 
 		void StartSearch();
 		void StopSearch();
 		void SearchLoop(libchiaking::platform::StopToken stop, quint64 generation);
 		void ManualLoop(libchiaking::platform::StopToken stop, quint64 generation);
+		void FindNamed(const libchiaking::platform::StopToken &stop, quint64 generation);
 		void HostsFound(quint64 generation, QList<DiscoveryHost> hosts);
 		void ManualHostFound(quint64 generation, const QString &address, std::optional<DiscoveryHost> host);
 

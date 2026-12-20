@@ -83,6 +83,8 @@ jobs:
           cd SDL3-${{ env.sdl3_tag }}
           git apply --ignore-whitespace --verbose -p1 ../scripts/flatpak/sdl3-dualsense-waveform.patch
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          git apply --ignore-whitespace --verbose -p1 ../scripts/flatpak/sdl3-dualsense-trigger-state.patch
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           cmake `
           -DCMAKE_BUILD_TYPE=Release `
           -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}\${{ env.dep_folder }}" `
@@ -91,8 +93,11 @@ jobs:
           -S . `
           -B build `
           -G Ninja
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           cmake --build build --config Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           cmake --install build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           # chiaki-ng's CMake turns Bluetooth DualSense haptics on when it finds this beside SDL3
           New-Item -ItemType Directory -Force -Path "${{ github.workspace }}\${{ env.dep_folder }}\share\chiaki-ng" | Out-Null
           New-Item -ItemType File -Force -Path "${{ github.workspace }}\${{ env.dep_folder }}\share\chiaki-ng\sdl3-dualsense-waveform" | Out-Null

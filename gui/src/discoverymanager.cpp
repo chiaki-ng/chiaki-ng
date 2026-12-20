@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include <consoleaddresses.h>
 #include <corelibrary.h>
 #include <discoverymanager.h>
 #include <exception.h>
@@ -19,6 +20,7 @@ using consoles::Presence;
 #define PING_MS			500
 #define RETRY_MS		1000
 #define STOP_CHECK_MS	100
+#define NAMED_MS		10000
 
 namespace
 {
@@ -52,7 +54,11 @@ namespace
 		host.state = StateOf(presence);
 		host.target = static_cast<ChiakiTarget>(CoreTargetOfFirmware(console.firmware()));
 		if(const auto address = console.last_address())
+		{
 			host.host_addr = QString::fromStdString(address->text());
+			if(address->is_name())
+				host.host_saved_name = host.host_addr;
+		}
 		host.host_name = QString::fromStdString(console.name());
 		host.host_id = CoreLibrary::MacOf(console).ToString();
 		if(const auto title = console.running_title())
@@ -161,6 +167,8 @@ void DiscoveryManager::StopSearch()
 	manual_thread = nullptr;
 	QMutexLocker lock(&watched_mutex);
 	nearby_macs.clear();
+	named_macs.clear();
+	named_addresses.clear();
 }
 
 namespace
@@ -192,8 +200,15 @@ void DiscoveryManager::SearchLoop(platform::StopToken stop, quint64 generation)
 		{
 			QMutexLocker lock(&watched_mutex);
 			nearby_macs.clear();
-			for(const DiscoveryHost &host : std::as_const(found))
+			named_macs.clear();
+			for(DiscoveryHost &host : found)
+			{
 				nearby_macs.insert(host.host_id);
+				if(host.host_saved_name.isEmpty())
+					continue;
+				named_macs.insert(host.host_id);
+				host.host_addr = named_addresses.value(host.host_id, host.host_addr);
+			}
 		}
 		QMetaObject::invokeMethod(this, [this, generation, found = std::move(found)] { HostsFound(generation, found); }, Qt::QueuedConnection);
 	});
@@ -208,21 +223,64 @@ void DiscoveryManager::SearchLoop(platform::StopToken stop, quint64 generation)
 	}
 }
 
+// The core keeps the name of a console saved by one instead of the address it answers from. The name may
+// only resolve away from home, so a console that is nearby is shown, woken and played at its address
+void DiscoveryManager::FindNamed(const platform::StopToken &stop, quint64 generation)
+{
+	const auto addresses = FindConsoleAddresses(stop);
+	{
+		QMutexLocker lock(&watched_mutex);
+		for(const QString &mac : std::as_const(named_macs))
+		{
+			if(addresses.contains(mac))
+				named_addresses[mac] = addresses.value(mac);
+		}
+	}
+	QMetaObject::invokeMethod(this, [this, generation, addresses] {
+		if(generation != search_generation)
+			return;
+		bool changed = false;
+		for(DiscoveryHost &host : hosts)
+		{
+			const QString address = addresses.value(host.host_id);
+			if(host.host_saved_name.isEmpty() || address.isEmpty() || address == host.host_addr)
+				continue;
+			host.host_addr = address;
+			changed = true;
+		}
+		if(changed)
+			emit HostsUpdated();
+	}, Qt::QueuedConnection);
+}
+
 // Consoles at a manually entered address may be out of reach of the broadcast search
 void DiscoveryManager::ManualLoop(platform::StopToken stop, quint64 generation)
 {
-	// A console answers from its own address, which the core then keeps, so the entered address (a
-	// hostname, say) is only given back to the core after a check fails. Moving it back on every
-	// pass would save the console each time and fight the core over the address.
+	// The core keeps an entered name, but replaces an entered address by the one the console answers
+	// from when they differ. So what was entered is only given back to the core after a check fails:
+	// doing that on every pass would save the console each time and fight the core over the address.
 	QSet<QString> reachable;
+	QElapsedTimer named_timer;
 	while(!stop.stop_requested())
 	{
 		QList<ManualTarget> targets;
 		QSet<QString> nearby;
+		bool named = false, named_unknown = false;
 		{
 			QMutexLocker lock(&watched_mutex);
 			targets = manual_targets;
 			nearby = nearby_macs;
+			for(const QString &mac : std::as_const(named_macs))
+			{
+				named = true;
+				named_unknown |= !named_addresses.contains(mac);
+			}
+		}
+		// Asked again now and then, as the address can change
+		if(named && (named_unknown || !named_timer.isValid() || named_timer.hasExpired(NAMED_MS)))
+		{
+			FindNamed(stop, generation);
+			named_timer.start();
 		}
 		for(const ManualTarget &target : std::as_const(targets))
 		{
@@ -268,7 +326,10 @@ const QList<DiscoveryHost> DiscoveryManager::GetHosts() const
 	QList<DiscoveryHost> ret = hosts;
 	QSet<QString> discovered_hosts;
 	for(const auto &host : std::as_const(ret))
+	{
 		discovered_hosts.insert(host.host_addr);
+		discovered_hosts.insert(host.host_saved_name);
+	}
 	for(const auto &host : manual_hosts)
 		if(!discovered_hosts.contains(host.host_addr))
 			ret.append(host);

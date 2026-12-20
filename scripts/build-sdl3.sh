@@ -4,8 +4,9 @@ set -xe
 
 cd $(dirname "${BASH_SOURCE[0]}")/..
 # DualSense haptics over Bluetooth need this SDL3 patch; chiaki-ng's CMake turns them on when it finds the
-# marker the install leaves behind
+# marker the install leaves behind. The other patch tells which effect each trigger is playing
 WAVEFORM_PATCH="$(pwd)/scripts/flatpak/sdl3-dualsense-waveform.patch"
+TRIGGER_STATE_PATCH="$(pwd)/scripts/flatpak/sdl3-dualsense-trigger-state.patch"
 cd "./$1"
 MSYSTEM_LOWER="$(printf '%s' "${MSYSTEM:-}" | tr '[:upper:]' '[:lower:]')"
 
@@ -23,6 +24,10 @@ cd "$DIR" || exit 1
 if [ ! -f .chiaki-dualsense-waveform ]; then
 	git apply -p1 "$WAVEFORM_PATCH"
 	touch .chiaki-dualsense-waveform
+fi
+if [ ! -f .chiaki-dualsense-trigger-state ]; then
+	git apply -p1 "$TRIGGER_STATE_PATCH"
+	touch .chiaki-dualsense-trigger-state
 fi
 INSTALL_PREFIX="${INSTALL_PREFIX:=/usr}"
 WINDOWS_ARM_CMAKE_ARGS=()

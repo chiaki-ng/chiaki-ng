@@ -386,6 +386,8 @@ modules:
         tag: release-3.4.18
       - type: patch
         path: sdl3-dualsense-waveform.patch
+      - type: patch
+        path: sdl3-dualsense-trigger-state.patch
 
   - name: chiaki-ng
     buildsystem: cmake-ninja

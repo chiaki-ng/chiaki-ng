@@ -31,6 +31,8 @@
 
 #include "exception.h"
 #include "audiodevice.h"
+#include "hapticblocks.h"
+#include "rumbleplayer.h"
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "dualsensewave.h"
@@ -265,6 +267,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		QMutex sdeck_mutex;
 		QThread *sdeck_haptics_thread = nullptr;
 		SdeckHapticsWorker *sdeck_haptics_worker = nullptr;
+		HapticBlocks sdeck_haptic_blocks;
 		ChiakiControllerState sdeck_state;
 		bool enable_steamdeck_haptics;
 		libchiaking::controllers::OrientationTracker sdeck_orient_tracker;
@@ -272,9 +275,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool sdeck_orient_dirty;
 		bool vertical_sdeck;
 #endif
-		QQueue<uint16_t> rumble_haptics;
-		bool rumble_haptics_connected;
-		bool rumble_haptics_on;
+		RumblePlayer *rumble_player = nullptr;
 		float PS_TOUCHPAD_MAX_X, PS_TOUCHPAD_MAX_Y;
 		ChiakiControllerState keyboard_state;
 		ChiakiControllerState touch_state;
@@ -318,6 +319,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		QString audio_out_device_name;
 		QString audio_in_device_name;
 		AudioDevice audio_out;
+		AudioDevice::Options audio_out_options;
 		AudioDevice audio_in;
 		size_t audio_out_sample_size;
 		QMutex audio_out_ring_mutex;
@@ -359,6 +361,9 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 
 		void StartAudioOutDrainThread();
 		void StopAudioOutDrainThread();
+		// Lets go of the sound's device for a moment and takes it again, so the haptics can open it first
+		void ReleaseAudioOut();
+		void ReopenAudioOut();
 		void AudioOutDrainThreadMain();
 		void QueueAudioOutData(const QByteArray &audio_data);
 		void DrainAudioOutRingBuffer();
@@ -409,6 +414,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 		void HandleSDeckEvent(SDeckEvent *event);
 #endif
+		// Nothing may vibrate once the session is over, however long the rest of it takes to end
+		void StopVibration();
 		void AdjustAdaptiveTriggerPacket(uint8_t *buf, uint8_t type);
 		void WaitHaptics();
 		void RetryHaptics(quint64 generation);
@@ -429,8 +436,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void ConnectSdeckHaptics();
 		void StopSdeckHaptics();
 #endif
-		void QueueRumbleHaptics(uint16_t strength);
-		void ConnectRumbleHaptics();
+		QList<RumblePlayer::Target> RumbleTargets();
+		// The motors and the Bluetooth haptics can't play at once, so one steps aside for the other
+		void PauseWaveform(int controller_id);
+		void ResumeWaveform(int controller_id);
 
 	public:
 		explicit StreamSession(const StreamSessionConnectInfo &connect_info, QObject *parent = nullptr);
@@ -488,7 +497,6 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 
 	signals:
 		void FfmpegFrameAvailable();
-		void RumbleHapticPushed(uint16_t strength);
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 		void SdeckHapticPushed(haptic_packet_t packetl, haptic_packet_t packetr);
 #endif

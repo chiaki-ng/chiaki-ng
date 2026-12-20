@@ -3,11 +3,43 @@
 #include "audiodevice.h"
 
 #include <QByteArray>
+#include <QHash>
 #include <QMutexLocker>
 
 #include <algorithm>
 #include <array>
 #include <utility>
+
+namespace
+{
+	// Which devices the app plays on, and what each device has by itself
+	struct Known
+	{
+		QMutex mutex;
+		int opening = 0;
+		// The ids SDL gave to what was opened, not those of the devices themselves
+		QList<SDL_AudioDeviceID> open;
+		QHash<SDL_AudioDeviceID, int> channels;
+		int (*reader)(SDL_AudioDeviceID id) = nullptr;
+	} known;
+
+	// With the rest, such as ALSA, SDL calls every device stereo until it is opened
+	bool TellsChannels()
+	{
+		static const QByteArrayList telling = {"coreaudio", "wasapi", "pulseaudio", "pipewire"};
+		return known.reader || telling.contains(QByteArray(SDL_GetCurrentAudioDriver()));
+	}
+
+	// Call with the lock held
+	bool InUse(SDL_AudioDeviceID id)
+	{
+		if(known.opening > 0)
+			return true;
+		const QByteArray name = SDL_GetAudioDeviceName(id);
+		return std::any_of(known.open.cbegin(), known.open.cend(),
+			[&name](SDL_AudioDeviceID open) { return name == SDL_GetAudioDeviceName(open); });
+	}
+}
 
 static QList<SDL_AudioDeviceID> DeviceIds(bool recording)
 {
@@ -61,6 +93,40 @@ SDL_AudioDeviceID AudioDevice::Find(const QString &name, bool recording)
 	return ids[index];
 }
 
+int AudioDevice::ChannelsOf(SDL_AudioDeviceID id)
+{
+	QMutexLocker locker(&known.mutex);
+	SDL_AudioSpec spec = {};
+	// While it is open SDL tells what it was opened with, which is what its first user asked for. Looked
+	// at again afterwards, as the system can move what plays to this device in between
+	if(TellsChannels() && !InUse(id) && SDL_GetAudioDeviceFormat(id, &spec, nullptr) && !InUse(id))
+		known.channels[id] = known.reader ? known.reader(id) : spec.channels;
+	return known.channels.value(id);
+}
+
+int AudioDevice::Channels(const QString &name)
+{
+	const SDL_AudioDeviceID id = name.isEmpty() ? 0 : Find(name, false);
+	return id ? ChannelsOf(id) : 0;
+}
+
+void AudioDevice::SetChannelReader(int (*reader)(SDL_AudioDeviceID id))
+{
+	QMutexLocker locker(&known.mutex);
+	known.reader = reader;
+	known.channels.clear();
+}
+
+bool AudioDevice::Uses(const QString &name) const
+{
+	const SDL_AudioDeviceID id = name.isEmpty() ? 0 : Find(name, false);
+	QMutexLocker locker(&mutex);
+	if(!id || !stream)
+		return false;
+	const QByteArray wanted = SDL_GetAudioDeviceName(id);
+	return wanted == SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(stream));
+}
+
 void SDLCALL AudioDevice::StreamRecorded(void *userdata, SDL_AudioStream *stream, int additional, int total)
 {
 	(void)additional;
@@ -79,19 +145,67 @@ bool AudioDevice::Open(const Options &options)
 	const SDL_AudioDeviceID id = Find(options.name, recording);
 	if(!id)
 		return false;
+	if(!recording)
+	{
+		// What the sound is about to play on may be wanted for something else later
+		for(const auto device : DeviceIds(false))
+			ChannelsOf(device);
+	}
+	if(options.least_channels > 0)
+	{
+		const int channels = ChannelsOf(id);
+		if(channels && channels < options.least_channels)
+		{
+			SDL_SetError("It has only %d channels", channels);
+			return false;
+		}
+		if(!channels && TellsChannels())
+		{
+			SDL_SetError("It is in use, so how many channels it has isn't known");
+			return false;
+		}
+	}
+	recorded = options.recorded;
+	if(!recording)
+	{
+		QMutexLocker locker(&known.mutex);
+		known.opening++;
+	}
+	SDL_AudioStream *opened = OpenStream(id, options);
+	if(!recording)
+	{
+		QMutexLocker locker(&known.mutex);
+		known.opening--;
+		if(opened)
+			known.open.append(SDL_GetAudioStreamDevice(opened));
+	}
+	QMutexLocker locker(&mutex);
+	stream = opened;
+	return opened;
+}
+
+SDL_AudioStream *AudioDevice::OpenStream(SDL_AudioDeviceID id, const Options &options)
+{
 	if(options.sample_frames > 0)
 		SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, QByteArray::number(options.sample_frames).constData());
-	recorded = options.recorded;
-	SDL_AudioStream *opened = SDL_OpenAudioDeviceStream(id, &options.spec, recording ? StreamRecorded : nullptr, this);
+	SDL_AudioStream *opened = SDL_OpenAudioDeviceStream(id, &options.spec, options.recorded ? StreamRecorded : nullptr, this);
 	if(!opened)
-		return false;
+		return nullptr;
 	SDL_AudioSpec actual = {};
 	if(options.least_channels > 0 && SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(opened), &actual, nullptr)
 			&& actual.channels < options.least_channels)
 	{
 		SDL_DestroyAudioStream(opened);
-		SDL_SetError("It has only %d channels", actual.channels);
-		return false;
+		{
+			// The first to open it got all it has
+			QMutexLocker locker(&known.mutex);
+			known.opening--;
+			if(!InUse(id))
+				known.channels[id] = actual.channels;
+			known.opening++;
+		}
+		SDL_SetError("It only plays %d channels now", actual.channels);
+		return nullptr;
 	}
 	if(options.queued_rate > 0)
 	{
@@ -100,12 +214,29 @@ bool AudioDevice::Open(const Options &options)
 		if(!SDL_SetAudioStreamFormat(opened, &queued, nullptr))
 		{
 			SDL_DestroyAudioStream(opened);
-			return false;
+			return nullptr;
 		}
 	}
-	QMutexLocker locker(&mutex);
-	stream = opened;
-	return true;
+	return opened;
+}
+
+bool AudioDevice::OpenBeside(const AudioDevice &other, const Options &options, const std::function<void()> &release, const std::function<void()> &reopen)
+{
+	if(Open(options))
+		return true;
+	if(!other.Uses(options.name))
+		return false;
+	// Nothing to gain from interrupting the other when the device is known to have too few
+	const int channels = Channels(options.name);
+	if(channels && channels < options.least_channels)
+		return false;
+	release();
+	const bool opened = Open(options);
+	const QByteArray error = SDL_GetError();
+	reopen();
+	if(!opened)
+		SDL_SetError("%s", error.constData());
+	return opened;
 }
 
 void AudioDevice::Close()
@@ -115,8 +246,14 @@ void AudioDevice::Close()
 		QMutexLocker locker(&mutex);
 		closing = std::exchange(stream, nullptr);
 	}
-	// Closes the device as well, and waits for a callback that is running
-	SDL_DestroyAudioStream(closing);
+	if(closing)
+	{
+		const SDL_AudioDeviceID id = SDL_GetAudioStreamDevice(closing);
+		// Closes the device as well, and waits for a callback that is running
+		SDL_DestroyAudioStream(closing);
+		QMutexLocker locker(&known.mutex);
+		known.open.removeOne(id);
+	}
 	recorded = nullptr;
 }
 

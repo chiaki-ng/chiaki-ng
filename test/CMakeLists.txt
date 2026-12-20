@@ -11,8 +11,13 @@ endfunction()
 
 chiaki_test(chiaki-corestores-test corestores_test.cpp ../gui/src/corestores.cpp)
 
+find_package(Qt6 REQUIRED COMPONENTS Network)
+chiaki_test(chiaki-consoleaddresses-test consoleaddresses_test.cpp ../gui/src/consoleaddresses.cpp ../gui/src/host.cpp ../gui/src/chiakitypes.cpp)
+target_link_libraries(chiaki-consoleaddresses-test Qt::Network)
+
 find_package(Qt6 REQUIRED COMPONENTS Gui Quick)
 chiaki_test(chiaki-dualsensewave-test dualsensewave_test.cpp ../gui/src/dualsensewave.cpp)
+chiaki_test(chiaki-haptics-test haptics_test.cpp ../gui/src/hapticrumble.cpp)
 chiaki_test(chiaki-stickinput-test stickinput_test.cpp ../gui/src/stickinput.cpp ../gui/src/hidkeyboard.cpp ../gui/src/chiakitypes.cpp)
 chiaki_test(chiaki-lightmeter-test lightmeter_test.cpp ../gui/src/lightmeter.cpp)
 target_link_libraries(chiaki-lightmeter-test PkgConfig::LIBPLACEBO)
@@ -25,8 +30,11 @@ target_link_libraries(chiaki-videodecoder-test FFMPEG::avcodec FFMPEG::avutil)
 # The real session on the core's scripted link, so no console is needed. Keeps its settings in a
 # temporary folder: the app's own would otherwise be read and written.
 chiaki_test(chiaki-streamsession-test streamsession_test.cpp
+	../gui/src/rumbleplayer.cpp
+	../gui/include/rumbleplayer.h
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
+	../gui/src/hapticrumble.cpp
 	../gui/src/audiodevice.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/src/corelibrary.cpp
@@ -42,7 +50,8 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/include/corelibrary.h
 	../gui/include/settings.h
 	../gui/include/streamsession.h)
-target_compile_definitions(chiaki-streamsession-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+# The pretend DualSense there answers as one on a patched SDL does
+target_compile_definitions(chiaki-streamsession-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER CHIAKI_DUALSENSE_BT_HAPTICS)
 if(APPLE)
 	enable_language(OBJCXX)
 	target_sources(chiaki-streamsession-test PRIVATE ../gui/src/macMicPermission.m)
@@ -54,9 +63,12 @@ set_tests_properties(chiaki-streamsession-test PROPERTIES ENVIRONMENT "SDL_AUDIO
 
 # Controllers made by SDL itself and its silent audio driver, so no hardware is needed
 chiaki_test(chiaki-sdl-test sdl_test.cpp
+	../gui/src/rumbleplayer.cpp
+	../gui/include/rumbleplayer.h
 	../gui/src/audiodevice.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
+	../gui/src/hapticrumble.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/include/controllermanager.h)
 target_compile_definitions(chiaki-sdl-test PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
@@ -74,6 +86,7 @@ add_executable(chiaki-ui-harness
 	ui/uiharness.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
+	../gui/src/hapticrumble.cpp
 	../gui/src/audiodevice.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/src/corelibrary.cpp

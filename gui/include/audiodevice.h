@@ -48,6 +48,9 @@ public:
 
 	// Opens the device paused; false with SDL_GetError() set when it can't
 	bool Open(const Options &options);
+	// The same for a device that other may be using with too few channels, which the first to open a device
+	// decides for all: other then lets go of it in release() and takes it again in reopen()
+	bool OpenBeside(const AudioDevice &other, const Options &options, const std::function<void()> &release, const std::function<void()> &reopen);
 	void Close();
 	bool IsOpen() const;
 	// Pausing a recording forgets what was recorded, so none of it is sent later
@@ -56,9 +59,16 @@ public:
 	size_t Queued() const;
 	void Clear();
 	bool Queue(const void *data, size_t size);
+	// Whether it plays on the device with this name now; the system can move one opened as the default
+	bool Uses(const QString &name) const;
 	// What the device really plays or records, for the log
 	QString Description() const;
 
+	// How many channels a playback device has itself, or 0 while that isn't known: SDL only tells as long as
+	// nothing has it open, and with some drivers not at all. What it told is remembered for later
+	static int Channels(const QString &name);
+	// Asks this instead of SDL, for tests: SDL's silent driver has only a stereo device
+	static void SetChannelReader(int (*reader)(SDL_AudioDeviceID id));
 	// The names of the devices, as they are kept in settings
 	static QStringList Names(bool recording);
 	// Two devices can have one name: the second becomes "Name (2)", as it always was in settings
@@ -66,6 +76,8 @@ public:
 
 private:
 	static SDL_AudioDeviceID Find(const QString &name, bool recording);
+	static int ChannelsOf(SDL_AudioDeviceID id);
+	SDL_AudioStream *OpenStream(SDL_AudioDeviceID id, const Options &options);
 	static void SDLCALL StreamRecorded(void *userdata, SDL_AudioStream *stream, int additional, int total);
 
 	mutable QMutex mutex;

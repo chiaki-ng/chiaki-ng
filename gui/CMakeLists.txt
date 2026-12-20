@@ -32,6 +32,8 @@ set(SOURCE_FILES
 	src/corelibrary.cpp
 	include/clicommands.h
 	src/clicommands.cpp
+	include/consoleaddresses.h
+	src/consoleaddresses.cpp
 	include/discoverymanager.h
 	src/discoverymanager.cpp
 	include/streamsession.h
@@ -70,6 +72,11 @@ set(SOURCE_FILES
 	src/displayhdr.cpp
 	include/audiodevice.h
 	src/audiodevice.cpp
+	include/hapticblocks.h
+	include/hapticrumble.h
+	src/hapticrumble.cpp
+	include/rumbleplayer.h
+	src/rumbleplayer.cpp
 	include/dualsensewave.h
 	src/dualsensewave.cpp
 	include/hidkeyboard.h

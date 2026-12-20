@@ -37,7 +37,6 @@ using controllers::AccelZero;
 // The DualSense effect that leaves a trigger loose
 static constexpr uint8_t trigger_released = 0x05;
 #define STEAMDECK_HAPTIC_PACKETS_PER_ANALYSIS 4 // send packets every interval * packets per analysis
-#define RUMBLE_HAPTICS_PACKETS_PER_RUMBLE 3
 #define STEAMDECK_HAPTIC_SAMPLING_RATE 3000
 // DualShock4 touchpad is 1920 x 942
 #define PS4_TOUCHPAD_MAX_X 1920.0f
@@ -46,7 +45,6 @@ static constexpr uint8_t trigger_released = 0x05;
 #define PS5_TOUCHPAD_MAX_X 1919.0f
 #define PS5_TOUCHPAD_MAX_Y 1079.0f
 #define SESSION_RETRY_SECONDS 20
-#define HAPTIC_RUMBLE_MIN_STRENGTH 100
 #define BITRATE_WINDOW_MS 1000
 
 #define MICROPHONE_SAMPLES 480
@@ -583,9 +581,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 #endif
 	rumble_multiplier(1),
 	ps5_rumble_intensity(0x00),
-	ps5_trigger_intensity(0x00),
-	rumble_haptics_connected(false),
-	rumble_haptics_on(false)
+	ps5_trigger_intensity(0x00)
 {
 	mic_buf.buf = nullptr;
 	connected = false;
@@ -790,6 +786,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 #endif
 	key_map = connect_info.key_map;
+	rumble_player = new RumblePlayer([this] { return RumbleTargets(); }, this);
+	connect(rumble_player, &RumblePlayer::MotorsStarting, this, &StreamSession::PauseWaveform);
+	connect(rumble_player, &RumblePlayer::MotorsStopped, this, &StreamSession::ResumeWaveform);
 	if (connect_info.enable_dualsense)
 	{
 		InitHaptics();
@@ -802,7 +801,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		}
 #endif
 		rumble_haptics_intensity = connect_info.rumble_haptics_intensity;
-		ConnectRumbleHaptics();
 	}
 	UpdateGamepads();
 	QTimer *packet_loss_timer = new QTimer(this);
@@ -815,7 +813,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 
 StreamSession::~StreamSession()
 {
-	StopWaveform();
+	StopVibration();
 	mic_active.storeRelaxed(false);
 	StopAudioOutDrainThread();
 	audio_out.Close();
@@ -858,7 +856,7 @@ StreamSession::~StreamSession()
 		{
 			const uint8_t clear_effect[10] = { 0 };
 			controller->SetTriggerEffects(0x05, clear_effect, 0x05, clear_effect);
-			controller->SetRumble(0,0);
+			rumble_player->Quiet({controller->GetDeviceID(), controller});
 			controller->Unref();
 		}
 	});
@@ -1002,9 +1000,17 @@ std::shared_ptr<play::Session> StreamSession::ActiveSession() const
 	return core && core->IsOpen() ? core->Chiaki().play().live() : nullptr;
 }
 
-void StreamSession::Stop()
+void StreamSession::StopVibration()
 {
 	stopped.store(true);
+	rumble_player->Stop();
+	StopWaveform();
+	haptics_output.Clear();
+}
+
+void StreamSession::Stop()
+{
+	StopVibration();
 	mic_active.storeRelaxed(false);
 	start_stop.request_stop();
 	// Between two attempts there is no session whose end would be reported
@@ -1454,6 +1460,7 @@ void StreamSession::UpdateGamepads()
 			CHIAKI_LOGI(log.GetChiakiLog(), "Controller %d disconnected", controller->GetDeviceID());
 			controllers.remove(controller_id);
 			stick_inputs.remove(controller_id);
+			rumble_player->Forget(controller_id);
 			if (controller->IsDualSense() || controller->IsDualSenseEdge())
 			{
 				DisconnectHaptics();
@@ -1548,25 +1555,30 @@ void StreamSession::WaitHaptics()
 
 void StreamSession::RetryHaptics(quint64 generation)
 {
-	if(generation != haptics_retry_generation)
+	if(generation != haptics_retry_generation || stopped.load())
 		return;
 	ConnectHaptics();
 	if(haptics_output.IsOpen())
 		return;
+	TryWaveform();
+	if(waveform_controller >= 0)
+		return;
 	// The audio device can take a moment to open after it appears, so keep trying with a growing
 	// delay; one that appears later still is picked up when SDL reports it. A DualSense on battery
-	// has no audio device to wait for
-	bool possibly_wired_dualsense = false;
+	// has no audio device to wait for, but may not take haptics over Bluetooth right away either
+	bool possible = false;
 	for(auto controller : controllers)
 	{
-		if((controller->IsDualSense() || controller->IsDualSenseEdge()) && !controller->IsWireless())
-		{
-			possibly_wired_dualsense = true;
-			break;
-		}
+		if(!controller->IsDualSense() && !controller->IsDualSenseEdge())
+			continue;
+#ifdef CHIAKI_DUALSENSE_BT_HAPTICS
+		possible = true;
+#else
+		possible |= !controller->IsWireless();
+#endif
 	}
 	static const int retry_delays_ms[] = { 500, 1000, 1000, 2000, 2000, 4000, 4000 };
-	if(!possibly_wired_dualsense || haptics_retry_attempt >= std::size(retry_delays_ms))
+	if(!possible || haptics_retry_attempt >= std::size(retry_delays_ms))
 		return;
 	QTimer::singleShot(retry_delays_ms[haptics_retry_attempt++], this, [this, generation] { RetryHaptics(generation); });
 }
@@ -1731,6 +1743,7 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 			return;
 		}
 	}
+	audio_out_options = options;
 	if(audio_out_device_name.isEmpty())
 		audio_out_device_name = "Auto";
 
@@ -2033,7 +2046,7 @@ void StreamSession::DisconnectHaptics()
 
 void StreamSession::TryWaveform()
 {
-	if(waveform_controller >= 0 || haptics_output.IsOpen())
+	if(stopped.load() || waveform_controller >= 0 || haptics_output.IsOpen())
 		return;
 	for(auto id : controllers.keys())
 	{
@@ -2129,49 +2142,81 @@ void StreamSession::PumpWaveform()
 	}
 }
 
-void StreamSession::ConnectRumbleHaptics()
+QList<RumblePlayer::Target> StreamSession::RumbleTargets()
 {
-	if(rumble_haptics_connected)
-		return;
-	rumble_haptics = {};
-	rumble_haptics.reserve(20);
-	connect(this, &StreamSession::RumbleHapticPushed, this, &StreamSession::QueueRumbleHaptics);
-	auto rumble_haptics_interval = RUMBLE_HAPTICS_PACKETS_PER_RUMBLE * 10;
-	auto rumble_haptics_timer = new QTimer(this);
-	connect(rumble_haptics_timer, &QTimer::timeout, this, [this]{
-		bool changed = false;
-		uint32_t strength = 0;
-		for(size_t i = 0; i < RUMBLE_HAPTICS_PACKETS_PER_RUMBLE; i++)
-		{
-			if(!rumble_haptics.isEmpty())
-				strength += rumble_haptics.dequeue();
-		}
-		strength /= RUMBLE_HAPTICS_PACKETS_PER_RUMBLE;
-		QMetaObject::invokeMethod(this, [this, strength]() {
-			for(auto controller : controllers)
-			{
+	const bool haptics = rumble_haptics_intensity != RumbleHapticsIntensity::Off && waveform_controller < 0 && !haptics_output.IsOpen();
+	QList<RumblePlayer::Target> targets;
+	for(auto [id, controller] : controllers.asKeyValueRange())
+	{
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-				if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
+		if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
 #else
-				if(haptics_handheld < 1 && controller->IsHandheld())
+		if(haptics_handheld < 1 && controller->IsHandheld())
 #endif
-					continue;
-
-				if(strength > 0 || rumble_haptics_on)
-					controller->SetHapticRumble(strength, strength);
-			}
-		});
-		rumble_haptics_on = strength > 0 ? true : false;
-	});
-	rumble_haptics_timer->start(rumble_haptics_interval);
-	rumble_haptics_connected = true;
+			continue;
+		targets.append({id, controller, haptics});
+	}
+	return targets;
 }
 
-void StreamSession::QueueRumbleHaptics(uint16_t strength)
+void StreamSession::PauseWaveform(int controller_id)
 {
-	if(!rumble_haptics_connected)
+	auto controller = controllers.value(controller_id);
+	if(!controller || controller_id != waveform_controller || waveform_paused)
 		return;
-	rumble_haptics.enqueue(strength);
+	// Nothing held may follow the controller out of waveform mode, where it would read as effects
+	waveform_on.store(false);
+	if(waveform_timer)
+		waveform_timer->stop();
+	waveform_pumping.store(false);
+	waveform_outgoing.reset();
+	{
+		QMutexLocker locker(&waveform_mutex);
+		waveform.Reset();
+	}
+	controller->SetWaveformMode(false);
+	waveform_paused = true;
+}
+
+void StreamSession::ResumeWaveform(int controller_id)
+{
+	auto controller = controllers.value(controller_id);
+	if(!controller || controller_id != waveform_controller || !waveform_paused)
+		return;
+	if(controller->SetWaveformMode(true))
+	{
+		waveform_paused = false;
+		waveform_on.store(true);
+		return;
+	}
+	// Until it takes them again, its motors play the haptics
+	CHIAKI_LOGW(log.GetChiakiLog(), "DualSense haptics over Bluetooth didn't come back after rumble, trying again");
+	StopWaveform();
+	QMetaObject::invokeMethod(this, &StreamSession::WaitHaptics, Qt::QueuedConnection);
+}
+
+void StreamSession::ReleaseAudioOut()
+{
+	StopAudioOutDrainThread();
+	audio_out.Close();
+}
+
+void StreamSession::ReopenAudioOut()
+{
+	bool opened = audio_out.Open(audio_out_options);
+	if(!opened && !audio_out_options.name.isEmpty())
+	{
+		audio_out_options.name.clear();
+		opened = audio_out.Open(audio_out_options);
+	}
+	if(!opened)
+	{
+		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open the Audio Output Device again: %s", SDL_GetError());
+		return;
+	}
+	audio_out.SetPaused(false);
+	StartAudioOutDrainThread();
+	CHIAKI_LOGI(log.GetChiakiLog(), "The Audio Device was opened again after the haptics, it plays %s", qPrintable(audio_out.Description()));
 }
 
 void StreamSession::ConnectHaptics()
@@ -2192,12 +2237,20 @@ void StreamSession::ConnectHaptics()
 	options.queued_rate = HAPTICS_RATE;
 	// With only two channels the haptics would come out of the controller's speaker
 	options.least_channels = HAPTICS_CHANNELS;
+	bool found = false;
 	for(const QString &name : AudioDevice::Names(false))
 	{
 		if(!name.contains(DUALSENSE_AUDIO_DEVICE_NEEDLE))
 			continue;
+		found = true;
 		options.name = name;
-		if(!haptics_output.Open(options))
+		// Opening can take long, and the motors would hold what they were last told all that time
+		for(auto [id, controller] : controllers.asKeyValueRange())
+		{
+			if(controller->IsDualSense() || controller->IsDualSenseEdge())
+				rumble_player->Quiet({id, controller});
+		}
+		if(!haptics_output.OpenBeside(audio_out, options, [this] { ReleaseAudioOut(); }, [this] { ReopenAudioOut(); }))
 		{
 			CHIAKI_LOGE(log.GetChiakiLog(), "Could not open SDL Audio Device %s for haptics output: %s", qPrintable(name), SDL_GetError());
 			continue;
@@ -2212,12 +2265,19 @@ void StreamSession::ConnectHaptics()
 			for(auto controller : controllers)
 			{
 				if(controller->IsDualSense() || controller->IsDualSenseEdge())
+				{
+					// The motors would keep the haptics from playing
+					rumble_player->Quiet({controller->GetDeviceID(), controller});
 					controller->SetTriggerEffects(0x05, clear_effect, 0x05, clear_effect);
+				}
 			}
 		});
 		return;
 	}
-	CHIAKI_LOGW(log.GetChiakiLog(), "DualSense features were enabled and a DualSense is connected, but could not find the DualSense audio device!");
+	if(found)
+		CHIAKI_LOGW(log.GetChiakiLog(), "DualSense features were enabled and a DualSense is connected, but its audio device can't play haptics now");
+	else
+		CHIAKI_LOGW(log.GetChiakiLog(), "DualSense features were enabled and a DualSense is connected, but could not find the DualSense audio device!");
 	return;
 }
 
@@ -2506,8 +2566,24 @@ void StreamSession::SetMicAuthorization(Authorization authorization)
 }
 #endif
 
+// How strongly haptics play on motors that stand in for them
+static float RumbleGain(RumbleHapticsIntensity intensity)
+{
+	switch(intensity)
+	{
+		case RumbleHapticsIntensity::Off: return 0.0f;
+		case RumbleHapticsIntensity::VeryWeak: return 0.2f;
+		case RumbleHapticsIntensity::Weak: return 0.5f;
+		case RumbleHapticsIntensity::Strong: return 2.0f;
+		case RumbleHapticsIntensity::VeryStrong: return 5.0f;
+		default: return 1.0f;
+	}
+}
+
 void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 {
+	if(stopped.load())
+		return;
 	if(buf_size == 0)
 	{
 		CHIAKI_LOGW(log.GetChiakiLog(), "Received empty haptics frame");
@@ -2525,7 +2601,7 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 		// The console's haptics intensity Off silences them here as it does over USB
 		if(ps5_rumble_intensity < 0)
 			return;
-		const float gain = std::clamp(haptic_override, 0.0f, DualSenseWave::largest_gain);
+		const float gain = std::clamp(haptic_override, 0.0f, DualSenseWave::largest_gain) * rumble_multiplier;
 		bool ready = false;
 		{
 			QMutexLocker locker(&waveform_mutex);
@@ -2550,108 +2626,27 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 		if(ps5_rumble_intensity < 0 || haptic_override < 0.01)
 			return;
 		float intensity = haptic_override * rumble_multiplier;
-		if(buf_size != 120)
-		{
-			CHIAKI_LOGE(log.GetChiakiLog(), "Haptic audio of incompatible size: %zu", buf_size);
-			return;
-		}
-		int16_t amplitudel = 0, amplituder = 0;
-		const size_t sample_size = 2 * sizeof(int16_t); // stereo samples
-		haptic_packet_t packetl = {0}, packetr = {0};
-		uint64_t timestamp = chiaki_time_now_monotonic_ms();
-		packetl.timestamp = timestamp;
-		packetr.timestamp = timestamp;
-		size_t buf_count = buf_size / sample_size;
-		for (size_t i = 0; i < buf_count; i++)
-		{
-			size_t cur = i * sample_size;
-			memcpy(&amplitudel, buf + cur, sizeof(int16_t));
-			int32_t adjustedl = (int32_t)amplitudel * intensity;
-			adjustedl = (adjustedl > INT16_MAX) ? INT16_MAX : adjustedl;
-			amplitudel = (adjustedl < INT16_MIN) ? INT16_MIN : adjustedl;
-			packetl.haptic_packet[i] = amplitudel;
-			memcpy(&amplituder, buf + cur + sizeof(int16_t), sizeof(int16_t));
-			int32_t adjustedr = (int32_t)amplituder * intensity;
-			adjustedr = (adjustedr > INT16_MAX) ? INT16_MAX : adjustedr;
-			amplituder = (adjustedr < INT16_MIN) ? INT16_MIN : adjustedr;
-			packetr.haptic_packet[i] = amplituder;
-		}
-		emit SdeckHapticPushed(packetl, packetr);
+		const uint64_t now = chiaki_time_now_monotonic_ms();
+		uint64_t timestamp = now;
+		sdeck_haptic_blocks.Push(buf, buf_size, now, [this, intensity, &timestamp](const HapticBlocks::Side &left, const HapticBlocks::Side &right) {
+			haptic_packet_t packetl = {0}, packetr = {0};
+			packetl.timestamp = timestamp;
+			packetr.timestamp = timestamp;
+			// Two blocks from one piece play one after the other
+			timestamp += STEAMDECK_HAPTIC_INTERVAL_MS;
+			for(size_t i = 0; i < HapticBlocks::frames; i++)
+			{
+				packetl.haptic_packet[i] = static_cast<int16_t>(std::clamp(left[i] * intensity, float(INT16_MIN), float(INT16_MAX)));
+				packetr.haptic_packet[i] = static_cast<int16_t>(std::clamp(right[i] * intensity, float(INT16_MIN), float(INT16_MAX)));
+			}
+			emit SdeckHapticPushed(packetl, packetr);
+		});
 		return;
 	}
 #endif
-	if((rumble_haptics_intensity != RumbleHapticsIntensity::Off) && !haptics_output.IsOpen())
+	if(rumble_haptics_intensity != RumbleHapticsIntensity::Off && !haptics_output.IsOpen())
 	{
-		int16_t amplitudel = 0, amplituder = 0;
-		uint32_t suml = 0, sumr = 0;
-		const size_t sample_size = 2 * sizeof(int16_t); // stereo samples
-
-		size_t buf_count = buf_size / sample_size;
-		for (size_t i = 0; i < buf_count; i++){
-			size_t cur = i * sample_size;
-
-			memcpy(&amplitudel, buf + cur, sizeof(int16_t));
-			memcpy(&amplituder, buf + cur + sizeof(int16_t), sizeof(int16_t));
-			suml += static_cast<uint32_t>(qFabs(amplitudel)) * 2;
-			sumr += static_cast<uint32_t>(qFabs(amplituder)) * 2;
-		}
-		uint32_t temp_left = (suml / buf_count);
-		uint32_t temp_right = (sumr / buf_count);
-		uint16_t original_strength = (temp_left > temp_right) ? temp_left : temp_right;
-		uint16_t left = 0;
-		uint16_t right = 0;
-		temp_left = (temp_left > HAPTIC_RUMBLE_MIN_STRENGTH) ? temp_left : 0;
-		temp_right = (temp_right > HAPTIC_RUMBLE_MIN_STRENGTH) ? temp_right : 0;
-		if(temp_left == 0 && temp_right == 0)
-			return;
-		switch(rumble_haptics_intensity)
-		{
-			case RumbleHapticsIntensity::VeryWeak:
-				left = temp_left / 5;
-				right = temp_right / 5;
-				break;
-			case RumbleHapticsIntensity::Weak:
-				left = temp_left / 2;
-				right = temp_right / 2;
-				break;
-			case RumbleHapticsIntensity::Normal:
-				left = temp_left;
-				right = temp_right;
-				break;
-			case RumbleHapticsIntensity::Strong:
-				temp_left *= 2;
-				temp_right *= 2;
-				left = (temp_left > UINT16_MAX) ? UINT16_MAX : temp_left;
-				right = (temp_right > UINT16_MAX) ? UINT16_MAX : temp_right;
-				break;
-			case RumbleHapticsIntensity::VeryStrong:
-				temp_left *= 5;
-				temp_right *= 5;
-				left = (temp_left > UINT16_MAX) ? UINT16_MAX : temp_left;
-				right = (temp_right > UINT16_MAX) ? UINT16_MAX : temp_right;
-				break;
-			default:
-				left = temp_left;
-				right = temp_right;
-				break;
-		}
-		// Set minimum rumble value if above rumble min for controllers that shift up to 9 bits when rumbling
-		left = ((left > 0 && left < (1 << 9)) ? (1 << 9) : left);
-		right = ((right > 0 && right < (1 << 9)) ? (1 << 9) : right);
-		uint16_t strength = (left > right) ? left : right;
-		bool send_rumble_haptics = false;
-		for(auto controller : controllers)
-		{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-			if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
-#else
-			if(haptics_handheld < 1 && controller->IsHandheld())
-#endif
-				continue;
-			send_rumble_haptics = true;
-		}
-		if(send_rumble_haptics)
-			emit RumbleHapticPushed(strength);
+		rumble_player->PushHaptics(buf, buf_size, RumbleGain(rumble_haptics_intensity));
 		return;
 	}
 	if(!haptics_output.IsOpen())
@@ -2661,7 +2656,8 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 	// The controller plays haptics from the third and fourth channels; SDL resamples them
 	const size_t frames = buf_size / (2 * sizeof(int16_t));
 	QVarLengthArray<int16_t, 256> output(static_cast<qsizetype>(frames * HAPTICS_CHANNELS));
-	const bool scaled = haptic_override <= 0.99 || haptic_override >= 1.01;
+	const float gain = haptic_override * rumble_multiplier;
+	const bool scaled = gain <= 0.99f || gain >= 1.01f;
 	for(size_t frame = 0; frame < frames; frame++)
 	{
 		int16_t sides[2];
@@ -2669,7 +2665,7 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 		int16_t *out = output.data() + frame * HAPTICS_CHANNELS;
 		out[0] = out[1] = 0;
 		for(int side = 0; side < 2; side++)
-			out[2 + side] = scaled ? static_cast<int16_t>(std::clamp(sides[side] * haptic_override, float(INT16_MIN), float(INT16_MAX))) : sides[side];
+			out[2 + side] = scaled ? static_cast<int16_t>(std::clamp(sides[side] * gain, float(INT16_MIN), float(INT16_MAX))) : sides[side];
 	}
 
 	// Keep at most 60 ms queued so haptics don't fall behind the game after a network stall
@@ -2893,51 +2889,8 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 	}
 	else if(const auto *rumble = feedback.get<controllers::Rumble>())
 	{
-		if(ps5_rumble_intensity < 0)
-			return;
-		uint8_t left = rumble->left;
-		uint8_t right = rumble->right;
-		uint8_t left_adj = left * rumble_multiplier;
-		uint8_t right_adj = right * rumble_multiplier;
-		QMetaObject::invokeMethod(this, [this, left, right, left_adj, right_adj]() {
-			// Waveform mode keeps the motors still, so it steps aside while console rumble plays
-			if(auto waveform_pad = controllers.value(waveform_controller))
-			{
-				const bool moving = left || right;
-				if(moving && !waveform_paused)
-				{
-					// Nothing held may follow the controller out of waveform mode, where it would read as effects
-					waveform_on.store(false);
-					if(waveform_timer)
-						waveform_timer->stop();
-					waveform_pumping.store(false);
-					waveform_outgoing.reset();
-					{
-						QMutexLocker locker(&waveform_mutex);
-						waveform.Reset();
-					}
-					waveform_pad->SetWaveformMode(false);
-					waveform_paused = true;
-				}
-				else if(!moving && waveform_paused && waveform_pad->SetWaveformMode(true))
-				{
-					waveform_paused = false;
-					waveform_on.store(true);
-				}
-			}
-			for(auto controller : controllers)
-			{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-				if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
-#else
-				if(haptics_handheld < 1 && controller->IsHandheld())
-#endif
-					continue;
-				if(controller->IsDualSense() || controller->IsDualSenseEdge())
-					controller->SetRumble(left, right);
-				else
-					controller->SetRumble(left_adj, right_adj);
-			}
+		QMetaObject::invokeMethod(this, [this, left = rumble->left, right = rumble->right] {
+			rumble_player->SetConsoleRumble(left, right);
 		});
 	}
 	else if(const auto *lightbar = feedback.get<controllers::Lightbar>())
@@ -3007,6 +2960,7 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 		}
 		uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
 		uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
+		rumble_player->SetIntensity(ps5_rumble_intensity < 0 ? 0.0f : rumble_multiplier);
 		emit DualSenseIntensityChanged(trigger_intensity | rumble_intensity);
 	}
 	else if(const auto *trigger = feedback.get<controllers::TriggerIntensity>())
@@ -3294,7 +3248,7 @@ void StreamSession::HandleSetsuEvent(SetsuEvent *event)
 			setsu_state.state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 			break;
 		case SETSU_EVENT_MOTION:
-			sdeck_real_accel = AccelZero::active({event->motion.accel_x, event->motion.accel_y, event->motion.accel_z}, true);
+			setsu_real_accel = AccelZero::active({event->motion.accel_x, event->motion.accel_y, event->motion.accel_z}, true);
 			orient_tracker.update({event->motion.gyro_x, event->motion.gyro_y, event->motion.gyro_z}, {event->motion.accel_x, event->motion.accel_y, event->motion.accel_z}, setsu_accel_zero, static_cast<uint32_t>(event->motion.timestamp));
 			orient_dirty = true;
 			break;

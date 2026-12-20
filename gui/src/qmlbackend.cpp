@@ -941,7 +941,7 @@ QVariantList QmlBackend::hosts() const
         for(int i = 0; i < manual_hosts.length(); i++)
         {
             const auto &manual_host = manual_hosts.at(i);
-            if(manual_host.GetRegistered() && manual_host.GetMAC() == host_mac && manual_host.GetHost() == host.host_addr)
+            if(manual_host.GetRegistered() && manual_host.GetMAC() == host_mac && host.IsAt(manual_host.GetHost()))
             {
                 manual = true;
                 discovered_manual_hosts.append(manual_host);
@@ -2077,7 +2077,7 @@ QmlBackend::DisplayServer QmlBackend::displayServerAt(int index) const
         for (int i = 0; i < manual.size(); i++)
         {
             const auto &manual_host = manual.at(i);
-            if(manual_host.GetRegistered() && manual_host.GetMAC() == host_mac && manual_host.GetHost() == server.discovery_host.host_addr)
+            if(manual_host.GetRegistered() && manual_host.GetMAC() == host_mac && server.discovery_host.IsAt(manual_host.GetHost()))
             {
                 server.manual_host = std::move(manual_host);
                 break;
@@ -2618,7 +2618,7 @@ void QmlBackend::updateDiscoveryHosts()
 {
     // Wakeup console that we are currently connecting to
     for (const auto &host : discovery_manager.GetHosts()) {
-        if (host.host_addr != session_info.host)
+        if (!host.IsAt(session_info.host))
             continue;
         if (host.ps5 != chiaki_target_is_ps5(session_info.target))
             continue;

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 #include "audiodevice.h"
 #include "controllermanager.h"
+#include "rumbleplayer.h"
 
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTest>
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -16,10 +19,20 @@ class SdlTest : public QObject
 	Q_OBJECT
 
 private:
+	// What makes a Switch controller still
+	inline static const std::vector<uint8_t> still = {0x10, 0, 0, 1, 0x40, 0x40, 0, 1, 0x40, 0x40};
+
 	// What the app last sent to the pretend controller
 	struct Motors
 	{
 		Uint16 left = 0, right = 0;
+		Uint16 most_left = 0, most_right = 0;
+		std::vector<std::vector<uint8_t>> effects;
+		bool takes_effects = true;
+		// Refuses this many more
+		int refuses = 0;
+		// Refuses the packet that makes a Switch controller still
+		bool takes_silence = true;
 	};
 
 	static SDL_JoystickID Attach(Uint16 vendor, Uint16 product, Motors *motors = nullptr)
@@ -35,8 +48,23 @@ private:
 		desc.userdata = motors;
 		if(motors)
 			desc.Rumble = [](void *userdata, Uint16 left, Uint16 right) {
-				*static_cast<Motors *>(userdata) = {left, right};
+				auto *motors = static_cast<Motors *>(userdata);
+				motors->left = left;
+				motors->right = right;
+				motors->most_left = std::max(motors->most_left, left);
+				motors->most_right = std::max(motors->most_right, right);
 				return true;
+			};
+		if(motors)
+			desc.SendEffect = [](void *userdata, const void *data, int size) {
+				auto *motors = static_cast<Motors *>(userdata);
+				const auto *bytes = static_cast<const uint8_t *>(data);
+				const std::vector<uint8_t> effect(bytes, bytes + size);
+				const bool takes = motors->takes_effects && motors->refuses == 0 && (motors->takes_silence || effect != still);
+				motors->refuses = std::max(motors->refuses - 1, 0);
+				if(takes)
+					motors->effects.push_back(effect);
+				return takes;
 			};
 		return SDL_AttachVirtualJoystick(&desc);
 	}
@@ -108,6 +136,76 @@ private slots:
 		QVERIFY(device.Queue(second.data(), second.size() * 2));
 	}
 
+	static AudioDevice::Options Haptics()
+	{
+		AudioDevice::Options options;
+		options.name = AudioDevice::Names(false).value(0);
+		options.spec = {SDL_AUDIO_S16, 4, 48000};
+		options.least_channels = 4;
+		return options;
+	}
+
+	static AudioDevice::Options Sound()
+	{
+		AudioDevice::Options options;
+		options.spec = {SDL_AUDIO_S16, 2, 48000};
+		return options;
+	}
+
+	// The first to open a device decides its channels, and the sound may have moved to the DualSense by itself
+	void haptics_open_where_stereo_sound_already_plays()
+	{
+		for(const bool tells : {false, true})
+		{
+			if(tells)
+				AudioDevice::SetChannelReader([](SDL_AudioDeviceID) { return 4; });
+			AudioDevice sound, haptics;
+			QVERIFY2(sound.Open(Sound()), SDL_GetError());
+			QVERIFY(sound.Uses(Haptics().name));
+			QCOMPARE(AudioDevice::Channels(Haptics().name), tells ? 4 : 0);
+			QVERIFY(!haptics.Open(Haptics()));
+			int released = 0, reopened = 0;
+			const auto release = [&] { released++; sound.Close(); };
+			const auto reopen = [&] { reopened++; QVERIFY(haptics.IsOpen()); QVERIFY(sound.Open(Sound())); };
+			QVERIFY2(haptics.OpenBeside(sound, Haptics(), release, reopen), SDL_GetError());
+			QVERIFY(haptics.Description().startsWith("4 channels"));
+			QVERIFY(sound.Description().startsWith("4 channels"));
+			// The sound holds it with enough channels now, so it is left alone the next time
+			haptics.Close();
+			QVERIFY2(haptics.OpenBeside(sound, Haptics(), release, reopen), SDL_GetError());
+			QCOMPARE(released, 1);
+			QCOMPARE(reopened, 1);
+		}
+		AudioDevice::SetChannelReader(nullptr);
+	}
+
+	// SDL would open it with four and mix the haptics into the controller's speaker
+	void haptics_leave_a_stereo_device_alone()
+	{
+		AudioDevice::SetChannelReader([](SDL_AudioDeviceID) { return 2; });
+		AudioDevice sound, haptics;
+		QVERIFY(!haptics.Open(Haptics()));
+		QVERIFY(sound.Open(Sound()));
+		const auto never = [] { QFAIL("the sound was interrupted"); };
+		QVERIFY(!haptics.OpenBeside(sound, Haptics(), never, never));
+		QVERIFY(sound.IsOpen());
+		AudioDevice::SetChannelReader(nullptr);
+	}
+
+	// How many it has isn't known when the sound got there first, so it lets go once to find out
+	void a_stereo_device_interrupts_the_sound_only_once()
+	{
+		AudioDevice sound, haptics;
+		QVERIFY(sound.Open(Sound()));
+		AudioDevice::SetChannelReader([](SDL_AudioDeviceID) { return 2; });
+		int released = 0;
+		for(int i = 0; i < 3; i++)
+			QVERIFY(!haptics.OpenBeside(sound, Haptics(), [&] { released++; sound.Close(); }, [&] { QVERIFY(sound.Open(Sound())); }));
+		QCOMPARE(released, 1);
+		QVERIFY(sound.IsOpen());
+		AudioDevice::SetChannelReader(nullptr);
+	}
+
 	void the_microphone_records_only_while_on()
 	{
 		std::atomic<size_t> got = 0;
@@ -155,6 +253,184 @@ private slots:
 		QTRY_VERIFY(!manager->GetAvailableControllers().contains(static_cast<int>(id)));
 		QVERIFY(!controller->IsConnected());
 		controller->Unref();
+	}
+
+	// A block of haptics in two pieces, as the console sends them
+	static void PushLeft(RumblePlayer &player)
+	{
+		std::vector<int16_t> pcm(64, 0);
+		for(size_t i = 0; i < pcm.size(); i += 2)
+			pcm[i] = i % 4 ? 16000 : -16000;
+		for(int piece = 0; piece < 2; piece++)
+			player.PushHaptics(reinterpret_cast<const uint8_t *>(pcm.data()), pcm.size() * 2, 1);
+	}
+
+	void haptics_rumble_on_their_own_side_and_mix_with_the_games_rumble()
+	{
+		Motors motors;
+		const auto id = Attach(0x045e, 0x028e, &motors);
+		auto *manager = ControllerManager::GetInstance();
+		QTRY_VERIFY(manager->GetAvailableControllers().contains(static_cast<int>(id)));
+		auto *controller = manager->OpenController(static_cast<int>(id));
+		bool haptics = true;
+		RumblePlayer player([&] { return QList<RumblePlayer::Target>{{static_cast<int>(id), controller, haptics}}; });
+		QSignalSpy starting(&player, &RumblePlayer::MotorsStarting), stopped(&player, &RumblePlayer::MotorsStopped);
+
+		PushLeft(player);
+		QTRY_VERIFY(motors.left > 25000);
+		QVERIFY(motors.right > 0 && motors.right < motors.left);
+		QVERIFY(!starting.isEmpty());
+		// Fades by itself
+		QTRY_COMPARE(motors.left, Uint16(0));
+		QTRY_COMPARE(stopped.size(), 1);
+
+		player.SetConsoleRumble(0, 200);
+		QTRY_COMPARE(motors.right, Uint16(51400));
+		QCOMPARE(motors.left, Uint16(0));
+		player.SetIntensity(0.5f);
+		QTRY_COMPARE(motors.right, Uint16(25700));
+		player.SetIntensity(0);
+		QTRY_COMPARE(motors.right, Uint16(0));
+		player.SetConsoleRumble(0, 0);
+		player.SetIntensity(1);
+
+		// They play natively somewhere, so the motors leave them alone
+		haptics = false;
+		motors.most_left = 0;
+		PushLeft(player);
+		QTest::qWait(60);
+		QCOMPARE(motors.most_left, Uint16(0));
+		controller->Unref();
+		SDL_DetachVirtualJoystick(id);
+	}
+
+	void a_switch_controller_gets_hd_rumble_unless_the_game_rumbles()
+	{
+		Motors motors;
+		const auto id = Attach(0x057e, 0x2009, &motors);
+		auto *manager = ControllerManager::GetInstance();
+		QTRY_VERIFY(manager->GetAvailableControllers().contains(static_cast<int>(id)));
+		auto *controller = manager->OpenController(static_cast<int>(id));
+		QVERIFY(controller->HasHDRumble());
+		RumblePlayer player([&] { return QList<RumblePlayer::Target>{{static_cast<int>(id), controller, true}}; });
+
+		PushLeft(player);
+		QTRY_VERIFY(!motors.effects.empty());
+		QCOMPARE(motors.effects[0].size(), size_t(10));
+		QCOMPARE(motors.effects[0][0], uint8_t(0x10));
+		QVERIFY(motors.effects[0][3] > 0x80);
+		// The right side stays still, and at the end both do
+		QCOMPARE(motors.effects[0][9], uint8_t(0x40));
+		QTRY_VERIFY(motors.effects.back() == still);
+		QCOMPARE(motors.most_left, Uint16(0));
+
+		motors.effects.clear();
+		player.SetConsoleRumble(100, 0);
+		PushLeft(player);
+		QTRY_VERIFY(motors.left > 0);
+		QVERIFY(motors.effects.empty());
+		player.SetConsoleRumble(0, 0);
+		QTRY_COMPARE(motors.left, Uint16(0));
+
+		// One refused packet doesn't end it
+		motors.refuses = 1;
+		motors.most_left = 0;
+		PushLeft(player);
+		QTRY_VERIFY(motors.effects.size() > 1 && motors.effects.back() == still);
+		QCOMPARE(motors.refuses, 0);
+		QCOMPARE(motors.most_left, Uint16(0));
+
+		// The last packet is sent until it is taken, as the controller would play on otherwise
+		motors.effects.clear();
+		motors.takes_silence = false;
+		PushLeft(player);
+		QTRY_VERIFY(!motors.effects.empty());
+		QTest::qWait(600);
+		QVERIFY(motors.effects.back() != still);
+		motors.takes_silence = true;
+		QTRY_VERIFY(motors.effects.back() == still);
+		const size_t taken = motors.effects.size();
+		QTest::qWait(150);
+		QCOMPARE(motors.effects.size(), taken);
+		QCOMPARE(motors.most_left, Uint16(0));
+
+		// Also when the haptics are cut off
+		motors.effects.clear();
+		PushLeft(player);
+		QTRY_VERIFY(!motors.effects.empty());
+		motors.takes_silence = false;
+		player.Quiet({static_cast<int>(id), controller, true});
+		motors.takes_silence = true;
+		QTRY_VERIFY(motors.effects.back() == still);
+
+		// Several in a row do end it, and then it gets ordinary rumble
+		motors.takes_effects = false;
+		QElapsedTimer timer;
+		timer.start();
+		while(!motors.most_left && timer.elapsed() < 3000)
+		{
+			PushLeft(player);
+			QTest::qWait(20);
+		}
+		QVERIFY(motors.most_left > 0);
+
+		// Nothing plays after the end, not even what the console holds
+		motors.takes_effects = true;
+		player.SetConsoleRumble(200, 200);
+		QTRY_COMPARE(motors.left, Uint16(51400));
+		player.Stop();
+		QCOMPARE(motors.left, Uint16(0));
+		motors.most_left = 0;
+		player.SetConsoleRumble(100, 100);
+		PushLeft(player);
+		QTest::qWait(100);
+		QCOMPARE(motors.most_left, Uint16(0));
+		controller->Unref();
+		SDL_DetachVirtualJoystick(id);
+	}
+
+	void a_connection_that_never_takes_hd_rumble_gets_ordinary_rumble()
+	{
+		Motors motors;
+		motors.takes_effects = false;
+		const auto id = Attach(0x057e, 0x2009, &motors);
+		auto *manager = ControllerManager::GetInstance();
+		QTRY_VERIFY(manager->GetAvailableControllers().contains(static_cast<int>(id)));
+		auto *controller = manager->OpenController(static_cast<int>(id));
+		RumblePlayer player([&] { return QList<RumblePlayer::Target>{{static_cast<int>(id), controller, true}}; });
+		PushLeft(player);
+		QTRY_VERIFY(motors.most_left > 0);
+		controller->Unref();
+		SDL_DetachVirtualJoystick(id);
+	}
+
+	void a_dualsense_gets_its_haptics_back_when_rumble_ends()
+	{
+		Motors motors;
+		const auto id = Attach(0x054c, 0x0ce6, &motors);
+		auto *manager = ControllerManager::GetInstance();
+		QTRY_VERIFY(manager->GetAvailableControllers().contains(static_cast<int>(id)));
+		auto *controller = manager->OpenController(static_cast<int>(id));
+		QVERIFY(controller->IsDualSense());
+		motors.effects.clear();
+		controller->SetHapticRumble(0x8000, 0x4000, RumbleMix::duration_ms);
+		controller->SetHapticRumble(0, 0, RumbleMix::duration_ms);
+		QCOMPARE(motors.effects.size(), size_t(2));
+		QCOMPARE(motors.effects[0][3], uint8_t(0x80));
+		QCOMPARE(motors.effects[0][2], uint8_t(0x40));
+		QVERIFY(motors.effects[0][0] & 0x02);
+		// The bits that keep the motors to rumble are off
+		QCOMPARE(motors.effects[1][0] & 0x03, 0);
+		QCOMPARE(motors.effects[1][38] & 0x04, 0);
+
+		// What the patched SDL publishes about the triggers goes to the console
+		Press(controller, id, SDL_GAMEPAD_BUTTON_SOUTH);
+		QVERIFY(!controller->GetState().state().trigger_states);
+		SDL_SetNumberProperty(SDL_GetJoystickProperties(SDL_GetJoystickFromID(id)), "SDL.joystick.chiaki.trigger_state", 0x10000 | 5 << 8 | 2);
+		Press(controller, id, SDL_GAMEPAD_BUTTON_SOUTH);
+		QVERIFY(controller->GetState().state().trigger_states == (std::array<uint8_t, 2>{2, 5}));
+		controller->Unref();
+		SDL_DetachVirtualJoystick(id);
 	}
 
 	// Last, as buttons by position can't be turned off again

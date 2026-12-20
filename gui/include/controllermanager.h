@@ -4,6 +4,7 @@
 #define CHIAKI_CONTROLLERMANAGER_H
 
 #include "chiakitypes.h"
+#include "hapticrumble.h"
 
 #include <QObject>
 #include <QSet>
@@ -80,6 +81,8 @@ class Controller : public QObject
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 		void UpdateState(SDL_Event event);
 		void SetDualSenseRumble(uint8_t left, uint8_t right);
+		// What a DualSense says its triggers are doing, with SDL built with the trigger state patch
+		void ReadTriggerStates();
 		bool HandleButtonEvent(SDL_GamepadButtonEvent event);
 		bool HandleAxisEvent(SDL_GamepadAxisEvent event);
 		bool HandleSensorEvent(SDL_GamepadSensorEvent event);
@@ -131,7 +134,10 @@ class Controller : public QObject
 		void SetRumble(uint8_t left, uint8_t right);
 		void SetTriggerEffects(uint8_t type_left, const uint8_t *data_left, uint8_t type_right, const uint8_t *data_right);
 		void SetDualsenseMic(bool on);
-		void SetHapticRumble(uint16_t left, uint16_t right);
+		void SetHapticRumble(uint16_t left, uint16_t right, uint32_t duration_ms);
+		// A strength for each side, on the one controller whose packet is known; false when it wasn't sent
+		bool HasHDRumble();
+		bool SetHDRumble(const RumbleSides &sides);
 		// Bluetooth DualSense haptics through SDL built with the waveform patch (scripts/flatpak): turns
 		// waveform reports on or off, false when this SDL or controller can't; then sends one report
 		bool SetWaveformMode(bool enabled);
@@ -147,6 +153,7 @@ class Controller : public QObject
 		bool IsSteamVirtualUnmasked();
 		bool IsDualSenseEdge();
 		bool IsWireless();
+		bool IsWired();
 		bool HasMotionSensors();
 		bool HasTouchpad();
 		void resetMotionControls();

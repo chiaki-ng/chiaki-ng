@@ -15,6 +15,11 @@
 #include <QKeyEvent>
 #include <QTest>
 
+#include <array>
+#include <mutex>
+#include <span>
+#include <thread>
+
 #include <SDL3/SDL.h>
 
 #include <array>
@@ -155,6 +160,137 @@ class StreamSessionTest : public QObject
 				QCOMPARE(quit[0][0].value<ChiakiQuitReason>(), CHIAKI_QUIT_REASON_STOPPED);
 				QVERIFY(!session.GetConnected());
 			}
+		}
+
+		void HapticsAndRumbleReachAControllerWithoutHaptics()
+		{
+			struct Motors { std::atomic<uint16_t> left = 0, right = 0, most_left = 0; } motors;
+			SDL_VirtualJoystickDesc desc;
+			SDL_INIT_INTERFACE(&desc);
+			desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+			desc.vendor_id = 0x045e;
+			desc.product_id = 0x028e;
+			desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+			desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+			desc.name = "Pretend controller";
+			desc.userdata = &motors;
+			desc.Rumble = [](void *userdata, Uint16 left, Uint16 right) {
+				auto *motors = static_cast<Motors *>(userdata);
+				motors->left = left;
+				motors->most_left = std::max(motors->most_left.load(), left);
+				motors->right = right;
+				return true;
+			};
+			auto *manager = ControllerManager::GetInstance();
+			const auto id = SDL_AttachVirtualJoystick(&desc);
+			QVERIFY2(id, SDL_GetError());
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(static_cast<int>(id)));
+
+			Fixture f;
+			f.info.enable_dualsense = true;
+			f.info.rumble_haptics_intensity = RumbleHapticsIntensity::Normal;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.feed_back({controllers::SeatNumber::first(), controllers::Rumble{0, 200}});
+				std::array<int16_t, 64> haptics = {};
+				for(size_t i = 0; i < haptics.size(); i += 2)
+					haptics[i] = i % 4 ? 16000 : -16000;
+				for(int piece = 0; piece < 2; piece++)
+					link.feed_back({controllers::SeatNumber::first(), controllers::HapticAudio{std::as_bytes(std::span(haptics))}});
+			});
+			{
+				StreamSession session(f.info);
+				session.Start();
+				QTRY_VERIFY_WITH_TIMEOUT(motors.most_left > 1000 && motors.right == 51400, wait_ms);
+				QTRY_COMPARE(motors.left.load(), uint16_t(0));
+				QCOMPARE(motors.right.load(), uint16_t(51400));
+				// The motors stop at once, without waiting for the session to end
+				session.Stop();
+				QCOMPARE(motors.right.load(), uint16_t(0));
+				QTest::qWait(100);
+				QCOMPARE(motors.right.load(), uint16_t(0));
+			}
+			SDL_DetachVirtualJoystick(id);
+		}
+
+		void BluetoothHapticsStepAsideForRumble()
+		{
+			// The modes, the last waveform report and the motors of a DualSense on a patched SDL
+			struct Pad { std::mutex mutex; std::vector<uint8_t> modes; std::vector<uint8_t> report; int motors = 0; } pad;
+			SDL_VirtualJoystickDesc desc;
+			SDL_INIT_INTERFACE(&desc);
+			desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+			desc.vendor_id = 0x054c;
+			desc.product_id = 0x0ce6;
+			desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+			desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+			desc.name = "Pretend DualSense";
+			desc.userdata = &pad;
+			desc.SendEffect = [](void *userdata, const void *data, int size) {
+				auto *pad = static_cast<Pad *>(userdata);
+				const auto *bytes = static_cast<const uint8_t *>(data);
+				std::lock_guard lock(pad->mutex);
+				const auto command = DualSenseWave::Command(0);
+				if(size == static_cast<int>(command.size()) && !memcmp(data, command.data(), 4))
+					pad->modes.push_back(bytes[4]);
+				else if(size == static_cast<int>(std::tuple_size_v<DualSenseWave::Report>))
+					pad->report.assign(bytes, bytes + size);
+				else if(size > 4)
+					pad->motors = bytes[2] | bytes[3];
+				return true;
+			};
+			auto *manager = ControllerManager::GetInstance();
+			const auto id = SDL_AttachVirtualJoystick(&desc);
+			QVERIFY2(id, SDL_GetError());
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(static_cast<int>(id)));
+			const auto modes = [&] { std::lock_guard lock(pad.mutex); return pad.modes; };
+			const auto motors = [&] { std::lock_guard lock(pad.mutex); return pad.motors; };
+			// A sample of the last report
+			const auto sample = [&] { std::lock_guard lock(pad.mutex); return pad.report.empty() ? 0 : int(int8_t(pad.report[12])); };
+			std::atomic<int> step = 0;
+			const auto wait_for = [&step](int wanted) { while(step.load() < wanted) std::this_thread::sleep_for(std::chrono::milliseconds(5)); };
+
+			Fixture f;
+			f.info.enable_dualsense = true;
+			f.info.haptic_override = 1.0f;
+			const auto play_haptics = [](ScriptedLink &link) {
+				std::array<int16_t, 64> haptics;
+				haptics.fill(20000);
+				for(int piece = 0; piece < 8; piece++)
+					link.feed_back({controllers::SeatNumber::first(), controllers::HapticAudio{std::as_bytes(std::span(haptics))}});
+			};
+			f.link->then([&](ScriptedLink &link) {
+				link.connect();
+				wait_for(1);
+				play_haptics(link);
+				wait_for(2);
+				link.feed_back({controllers::SeatNumber::first(), controllers::HapticIntensity{controllers::FeedbackIntensity::medium}});
+				play_haptics(link);
+				wait_for(3);
+				link.feed_back({controllers::SeatNumber::first(), controllers::Rumble{100, 100}});
+				wait_for(4);
+				link.feed_back({controllers::SeatNumber::first(), controllers::Rumble{0, 0}});
+			});
+			{
+				StreamSession session(f.info);
+				session.Start();
+				// Asked whether it can, then told to
+				QTRY_COMPARE_WITH_TIMEOUT(modes(), (std::vector<uint8_t>{0, 1}), wait_ms);
+				step = 1;
+				QTRY_COMPARE_WITH_TIMEOUT(sample(), 20000 / 256, wait_ms);
+				step = 2;
+				// The console's weaker setting makes the same haptics weaker
+				QTRY_COMPARE_WITH_TIMEOUT(sample(), 10000 / 256, wait_ms);
+				step = 3;
+				QTRY_COMPARE_WITH_TIMEOUT(modes(), (std::vector<uint8_t>{0, 1, 2}), wait_ms);
+				QTRY_VERIFY_WITH_TIMEOUT(motors() != 0, wait_ms);
+				step = 4;
+				QTRY_COMPARE_WITH_TIMEOUT(modes(), (std::vector<uint8_t>{0, 1, 2, 0, 1}), wait_ms);
+				QCOMPARE(motors(), 0);
+				session.Stop();
+				QCOMPARE(modes(), (std::vector<uint8_t>{0, 1, 2, 0, 1, 2}));
+			}
+			SDL_DetachVirtualJoystick(id);
 		}
 
 		void DeletingARunningSessionEndsIt()

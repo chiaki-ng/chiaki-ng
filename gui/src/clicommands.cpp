@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <clicommands.h>
+#include <consoleaddresses.h>
 #include <corelibrary.h>
 #include <discoverymanager.h>
 #include <settings.h>
@@ -61,7 +62,13 @@ namespace
 				for(const auto &console : view.nearby)
 				{
 					const auto seen = console->last_address();
-					if(!seen || QString::fromStdString(seen->text()) != address || !Answering(console->presence()))
+					if(!seen || !Answering(console->presence()))
+						continue;
+					// For a console saved by name the core gives the name
+					if(seen->is_name() && !addresses)
+						addresses = FindConsoleAddresses(stop.token());
+					const QString at = seen->is_name() ? addresses->value(CoreLibrary::MacOf(*console).ToString()) : QString::fromStdString(seen->text());
+					if(at != address)
 						continue;
 					found = console;
 					stop.request_stop();
@@ -73,6 +80,7 @@ namespace
 
 		private:
 			QString address;
+			std::optional<QHash<QString, QString>> addresses;
 			platform::StopSource &stop;
 	};
 

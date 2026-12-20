@@ -510,6 +510,7 @@ void Controller::UpdateState(SDL_Event event)
 			return;
 
 	}
+	ReadTriggerStates();
 	emit StateChanged();
 	manager->moved = true;
 }
@@ -834,6 +835,14 @@ void Controller::SetDualSenseRumble(uint8_t left, uint8_t right)
 		return;
 	DS5EffectsState_t state;
 	SDL_zero(state);
+	if(!left && !right)
+	{
+		// Without the rumble bits the motors go back to playing the controller's haptics
+		state.rgucUnknown1[4] = manager->GetDualSenseIntensity();
+		state.ucEnableBits2 |= 0x40;
+		SDL_SendGamepadEffect(controller, &state, sizeof(state));
+		return;
+	}
 	// Match SDL's DualSense driver: the Edge and firmware 0 (often all that is read over
 	// Bluetooth) take the current rumble bits, which newer firmware needs to rumble at all
 	if(!is_dualsense_edge && firmware_version != 0 && firmware_version < 0x0224)
@@ -854,6 +863,18 @@ void Controller::SetDualSenseRumble(uint8_t left, uint8_t right)
 	SDL_SendGamepadEffect(controller, &state, sizeof(state));
 #endif
 }
+
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+void Controller::ReadTriggerStates()
+{
+	if(!is_dualsense && !is_dualsense_edge)
+		return;
+	// Without the patch there is no such property, and the console works the states out by itself
+	const Sint64 states = SDL_GetNumberProperty(SDL_GetGamepadProperties(controller), "SDL.joystick.chiaki.trigger_state", 0);
+	if(states & 0x10000)
+		state.state().trigger_states = {static_cast<uint8_t>(states), static_cast<uint8_t>(states >> 8)};
+}
+#endif
 
 void Controller::SetRumble(uint8_t left, uint8_t right)
 {
@@ -961,7 +982,7 @@ bool Controller::SendWaveform(const uint8_t *report, size_t size)
 #endif
 }
 
-void Controller::SetHapticRumble(uint16_t left, uint16_t right)
+void Controller::SetHapticRumble(uint16_t left, uint16_t right, uint32_t duration_ms)
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	if(!controller)
@@ -969,7 +990,37 @@ void Controller::SetHapticRumble(uint16_t left, uint16_t right)
 	if(is_dualsense || is_dualsense_edge)
 		SetDualSenseRumble(left >> 8, right >> 8);
 	else
-		SDL_RumbleGamepad(controller, left, right, 5000);
+		SDL_RumbleGamepad(controller, left, right, duration_ms);
+#endif
+}
+
+bool Controller::HasHDRumble()
+{
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	return controller && SDL_GetGamepadType(controller) == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+		&& SDL_GetBooleanProperty(SDL_GetGamepadProperties(controller), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
+#else
+	return false;
+#endif
+}
+
+bool Controller::SetHDRumble(const RumbleSides &sides)
+{
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	const auto packet = SwitchRumble::PackSides(sides);
+	return controller && SDL_SendGamepadEffect(controller, packet.data(), static_cast<int>(packet.size()));
+#else
+	(void)sides;
+	return false;
+#endif
+}
+
+bool Controller::IsWired()
+{
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	return controller && SDL_GetGamepadConnectionState(controller) == SDL_JOYSTICK_CONNECTION_WIRED;
+#else
+	return false;
 #endif
 }
 
