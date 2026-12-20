@@ -19,10 +19,16 @@ tri_option(CHIAKI_DUALSENSE_BT_HAPTICS "DualSense haptics over Bluetooth, which 
 option(CHIAKI_ENABLE_STEAM_SHORTCUT "Add ability to create Steam shortcut" ON)
 tri_option(CHIAKI_USE_SYSTEM_CURL "Use system-provided curl instead of submodule. Has to be built with experimental WebSocket support!" OFF)
 
-set(CHIAKI_VERSION_MAJOR 1)
-set(CHIAKI_VERSION_MINOR 10)
-set(CHIAKI_VERSION_PATCH 1)
-set(CHIAKI_VERSION ${CHIAKI_VERSION_MAJOR}.${CHIAKI_VERSION_MINOR}.${CHIAKI_VERSION_PATCH})
+set(CHIAKI_VERSION_MAJOR 2)
+set(CHIAKI_VERSION_MINOR 0)
+set(CHIAKI_VERSION_PATCH 0)
+# Shown after the version, as in the macOS app; empty for a final release
+set(CHIAKI_VERSION_TAG "beta")
+set(CHIAKI_VERSION_NUMBER ${CHIAKI_VERSION_MAJOR}.${CHIAKI_VERSION_MINOR}.${CHIAKI_VERSION_PATCH})
+set(CHIAKI_VERSION ${CHIAKI_VERSION_NUMBER})
+if(CHIAKI_VERSION_TAG)
+	string(APPEND CHIAKI_VERSION "-${CHIAKI_VERSION_TAG}")
+endif()
 
 set(CPACK_PACKAGE_NAME "chiaki-ng")
 set(CPACK_PACKAGE_DESCRIPTION "Open Source PlayStation Remote Play client for Linux, Mac, and Windows")

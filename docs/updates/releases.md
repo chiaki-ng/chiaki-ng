@@ -75,6 +75,20 @@ In order to update your already installed `chiaki-ng` to the newest version, eit
 
 ## Releases (Newest First)
 
+### 2.0.0-beta
+
+- Add a new console library with your games, trophies and invitations, and continue your last game on a PS5 right from its card
+- Sign in to PlayStation with a QR code, which also registers your consoles for you
+- Add several PlayStation accounts and change between them on the account page, each with its own consoles, games, trophies and invitations; profiles still keep separate settings
+- Play together on one console: up to three others can join a stream from its menu, each with their own controller (or the keyboard), account, rumble, motion and settings
+- Read and answer PlayStation messages, see friends and invite them to your game from the stream menu, and get alerts for new messages and invitations, also over a stream
+- Talk with friends in a PlayStation party on the device you stream with, from the notifications and the stream menu, also without a stream
+- Play DualSense haptics over Bluetooth, and change controller buttons, gyro and touch on a picture of your controller
+- Show stream statistics with HDR measurements, and ask for HDR when the screen can show it
+- Use the whole app with a controller, with an on-screen keyboard for typing
+- Run on Intel and Apple Silicon Macs with macOS 12 or later from one universal app
+- Move to the new chiaki-ng core and SDL3, and use one icon style on every system
+
 ### 1.10.1
 
 - Fix controller buttons that could stop working or stay held mid-stream, and get adaptive trigger effects from more PS5 games

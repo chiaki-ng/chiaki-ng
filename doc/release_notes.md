@@ -48,22 +48,19 @@ For flatpak, you can run with `--env=SDL_AUDIODRIVER=pulse` to use pulse instead
 
 ## Updates
 
-### v1.10.1
+### v2.0.0-beta
 
-This release provides the following improvements:
+This is a beta of chiaki-ng 2.0. It provides the following improvements:
 
+- add a new console library with your games, trophies and invitations, and continue your last game on a PS5 right from its card
+- sign in to PlayStation with a QR code, which also registers your consoles for you
 - add several PlayStation accounts and change between them on the account page, each with its own consoles, games, trophies and invitations; profiles still keep separate settings
-- fix controller buttons that could stop working or stay held mid-stream, and get adaptive trigger effects from more PS5 games
-- improve stream stability: recover from a lost keyframe instead of freezing, keep PSN connections open through bad packets, resend more lost packets, and fix dropped frames after packet loss
-- add direct frame mapping (on by default) along with frame pacing and renderer fixes, and fix crashes when a session ends or the video queue resets and a VRAM leak while the session is locked
-- bring back Vulkan as the default renderer on macOS, which brings back HDR, with MoltenVK 1.4.2; the macOS app is now signed and notarized, so it opens without a security exception, and it no longer freezes when you quit during a stream
-- keep DualSense rumble working after switching between Bluetooth and USB, start wired haptics as soon as the controller's audio device appears, and keep haptics in step after network stalls
-- fix the microphone cutting out, mostly with quieter mics, and resend each mic frame in the next two packets
-- fix the AppImage crashing at PSN login on distros with a different NSS version and make it use its own SDL3
-- resend the wakeup while the console wakes, fix UPnP discovery, connecting by ports and renaming consoles, and recover incomplete certificate chains for PSN
-- stop writing the login PIN to the session log
 - play together on one console: up to three others can join a stream from its menu, each with their own controller (or the keyboard), account, rumble, motion and settings
 - read and answer PlayStation messages, see friends and invite them to your game from the stream menu, and get alerts for new messages and invitations, also over a stream
 - talk with friends in a PlayStation party on the device you stream with, from the notifications and the stream menu, also without a stream
-- update libplacebo, SDL, curl and other libraries, move every package to FFmpeg 9.0.2, and move the Flatpak to KDE runtime 6.11 and the AppImages to Qt 6.9.3
+- play DualSense haptics over Bluetooth, and change controller buttons, gyro and touch on a picture of your controller
+- show stream statistics with HDR measurements, and ask for HDR when the screen can show it
+- use the whole app with a controller, with an on-screen keyboard for typing
+- run on Intel and Apple Silicon Macs with macOS 12 or later from one universal app
+- move to the new chiaki-ng core and SDL3, and use one icon style on every system
 
