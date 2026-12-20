@@ -34,7 +34,8 @@ set(CPACK_DEBIAN_PACKAGE_DESCRIPTION ${CPACK_PACKAGE_DESCRIPTION})
 set(CPACK_DEBIAN_PACKAGE_SECTION "games")
 include(CPack)
 
-if(APPLE)
+# With CHIAKI_MACOS_DEPS the toolchain file has set the target already
+if(APPLE AND NOT CHIAKI_MACOS_DEPS)
 	if(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
 		# The app bundles Homebrew's libraries, which are built for the macOS they were installed on,
 		# so the app can't run on anything older than the build machine's macOS; say so in Info.plist

@@ -4,7 +4,8 @@
 - GPU or integrated graphics supporting Vulkan 1.2 or higher
 
 ### MacOS
-- macOS 15 (Sequoia) or later on Apple Silicon (arm64)
+- macOS 12 (Monterey) or later, on an Intel or Apple Silicon Mac
+- On Apple Silicon with macOS 26 (Tahoe) or later you can use the App Store app instead <!-- MAINTAINER: the App Store link is missing here -->
 
 ### Linux Flatpak
 - pipewire
@@ -24,8 +25,7 @@
   ```
   brew install --cask streetpea/streetpea/chiaki-ng
   ```
-- Attached releases for Apple Silicon (arm64) only
-- Intel macOS (x86_64/amd64) release, weekly, and manual builds are no longer produced, and pull requests are no longer tested on Intel macOS.
+- One attached release (universal) for Intel and Apple Silicon Macs
 
 ### Windows:
 - winget

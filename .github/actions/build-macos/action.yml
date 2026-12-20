@@ -1,0 +1,55 @@
+name: Build the universal chiaki-ng for macOS
+description: Builds chiaki-ng.app, unsigned, for Apple Silicon and Intel from the checked out sources, on an arm64 runner
+
+runs:
+  using: composite
+  steps:
+    - name: Choose Xcode
+      shell: bash
+      # Its SDK is the newest one that Qt 6.9 supports
+      run: echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+
+    # Tools only: no library of Homebrew gets into the app
+    - name: Install the build tools
+      shell: bash
+      run: |
+        for tool in cmake ninja meson nasm; do
+          command -v "$tool" > /dev/null || brew install "$tool"
+        done
+        command -v pkg-config > /dev/null || brew install pkgconf
+
+    - name: Get the libraries built before
+      id: libraries
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          macos-deps
+          !macos-deps/dl
+          !macos-deps/src
+          !macos-deps/log
+        key: macos-universal-deps-xcode16.4-${{ hashFiles('scripts/macos/build-deps.sh', 'scripts/macos/libcxx-abi-test.sh', 'scripts/macos/libcxx-abi-test/*', 'scripts/build-sdl3.sh', 'scripts/flatpak/sdl3-*.patch') }}
+        # The script builds again only what has changed since
+        restore-keys: macos-universal-deps-xcode16.4-
+
+    - name: Build the libraries
+      shell: bash
+      run: scripts/macos/build-deps.sh macos-deps
+
+    # Before the app is built, so that they are kept if that fails
+    - name: Keep the libraries
+      if: steps.libraries.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          macos-deps
+          !macos-deps/dl
+          !macos-deps/src
+          !macos-deps/log
+        key: ${{ steps.libraries.outputs.cache-primary-key }}
+
+    - name: Build chiaki-ng
+      shell: bash
+      run: |
+        scripts/macos/build-universal.sh macos-deps build-macos
+        rm -rf chiaki-ng.app
+        mv build-macos/chiaki-ng.app chiaki-ng.app

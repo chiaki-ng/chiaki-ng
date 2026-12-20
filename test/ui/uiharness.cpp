@@ -489,7 +489,14 @@ int main(int argc, char **argv)
 	QApplication app(argc, argv);
 #ifdef Q_OS_MACOS
 	// The offscreen platform would ask for OpenGL, which it can't make here
-	QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+	QSGRendererInterface::GraphicsApi graphics = QSGRendererInterface::Metal;
+#if QT_VERSION < QT_VERSION_CHECK(6, 10, 0)
+	// This Qt's Metal crashes on a window of the offscreen platform. Only OpenGL's menu and dialogs have
+	// one, so these are driven without being drawn
+	if(arguments.contains("--opengl"))
+		graphics = QSGRendererInterface::Null;
+#endif
+	QQuickWindow::setGraphicsApi(graphics);
 #endif
 
 	QCommandLineParser parser;

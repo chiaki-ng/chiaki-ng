@@ -166,3 +166,33 @@
     ``` bash
     flatpak --user install chiaki-ng-diy io.github.streetpea.Chiaki4deck
     ```
+
+## Building the macOS App for Intel and Apple Silicon
+
+The macOS download is one app for Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. It is built on an Apple Silicon Mac with Xcode. Homebrew's libraries only run on the macOS they were built for, so it uses none of them, only these tools:
+
+``` bash
+brew install cmake ninja meson nasm pkgconf
+```
+
+1. Build the libraries. This downloads about 1 GB and takes a while; they are kept in the folder, and only what changed is built again
+
+    ``` bash
+    scripts/macos/build-deps.sh ~/chiaki-ng-macos-deps
+    ```
+
+2. Build the app, which ends up in `build-macos/chiaki-ng.app`
+
+    ``` bash
+    scripts/macos/build-universal.sh ~/chiaki-ng-macos-deps build-macos
+    ```
+
+    With `TESTS=1` in front, the tests are built and run too, for Intel as well if Rosetta is installed.
+
+3. Sign it for this Mac
+
+    ``` bash
+    codesign --force --entitlements gui/entitlements.xml --deep --sign - build-macos/chiaki-ng.app
+    ```
+
+For an app that only has to run on your own Mac, Homebrew's libraries are quicker: install them and run `cmake` without these scripts.

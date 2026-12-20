@@ -9,7 +9,8 @@ QtObject {
     required property Item view
     // Whether the stream's screen is up at all
     property bool active: false
-    property StreamLayer top: null
+    // A StreamLayer, which names this type itself: Qt 6.9 doesn't load two types that name each other
+    property QtObject top: null
     property var all: []
     property int opened: 0
     property bool held: false

@@ -38,7 +38,7 @@
 
 === "MacOS via Brew"
 
-    Requires macOS 15 (Sequoia) or later on Apple Silicon.
+    Requires macOS 12 (Monterey) or later, on an Intel or Apple Silicon Mac. On Apple Silicon with macOS 26 (Tahoe) or later you can use the App Store app instead. <!-- MAINTAINER: the App Store link is missing here -->
 
     1. Install with the following command in the terminal
 
@@ -48,7 +48,7 @@
 
 === "MacOS/Windows/Linux Appimage Package"
 
-    1. Download the appopriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the Apple Silicon `-arm64` package, which requires macOS 15 (Sequoia) or later; Intel `-amd64`/`-x86_64` packages are no longer built)
+    1. Download the appopriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you can use the App Store app instead <!-- MAINTAINER: the App Store link is missing here -->)
 
 ## If `chiaki-ng` Doesn't Open or Shows a Blank Window
 
