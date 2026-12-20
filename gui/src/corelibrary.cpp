@@ -179,9 +179,9 @@ class SettingsRecords final : public CoreRecords
 				const std::lock_guard lock(known_sign_in_mutex);
 				known_sign_in = known;
 			}
-			OnSettingsThread([settings = settings, sign_in] {
-				// Signed out while this was on its way
-				if(settings->GetPsnAccountId().isEmpty() && settings->GetPsnRefreshToken().isEmpty())
+			OnSettingsThread([settings = settings, signed_out = signed_out, sign_in] {
+				// A renewal that was on its way while the user signed out
+				if(signed_out->load())
 					return;
 				const QString expiry = QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(settings->GetTimeFormat());
 				settings->SetPsnDeviceId(sign_in.device_id);
@@ -189,8 +189,17 @@ class SettingsRecords final : public CoreRecords
 				settings->SetPsnAuthToken(sign_in.token);
 				settings->SetPsnRefreshToken(sign_in.refresh_token);
 				settings->SetPsnAuthTokenExpiry(expiry);
+				// The first sign-in. With another account these belong to whoever signs in, who says so afterwards
+				if(settings->GetPsnAccountId().isEmpty())
+				{
+					settings->SetPsnOnlineId(sign_in.online_id);
+					settings->SetPsnAccountId(QByteArray(reinterpret_cast<const char *>(AccountId{sign_in.account}.bytes().data()), sizeof(quint64)).toBase64());
+				}
 			});
 		}
+
+		// After signing out nothing the core still saves counts, until somebody signs in
+		void SetSignedOut(bool signed_out) { this->signed_out->store(signed_out); }
 
 		// What the core last had of the sign-in, to tell its own saves from a new login
 		std::optional<StoredSignIn> KnownSignIn()
@@ -243,6 +252,7 @@ class SettingsRecords final : public CoreRecords
 		QList<StoredConsole> unsaved_consoles;
 		std::mutex known_sign_in_mutex;
 		std::optional<StoredSignIn> known_sign_in;
+		std::shared_ptr<std::atomic<bool>> signed_out = std::make_shared<std::atomic<bool>>(false);
 		std::shared_ptr<std::atomic<int>> pending_saves = std::make_shared<std::atomic<int>>(0);
 };
 
@@ -410,6 +420,23 @@ std::shared_ptr<users::PsUser> CoreLibrary::PsnUser()
 	return nullptr;
 }
 
+void CoreLibrary::SignInStarts()
+{
+	records->SetSignedOut(false);
+}
+
+void CoreLibrary::SignOut()
+{
+	records->SetSignedOut(true);
+	settings->SetPsnRefreshToken(QString());
+	settings->SetPsnAuthToken(QString());
+	settings->SetPsnAuthTokenExpiry(QString());
+	settings->SetPsnAccountId(QString());
+	settings->SetPsnOnlineId(QString());
+	settings->ClearPsnAppAccess();
+	ReloadSignIn();
+}
+
 void CoreLibrary::ReloadSignIn()
 {
 	if(!IsOpen())
@@ -446,6 +473,9 @@ void CoreLibrary::ReloadSignIn()
 			qCWarning(chiakiGui) << "The core could not sign out";
 	}
 	records->NoteSignIn(signed_in);
+	// Signed in without the core, through the web page
+	if(signed_in)
+		records->SetSignedOut(false);
 	if(!chiaki->users().welcome_back())
 		qCCritical(chiakiGui) << "The core could not read saved users";
 	// Hosts with no recorded account follow the profile's account

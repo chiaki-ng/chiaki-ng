@@ -42,6 +42,8 @@ DialogView {
         DialogTabs {
             id: bar
             dialog: dialog
+            anchors.leftMargin: dialog.side
+            anchors.rightMargin: dialog.side
             names: [qsTr("Gamut Mapping 1"), qsTr("Gamut Mapping 2"), qsTr("Tone-mapping 1"), qsTr("Tone-mapping 2"), qsTr("Tone-mapping 3")]
         }
 

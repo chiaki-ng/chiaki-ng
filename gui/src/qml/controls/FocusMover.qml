@@ -51,6 +51,15 @@ Item {
         return null;
     }
 
+    // The view that scrolls a control up and down
+    function scrollerOf(item) {
+        for (let p = item.parent; p && p !== scope; p = p.parent) {
+            if (p.flick && p.contentY !== undefined && p.contentHeight > p.height)
+                return p;
+        }
+        return null;
+    }
+
     function rectOf(item, container = area) {
         return item.mapToItem(container, 0, 0, item.width, item.height);
     }
@@ -109,7 +118,12 @@ Item {
             else if (around !== group && !boxes.some(box => box.group === around))
                 boxes.push({ group: around, rect: rectOf(around) });
         }
-        const next = pick(group ? rectOf(group) : here, boxes, key, here);
+        const start = group ? rectOf(group) : here;
+        // What scrolls with the control comes first: while it moves, a button beside the scrolling part can be
+        // nearer for a moment
+        const view = key === Qt.Key_Up || key === Qt.Key_Down ? scrollerOf(from) : null;
+        const next = (view && pick(start, boxes.filter(box => scrollerOf(box.item ?? box.group) === view), key, here))
+            || pick(start, boxes, key, here);
         if (!next)
             return false;
         return take(next.item ?? enter(next.group, others, here));

@@ -8,6 +8,7 @@ class SystemdInhibit : public QObject
 
 public:
     SystemdInhibit(const QString &who, const QString &why, const QString &what, const QString &mode, QObject *parent = nullptr);
+    ~SystemdInhibit() override;
 
     void inhibit();
     void simulateUserActivity();
@@ -26,4 +27,7 @@ private:
     QString what;
     QString mode;
     int fd = -1;
+    // The answer can come after it isn't wanted any more
+    bool wanted = false;
+    bool asked = false;
 };

@@ -19,6 +19,8 @@ class StreamLifecycle
 			Nothing,
 			// Stream from the same console again
 			Again,
+			// The same after the computer slept, when the network may not be back yet
+			Resume,
 			// Close the app, at once or when nobody dismissed the notice
 			Quit,
 			QuitAfterNotice
@@ -52,6 +54,8 @@ class StreamLifecycle
 		bool RestartWithSaved();
 		// Whether another stream follows the one that ends
 		bool StreamsAgain() const { return restarting || resuming; }
+		// Whether it may start at this moment, which one that waits for the computer to wake may not
+		bool StartsNow() const { return restarting || (resuming && awake); }
 		// The next stream exists
 		void Started();
 		void Connected(QObject *settings);
@@ -60,8 +64,11 @@ class StreamLifecycle
 		Close CloseRequested(bool running, bool connected, OnClose setting);
 		void Sleep(bool running);
 		// Whether to stream again now. One that is still ending does it when it has.
+		// The system can say several times that it is awake, and only the first counts.
 		bool Wake(bool running);
 		void NoticeShown() { message = Message::Notice; }
+		// The app closes once the stream has ended, whatever is left to read, or at once when it takes too long
+		void Leave(bool at_once = false);
 		Next Ended(bool was_connected, bool failed, bool only_registered);
 		// No stream came of it, and the player is told
 		void Failed();
@@ -82,6 +89,10 @@ class StreamLifecycle
 		bool restarting = false;
 		bool resuming = false;
 		bool awake = false;
+		// The player ended the stream, which may still take a moment
+		bool stopped = false;
+		bool leaving = false;
+		bool leaves_at_once = false;
 		bool last_connected = false;
 		// Whether the last session only registered a console, with no stream to quit after
 		bool registered = false;

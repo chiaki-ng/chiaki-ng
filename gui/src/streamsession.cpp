@@ -41,6 +41,7 @@ using controllers::AccelZero;
 // The DualSense effect that leaves a trigger loose
 static constexpr uint8_t trigger_released = 0x05;
 #define STEAMDECK_HAPTIC_PACKETS_PER_ANALYSIS 4 // send packets every interval * packets per analysis
+#define STEAMDECK_HAPTIC_QUEUE_MAX (3 * STEAMDECK_HAPTIC_PACKETS_PER_ANALYSIS)
 #define STEAMDECK_HAPTIC_SAMPLING_RATE 3000
 // DualShock4 touchpad is 1920 x 942
 #define PS4_TOUCHPAD_MAX_X 1920.0f
@@ -161,6 +162,11 @@ class SdeckHapticsWorker : public QObject
 		{
 			if(!running)
 				return;
+			// As many are played as arrive, so what piles up once would delay everything after it
+			while(sdeck_hapticl.size() >= STEAMDECK_HAPTIC_QUEUE_MAX)
+				sdeck_hapticl.dequeue();
+			while(sdeck_hapticr.size() >= STEAMDECK_HAPTIC_QUEUE_MAX)
+				sdeck_hapticr.dequeue();
 			sdeck_hapticl.enqueue(packetl);
 			sdeck_hapticr.enqueue(packetr);
 		}
@@ -738,7 +744,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			}
 		}
 	});
+	connect(ControllerManager::GetInstance(), &ControllerManager::AudioOutputDeviceAdded, this, &StreamSession::ReturnToChosenAudioOut);
+	connect(ControllerManager::GetInstance(), &ControllerManager::AudioInputDeviceAdded, this, &StreamSession::ReturnToChosenMic);
+	connect(ControllerManager::GetInstance(), &ControllerManager::AudioDeviceRemoved, this, &StreamSession::AudioDeviceRemoved);
 	connect(this, &StreamSession::DualSenseIntensityChanged, ControllerManager::GetInstance(), &ControllerManager::SetDualSenseIntensity);
+	// What the last console asked for isn't for this one
+	ControllerManager::GetInstance()->SetDualSenseIntensity(0x00);
 	ControllerManager::SetButtonsByPos(connect_info.buttons_by_pos);
 #endif
 #if CHIAKI_GUI_ENABLE_SETSU
@@ -1169,8 +1180,8 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 	// left button with move => touchpad gesture, otherwise ignore
 	if (event->buttons() == Qt::LeftButton)
 	{
-		float x = std::clamp(0.0, event->scenePosition().x(), width);
-		float y = std::clamp(0.0, event->scenePosition().y(), height);
+		float x = std::clamp(event->scenePosition().x(), 0.0, width);
+		float y = std::clamp(event->scenePosition().y(), 0.0, height);
 		float psx = x * (PS_TOUCHPAD_MAX_X / width);
 		float psy = y * (PS_TOUCHPAD_MAX_Y / height);
 		// if touch id is set, move, otherwise start
@@ -1291,8 +1302,33 @@ void StreamSession::ReleaseTypedKeys()
 void StreamSession::ReleaseKeys()
 {
 	ReleaseTypedKeys();
+	ForgetKeys();
+	SendFeedbackState();
+}
+
+void StreamSession::ForgetKeys()
+{
 	keyboard_state.set_idle();
 	keyboard_sticks = {};
+	mouse_touch_id = -1;
+}
+
+void StreamSession::ReleaseTouches()
+{
+	touch_state.set_idle();
+	touch_tracker.clear();
+	SendFeedbackState();
+}
+
+void StreamSession::BlockInput(bool block)
+{
+	input_block = block ? 1 : 2;
+	if(block)
+	{
+		ReleaseTypedKeys();
+		// Fingers are lifted unseen meanwhile
+		ReleaseTouches();
+	}
 	SendFeedbackState();
 }
 
@@ -1432,13 +1468,14 @@ void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal heig
 		switch (touchPoint.state())
 		{
 			//skip unchanged touchpoints
+			case QEventPoint::State::Unknown:
 			case QEventPoint::State::Stationary:
 				continue;
 			case QEventPoint::State::Pressed:
 			case QEventPoint::State::Updated:
 			{
-				float norm_x = std::clamp(0.0, touchPoint.scenePosition().x() / width, 1.0);
-				float norm_y = std::clamp(0.0, touchPoint.scenePosition().y() / height, 1.0);
+				float norm_x = std::clamp(touchPoint.scenePosition().x() / width, 0.0, 1.0);
+				float norm_y = std::clamp(touchPoint.scenePosition().y() / height, 0.0, 1.0);
 
 				// Touching edges of screen is a touchpad click
 				if(norm_x <= 0.05 || norm_x >= 0.95 || norm_y <= 0.05 || norm_y >= 0.95)
@@ -1578,6 +1615,7 @@ void StreamSession::HandleDpadTouchEvent(ChiakiControllerState *state, bool plac
 void StreamSession::UpdateGamepads()
 {
 #if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	bool dualsense_left = false;
 	for(auto controller_id : controllers.keys())
 	{
 		auto controller = controllers[controller_id];
@@ -1587,10 +1625,7 @@ void StreamSession::UpdateGamepads()
 			controllers.remove(controller_id);
 			stick_inputs.remove(controller_id);
 			rumble_player->Forget(controller_id);
-			if (controller->IsDualSense() || controller->IsDualSenseEdge())
-			{
-				DisconnectHaptics();
-			}
+			dualsense_left = dualsense_left || controller->IsDualSense() || controller->IsDualSenseEdge();
 			if (controller_id == waveform_controller)
 				StopWaveform();
 			if (!controller->IsHandheld() && !controller->IsSteamVirtualUnmasked())
@@ -1602,6 +1637,15 @@ void StreamSession::UpdateGamepads()
 	}
 
 	UpdateTunings();
+
+	if(dualsense_left)
+	{
+		// The haptics may have been its own, or those of another one that stays
+		if(haptics_output.IsOpen() && !HapticRoute::TakesDevice(HapticPads(), haptics_name))
+			DisconnectHaptics();
+		if(!haptics_output.IsOpen())
+			QMetaObject::invokeMethod(this, &StreamSession::WaitHaptics, Qt::QueuedConnection);
+	}
 
 	const auto available_controllers = ControllerManager::GetInstance()->GetAvailableControllers();
 	for(auto controller_id : available_controllers)
@@ -1759,8 +1803,7 @@ void StreamSession::DpadSendFeedbackState()
 		else
 		{
 			state.set_idle();
-			keyboard_state.set_idle();
-			keyboard_sticks = {};
+			ForgetKeys();
 		}
 	}
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
@@ -1812,8 +1855,7 @@ void StreamSession::SendFeedbackState()
 		else
 		{
 			state.set_idle();
-			keyboard_state.set_idle();
-			keyboard_sticks = {};
+			ForgetKeys();
 		}
 	}
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
@@ -1864,19 +1906,14 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 	if(!audio_out.Open(options))
 	{
 		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Audio Output Device '%s': %s", qPrintable(audio_out_device_name), SDL_GetError());
-		if(audio_out_device_name.isEmpty())
-			return;
-		audio_out_device_name.clear();
-		options.name.clear();
-		if(!audio_out.Open(options))
+		if(!options.name.isEmpty())
 		{
-			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open default Audio Output Device: %s", SDL_GetError());
-			return;
+			options.name.clear();
+			if(!audio_out.Open(options))
+				CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open default Audio Output Device: %s", SDL_GetError());
 		}
 	}
 	audio_out_options = options;
-	if(audio_out_device_name.isEmpty())
-		audio_out_device_name = "Auto";
 
 	{
 		QMutexLocker locker(&audio_out_ring_mutex);
@@ -1887,12 +1924,15 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 		audio_out_overflow_logged = false;
 	}
 
+	// Without a device now, one that is connected later plays
+	audio_ready.store(true);
+	if(!audio_out.IsOpen())
+		return;
 	audio_out.SetPaused(false);
 	StartAudioOutDrainThread();
-	audio_ready.store(true);
 
 	CHIAKI_LOGI(log.GetChiakiLog(), "Audio Device '%s' opened for %u channels @ %u Hz, it plays %s",
-				qPrintable(audio_out_device_name), channels, rate, qPrintable(audio_out.Description()));
+				options.name.isEmpty() ? "Auto" : qPrintable(options.name), channels, rate, qPrintable(audio_out.Description()));
 }
 
 void StreamSession::InitMic(unsigned int channels, unsigned int rate)
@@ -1951,12 +1991,11 @@ void StreamSession::InitMic(unsigned int channels, unsigned int rate)
 	if(!audio_in.Open(options))
 	{
 		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Microphone '%s': %s", qPrintable(audio_in_device_name), SDL_GetError());
-		if(audio_in_device_name.isEmpty())
+		if(options.name.isEmpty())
 		{
 			clear_mic_buffers();
 			return;
 		}
-		audio_in_device_name.clear();
 		options.name.clear();
 		if(!audio_in.Open(options))
 		{
@@ -1966,11 +2005,10 @@ void StreamSession::InitMic(unsigned int channels, unsigned int rate)
 		}
 	}
 
-	if(audio_in_device_name.isEmpty())
-		audio_in_device_name = "Auto";
+	audio_in_options = options;
 
 	CHIAKI_LOGI(log.GetChiakiLog(), "Microphone '%s' opened for %u channels @ %u Hz, it records %s",
-			qPrintable(audio_in_device_name), channels, rate, qPrintable(audio_in.Description()));
+			options.name.isEmpty() ? "Auto" : qPrintable(options.name), channels, rate, qPrintable(audio_in.Description()));
 }
 
 void StreamSession::QueueMicData(const uint8_t *micdata, size_t micdata_size)
@@ -2154,8 +2192,7 @@ void StreamSession::InitHaptics()
 {
 	haptics_wanted = true;
 #ifdef Q_OS_LINUX
-	// Haptics work most reliably with Pipewire, so try to use that if available
-	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "pipewire");
+	// Haptics work most reliably with Pipewire, which SDL chose by itself as it started if it could
 	const char *driver = SDL_GetCurrentAudioDriver();
 	if(!driver || !strstr(driver, "pipewire"))
 	{
@@ -2356,7 +2393,58 @@ void StreamSession::ReopenAudioOut()
 	}
 	audio_out.SetPaused(false);
 	StartAudioOutDrainThread();
-	CHIAKI_LOGI(log.GetChiakiLog(), "The Audio Device was opened again after the haptics, it plays %s", qPrintable(audio_out.Description()));
+	CHIAKI_LOGI(log.GetChiakiLog(), "The Audio Device was opened again as '%s', it plays %s", audio_out_options.name.isEmpty() ? "Auto" : qPrintable(audio_out_options.name), qPrintable(audio_out.Description()));
+}
+
+void StreamSession::AudioDeviceRemoved(SDL_AudioDeviceID device)
+{
+	if(audio_out.Is(device))
+	{
+		ReleaseAudioOut();
+		ReopenAudioOut();
+	}
+	if(audio_in.Is(device))
+		ReopenMic();
+	if(haptics_output.Is(device))
+	{
+		DisconnectHaptics();
+		WaitHaptics();
+	}
+}
+
+void StreamSession::ReturnToChosenAudioOut()
+{
+	if(!audio_ready.load())
+		return;
+	// Nothing plays at all when the last device had gone
+	if(audio_out.IsOpen() && (audio_out_options.name == audio_out_device_name || !AudioDevice::Names(false).contains(audio_out_device_name)))
+		return;
+	ReleaseAudioOut();
+	audio_out_options.name = audio_out_device_name;
+	ReopenAudioOut();
+}
+
+void StreamSession::ReturnToChosenMic()
+{
+	if(audio_in.IsOpen() && audio_in_options.name != audio_in_device_name && AudioDevice::Names(true).contains(audio_in_device_name))
+		ReopenMic();
+}
+
+void StreamSession::ReopenMic()
+{
+	const SDL_AudioSpec spec = audio_in_options.spec;
+	InitMic(static_cast<unsigned int>(spec.channels), static_cast<unsigned int>(spec.freq));
+	if(audio_in.IsOpen())
+	{
+		audio_in.SetPaused(muted);
+		return;
+	}
+	if(const auto active = ActiveSession())
+		static_cast<void>(active->microphone().set_muted(true));
+	const bool was_on = !muted;
+	MuteAgain();
+	if(was_on)
+		SetMicProblem(tr("No microphone was found. Connect one, or choose another in the settings, and try again."));
 }
 
 void StreamSession::ConnectHaptics()
@@ -2402,6 +2490,7 @@ void StreamSession::ConnectHaptics()
 			continue;
 		}
 		haptics_output.SetPaused(false);
+		haptics_name = name;
 		const char *driver = SDL_GetCurrentAudioDriver();
 		CHIAKI_LOGI(log.GetChiakiLog(), "Haptics Audio Device '%s' opened, it plays %s (driver=%s)", qPrintable(name), qPrintable(haptics_output.Description()), driver ? driver : "none");
 		// The controller was plugged in: its audio carries the haptics now
@@ -2507,7 +2596,7 @@ void StreamSession::PushAudioFrame(const int16_t *og_buf, size_t samples_count)
 		{
 			CHIAKI_LOGW(log.GetChiakiLog(),
 				"Skipping echo reference frame with unexpected size %d, expected %u",
-				buf.size(), mic_buf.size_bytes * 2);
+				static_cast<int>(buf.size()), mic_buf.size_bytes * 2);
 			goto queue_audio;
 		}
 		QByteArray echo_frame(static_cast<qsizetype>(mic_buf.size_bytes), Qt::Uninitialized);
@@ -2700,7 +2789,9 @@ void StreamSession::SetMicAuthorization(Authorization authorization)
 	{
 		case AUTHORIZED:
 			mic_authorization = true;
-			ToggleMute();
+			// Asked twice, it answers twice
+			if(muted)
+				ToggleMute();
 			break;
 		case DENIED:
 			CHIAKI_LOGE(GetChiakiLog(), "You have denied mic access. Please manually enable mic access in your System Preferences.");
@@ -3289,6 +3380,12 @@ void StreamSession::CheckMicrophone()
 	mic_ticket.reset();
 	if(state != play::Microphone::ConnectState::rejected)
 		return;
+	MuteAgain();
+	SetMicProblem(tr("The console didn't accept the microphone."));
+}
+
+void StreamSession::MuteAgain()
+{
 	// Back to how it was before, so that unmuting asks the console again
 	mic_connected = false;
 	if(!muted)
@@ -3299,7 +3396,6 @@ void StreamSession::CheckMicrophone()
 		audio_in.SetPaused(muted);
 		emit MutedChanged();
 	}
-	SetMicProblem(tr("The console didn't accept the microphone."));
 }
 
 void StreamSession::UpdateWarnings(const play::Statistics &statistics, double loss)

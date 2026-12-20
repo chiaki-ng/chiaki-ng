@@ -32,6 +32,12 @@ FocusScope {
             chosen.focus = true;
     }
 
+    // Brings a choice into view, with some of the next one
+    function show(choice) {
+        const last = Math.max(0, row.width - view.width);
+        view.contentX = Math.max(0, Math.min(last, Math.max(choice.x + choice.width + 40 - view.width, Math.min(view.contentX, choice.x - 40))));
+    }
+
     function step(event, by) {
         let at = 0;
         while (at < choices.count && !choices.itemAt(at).activeFocus)
@@ -56,9 +62,20 @@ FocusScope {
         opacity: control.enabled ? 1 : 0.45
     }
 
+    // Where there is no room for all of them, they scroll under the capsule's edge
+    Flickable {
+        id: view
+        anchors.fill: parent
+        anchors.margins: 4
+        contentWidth: row.width
+        contentHeight: height
+        interactive: contentWidth > width
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        clip: interactive
+
     Row {
         id: row
-        anchors.centerIn: parent
         spacing: 2
         opacity: control.enabled ? 1 : 0.45
         Repeater {
@@ -82,9 +99,10 @@ FocusScope {
                 Accessible.checked: chosen
                 Keys.onReturnPressed: clicked()
                 onClicked: control.choose(index)
+                onActiveFocusChanged: if (activeFocus) control.show(choice)
                 background: Rectangle {
                     radius: height / 2
-                    color: choice.chosen ? Theme.selection : choice.hovered ? Theme.control : "transparent"
+                    color: choice.chosen ? Theme.selection : choice.activeFocus ? Theme.controlFocus : choice.hovered ? Theme.control : "transparent"
                     border.width: choice.activeFocus ? 2 : 0
                     border.color: Theme.accent
                 }
@@ -101,5 +119,6 @@ FocusScope {
                 }
             }
         }
+    }
     }
 }

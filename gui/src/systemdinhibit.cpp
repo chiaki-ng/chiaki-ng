@@ -23,13 +23,22 @@ SystemdInhibit::SystemdInhibit(const QString &who, const QString &why, const QSt
                                          QStringLiteral("org.freedesktop.login1.Manager"),
                                          QStringLiteral("PrepareForSleep"),
                                          this,
-                                         SIGNAL(login1PrepareForSleep(bool)));
+                                         SLOT(login1PrepareForSleep(bool)));
 #endif
+}
+
+SystemdInhibit::~SystemdInhibit()
+{
+    release();
 }
 
 void SystemdInhibit::inhibit()
 {
 #ifdef CHIAKI_HAVE_DBUS
+    wanted = true;
+    if (asked || fd >= 0)
+        return;
+    asked = true;
     QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"),
                                                        QStringLiteral("/org/freedesktop/login1"),
                                                        QStringLiteral("org.freedesktop.login1.Manager"),
@@ -39,6 +48,7 @@ void SystemdInhibit::inhibit()
     QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher]() {
         watcher->deleteLater();
+        asked = false;
         const QDBusPendingReply<QDBusUnixFileDescriptor> reply = *watcher;
         if (reply.isError()) {
             qWarning() << "Inhibit Error:" << reply.error().name() << reply.error().message();
@@ -48,6 +58,8 @@ void SystemdInhibit::inhibit()
                 qWarning() << "Received invalid fd";
             else
                 fd = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+            if (!wanted)
+                release();
         }
     });
 #endif
@@ -83,6 +95,7 @@ void SystemdInhibit::login1PrepareForSleep(bool start)
 void SystemdInhibit::release()
 {
 #ifdef CHIAKI_HAVE_DBUS
+    wanted = false;
     if (fd >= 0)
         close(fd);
     fd = -1;

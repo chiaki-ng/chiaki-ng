@@ -110,7 +110,11 @@ set(SOURCE_FILES
 	include/hidkeyboard.h
 	src/hidkeyboard.cpp
 	include/lightmeter.h
+	include/menuhandle.h
 	src/lightmeter.cpp
+	include/signinrenewal.h
+	src/signinrenewal.cpp
+	include/keepuntil.h
 	include/streamlifecycle.h
 	src/streamlifecycle.cpp
 	include/stickinput.h

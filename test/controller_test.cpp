@@ -2,6 +2,7 @@
 
 #include "controllermanager.h"
 #include "controllermapper.h"
+#include "qmlcontroller.h"
 #include "virtualpad.h"
 
 #include <QLoggingCategory>
@@ -76,6 +77,54 @@ class ControllerTest : public QObject
 			controller->IsUpdatingMappingButton(false);
 			controller->disconnect(this);
 			controller->Unref();
+		}
+
+		void losingTheFocusIsNoShortcut()
+		{
+			struct Keys : QObject
+			{
+				QList<int> pressed;
+				bool event(QEvent *event) override
+				{
+					if(event->type() == QEvent::KeyPress)
+						pressed.append(static_cast<QKeyEvent *>(event)->key());
+					return QObject::event(event);
+				}
+			} keys;
+			VirtualPad pad(0x054c, 0x0ce6);
+			Controller *controller = Open(pad);
+			QVERIFY(controller);
+			auto *manager = ControllerManager::GetInstance();
+			// Owns the controller from here on
+			QmlController screen(controller, CHIAKI_CONTROLLER_BUTTON_L1 | CHIAKI_CONTROLLER_BUTTON_R1, &keys);
+			const auto hold = [&](bool down) {
+				SDL_Gamepad *gamepad = controller->GetController();
+				for(const auto button : {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER})
+				{
+					int count = 0;
+					SDL_GamepadBinding **bindings = SDL_GetGamepadBindings(gamepad, &count);
+					for(int i = 0; i < count; i++)
+						if(bindings[i]->output_type == SDL_GAMEPAD_BINDTYPE_BUTTON && bindings[i]->output.button == button)
+							pad.SetButton(bindings[i]->input.button, down);
+					SDL_free(bindings);
+				}
+			};
+			const auto held = [&] { return controller->GetState().state().buttons & CHIAKI_CONTROLLER_BUTTON_L1; };
+			manager->SetAllowJoystickBackgroundEvents(false);
+			const auto listen_again = qScopeGuard([manager] { manager->SetAllowJoystickBackgroundEvents(true); });
+			hold(true);
+			QTRY_VERIFY(held());
+			manager->SetIsAppActive(false);
+			QVERIFY(!held());
+			QVERIFY(!keys.pressed.contains(Qt::Key_O));
+			hold(false);
+			QTest::qWait(50);
+			manager->SetIsAppActive(true);
+			// Let go of by hand it still is one
+			hold(true);
+			QTRY_VERIFY(held());
+			hold(false);
+			QTRY_VERIFY(keys.pressed.contains(Qt::Key_O));
 		}
 
 		void capturesThroughTheMapper()
@@ -210,6 +259,6 @@ class ControllerTest : public QObject
 		}
 };
 
-QTEST_GUILESS_MAIN(ControllerTest)
+QTEST_MAIN(ControllerTest)
 
 #include "controller_test.moc"

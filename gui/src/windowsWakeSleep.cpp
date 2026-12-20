@@ -66,8 +66,10 @@ WindowsWakeSleep::WindowsWakeSleep(QObject *parent)
 #endif
     static DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS sleepCallback = {
         MySleepCallBack,
-        this
+        NULL
     };
+    // Every time, as only the first one would get into what is static
+    sleepCallback.Context = this;
     // register to receive system sleep notifications
     hPowerNotify = RegisterSuspendResumeNotification(&sleepCallback, DEVICE_NOTIFY_CALLBACK);
     if (hPowerNotify == NULL)
@@ -79,7 +81,8 @@ WindowsWakeSleep::WindowsWakeSleep(QObject *parent)
 WindowsWakeSleep::~WindowsWakeSleep()
 {
     // unregister for system sleep notifications
-    UnregisterSuspendResumeNotification(hPowerNotify);
+    if (hPowerNotify != NULL)
+        UnregisterSuspendResumeNotification(hPowerNotify);
 }
 
 void WindowsWakeSleep::readyToSleep()

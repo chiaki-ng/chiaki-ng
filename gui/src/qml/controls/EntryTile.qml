@@ -4,7 +4,7 @@ import QtQuick.Controls
 import org.streetpea.chiaking
 
 // A square choice on the entry screens, such as "QR code" or "Web browser". The prominent tile is filled
-// with the accent colour. Arrow keys and the controller's d-pad move between tiles; Return chooses one.
+// with the accent colour. The page moves between tiles; Return chooses one.
 AbstractButton {
     id: tile
     property string glyph
@@ -17,25 +17,12 @@ AbstractButton {
     implicitHeight: size
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
+    z: visualFocus ? 1 : 0
+    scale: down ? 0.97 : visualFocus ? Theme.growth(width, height) : 1
+    Behavior on scale { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
     Keys.onPressed: (event) => {
         switch (event.key) {
-        case Qt.Key_Left:
-        case Qt.Key_Up: {
-            let item = nextItemInFocusChain(false);
-            if (item)
-                item.forceActiveFocus(Qt.TabFocusReason);
-            event.accepted = true;
-            break;
-        }
-        case Qt.Key_Right:
-        case Qt.Key_Down: {
-            let item = nextItemInFocusChain();
-            if (item)
-                item.forceActiveFocus(Qt.TabFocusReason);
-            event.accepted = true;
-            break;
-        }
         case Qt.Key_Return:
         case Qt.Key_Enter:
             if (enabled)
@@ -47,7 +34,7 @@ AbstractButton {
 
     background: Rectangle {
         radius: Theme.radiusMedium
-        color: tile.prominent ? Theme.accent : (tile.hovered || tile.visualFocus ? Theme.controlHover : Theme.control)
+        color: tile.prominent ? Theme.accent : tile.visualFocus ? Theme.controlFocus : tile.hovered ? Theme.controlHover : Theme.control
         border.width: tile.visualFocus ? 2 : 1
         border.color: tile.visualFocus ? Theme.accent : Theme.edge
         opacity: tile.enabled ? 1 : 0.45
@@ -61,8 +48,6 @@ AbstractButton {
             border.width: 2
             border.color: tile.prominent ? Theme.text : Theme.accent
         }
-        scale: tile.down ? 0.97 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.motionFast } }
     }
 
     contentItem: Column {

@@ -27,6 +27,7 @@ Rectangle {
         }
         spacing: 2
         Text {
+            id: name
             width: parent.width
             text: row.label
             font.pixelSize: Theme.fontBody
@@ -46,6 +47,8 @@ Rectangle {
 
     Item {
         id: slot
+        // What a control may take and leave the name to be read
+        readonly property real room: row.width - 40 - Math.min(name.implicitWidth, row.width * 0.45)
         anchors {
             right: parent.right
             verticalCenter: parent.verticalCenter

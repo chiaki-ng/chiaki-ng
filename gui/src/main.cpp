@@ -171,6 +171,8 @@ int real_main(int argc, char *argv[])
 	parser.addOption(fullscreen_option);
 
 	QCommandLineOption dualsense_option("dualsense", "Enable DualSense haptics and adaptive triggers (PS5 and DualSense connected via USB only).");
+	// Does nothing any more, but shortcuts made for older versions have it
+	dualsense_option.setFlags(QCommandLineOption::HiddenFromHelp);
 	parser.addOption(dualsense_option);
 
 	QCommandLineOption zoom_option("zoom", "Start window in fullscreen zoomed in to fit screen [maintains aspect ratio, cutting off edges of image to fill screen] (only for use with stream command)");
@@ -226,7 +228,10 @@ int real_main(int argc, char *argv[])
 	if(args[0] == "list")
 	{
 		for(const auto &host : active_settings->GetRegisteredHosts())
+		{
 			printf("Host: %s \n", host.GetServerNickname().toLocal8Bit().constData());
+			printf("    Hardware ID: %s (%s)\n", host.GetServerMAC().ToString().toLocal8Bit().constData(), chiaki_target_is_ps5(host.GetTarget()) ? "PS5" : "PS4");
+		}
 		return 0;
 	}
 	if(args[0] == "stream")
@@ -264,7 +269,14 @@ int real_main(int argc, char *argv[])
 			if(args.length() < 3)
 				parser.showHelp(1);
 
-			const auto console = ConsoleToLaunch(active_settings->GetRegisteredHosts(), args[1], &problem);
+			QList<HostMAC> at_address;
+			for(const auto &known : active_settings->GetRegisteredHosts())
+				if(known.GetLastAddress() == host)
+					at_address.append(known.GetServerMAC());
+			for(const auto &manual : active_settings->GetManualHosts())
+				if(manual.GetRegistered() && manual.GetHost() == host)
+					at_address.append(manual.GetMAC());
+			const auto console = ConsoleToLaunch(active_settings->GetRegisteredHosts(), args[1], &problem, at_address);
 			if(!console)
 			{
 				printf("%s\n", problem.toLocal8Bit().constData());
@@ -314,7 +326,7 @@ int real_main(int argc, char *argv[])
 	}
 	else if(CliCommandNames().contains(args[0]))
 	{
-		return RunCliCommand(&settings, args);
+		return RunCliCommand(active_settings, args);
 	}
 	else
 	{

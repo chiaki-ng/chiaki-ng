@@ -47,35 +47,49 @@
 
         !!! Question "What if my PlayStation Console isn't Appearing?"
         
-            Make sure your client device (i.e., Steam Deck) is on the same wireless network as your PlayStation system and that the PlayStation console is either on or in sleep/rest mode. If this doesn't work, you can always try restarting your client device (i.e., Steam Deck) and connecting to the network again. If it still doesn't work you can try the Manual Registration step in step 5 below.
+            Make sure your client device (i.e., Steam Deck) is on the same wireless network as your PlayStation system and that the PlayStation console is either on or in sleep/rest mode. If this doesn't work, you can always try restarting your client device (i.e., Steam Deck) and connecting to the network again. If it still doesn't work you can try `Register By IP` in step 4 below.
 
-    3. Register `chiaki-ng` with PSN to enable remote Play via PSN via the popup
+    3. (Optional) Sign in to PlayStation to register your console without a PIN and to play away from home. `chiaki-ng` asks you about it. You can also do it later with `Sign In` in the library or in `Settings` under the `Remote` tab.
 
         ![Remote Play PSN Popup](images/RemotePlayPSNPopup.png)
 
-        1. Login to psn on the provided page if one appears. Otherwise, paste your clipboard contents in a web browser and bang enter to bring up the login to psn page.
+        1. Read the notice and choose `I Understand, Sign In`
+
+        2. Scan the QR code with your phone, sign in to PlayStation there and approve this device. The page also shows the sign-in code in digits.
+
+            ![Sign in with a QR code](images/PSNLogin.png)
+
+            ???- Tip "No phone at hand? Sign in with a browser"
+
+                1. Choose `Web Browser` under the QR code
+
+                    On Windows, PlayStation's page can open inside `chiaki-ng`. Sign in there and you are done, or choose `Use Another Browser` to go on with the next step.
+
+                2. Choose `Open in Browser`. If no browser opens, choose `Copy Link` and open the link in any browser.
+
+                3. Sign in to PlayStation in the browser. At the end the page is empty but for the word "redirect". Copy its whole address from the top of the browser.
+
+                    ![Redirect picture](images/CopyRedirectLinkPsn.png)
+
+                4. Go back to `chiaki-ng`, choose `Paste` under `3. Paste the address here` and then `Sign In`
+
+                    ![Sign in with a browser](images/PasteUrlPSN.png)
 
             ???- Tip "Tips for those having trouble logging into to PSN"
 
-                If you get a `connection to the server timed out` message, keep on trying to login by hitting ++enter++ every few seconds until you get a different error message such as `Can't connect to the server` or you have tried for at least 20 seconds. If that doesn't work, please try refreshing the page and going through the process again. If you still can't find success, make an attempt using a different browser.
+                If the code has run out or didn't work, choose `New Code` to get another one.
 
-                Unfortunately, we have no control over Sony's site (that gives out auth tokens to access their PSN servers for the remote connection over PSN setup) so we can only give tips on how best to handle the errors that may occur on the page and wish you the best in obtaining your token. Fortunately, once this token is obtained, chiaki-ng will automatically refresh it as needed and only ask for you to create a new token in the event that PSN requires you to generate a new one using your login.
+                If you are using a browser and get a `connection to the server timed out` message, keep on trying to login by hitting ++enter++ every few seconds until you get a different error message such as `Can't connect to the server` or you have tried for at least 20 seconds. If that doesn't work, please try refreshing the page and going through the process again. If you still can't find success, make an attempt using a different browser.
 
-        2. Copy your redirect url from the browser
+                Unfortunately, we have no control over Sony's site so we can only give tips on how best to handle the errors that may occur on the page. Fortunately, once you are signed in, chiaki-ng will automatically renew the sign-in as needed and only ask you to sign in again in the event that PSN requires it.
 
-            ![Redirect picture](images/CopyRedirectLinkPsn.png)
-
-        3. Paste your redirect url on the page and create your token
-
-            ![Create token](images/PasteUrlPSN.png)
-
-        4. See success message and close the dialog box
+        3. See the `Signed In` message and choose `OK`
 
             ![Success Message](images/CloseTokenDialogBox.png)
 
             !!! Danger "Error Message"
 
-                If you obtain an error with a link to Sony's oauth site, it is likely the code from the link has expired and you need to create a new code by logging in again and pasting the url into chiaki-ng. The code usually expires within a few minutes. Otherwise, the error code should hopefully be self explanatory.
+                If signing in with a browser fails, it is likely the address you pasted has expired and you need a new one by logging in again and pasting the new address into chiaki-ng. It usually expires within a few minutes. Otherwise, the error message should hopefully be self explanatory.
 
     4. Register your PlayStation console
 
@@ -83,33 +97,37 @@
 
             === "Automatic (pinless) Registration"
 
-                1. Make sure you have registered `chiaki-ng` with PSN following the previous step.
+                1. Make sure you are signed in to PlayStation following the previous step.
 
-                2. Click on the pane of the console you want to register that includes the label *Automatic Registration Available*
+                2. Choose `Register` on the card of the console you want to register. It is labelled *Not registered*.
 
-                    ![Automatic Registration Available](images/AutomaticRegistrationAvailable.png)
+                    ![Unregistered console](images/AutomaticRegistrationAvailable.png)
 
-                3. Select yes in the dialog box asking if you would like to use automatic registration
+                3. Choose `Register` when asked whether to register without a PIN. If you aren't asked, `chiaki-ng` can't tell which console of your account this is; use a PIN or `Register Through PlayStation` (see the note below) instead.
 
-                    ![Automatic Registration Yes](images/AutomaticRegistrationConfirm.png)
+                    ![Register Without a PIN](images/AutomaticRegistrationConfirm.png)
 
-                4. Wait for the console to be successfully registered and then see your registered console in the main menu
+                4. Wait for the console to be successfully registered and then see your registered console in the library
 
                     ![Automatic Registration Succeeded](images/AutomaticallyRegisteredConsole.png)
 
+                !!! Info "Registering from your account's list"
+
+                    You can also choose `Add Console` and then `Through PlayStation`. It lists the consoles of your PlayStation account and registers them without a PIN from any network. Remote Play has to be enabled on the console. For PS4s, PlayStation lists only your primary PS4.
+
             === "Registration via Pin"
 
-                1. [Only if registered via PSN] If registered with PSN, select no to the dialog box asking if you would like to use automatic registration
+                1. Choose `Register` on the card of the console you want to register
 
-                    ![Automatic Registration No](images/AutomaticRegistrationConfirm.png)
+                2. [Only if you are signed in] Choose `Use a PIN` if you are asked whether to register without a PIN
 
-                2. Click on the pane of the console you want to register to bring up a registration window or a dialog box asking if you want to use automatic reg
-
-                    ![Registration Window](images/AddPS5Regular.png)
+                    ![Use a PIN](images/AutomaticRegistrationConfirm.png)
 
                 3. Choose your console type
 
-                4. If you registered for remote connection via PSN your `PSN Account-ID` will be automatically entered. Otherwise, either use PSN via the `PSN Login` button or public lookup using the `Public Lookup` button to obtain your `PSN Account-ID`.
+                    ![Registration Window](images/AddPS5Regular.png)
+
+                4. If you signed in to PlayStation your `PSN account ID` is filled in. Otherwise, either sign in with the `Sign In` button or use the `Look Up` button to find your `PSN account ID` by your online ID. Looking it up only works while your privacy settings let anyone find you in a search, and sends your online ID to a website that isn't part of chiaki-ng. (A PS4 before version 7.0 takes your `PSN online ID` instead.)
 
                 5. Get a registration code for remote play
 
@@ -121,23 +139,19 @@
 
                         Go to `Settings -> Remote Play -> Add Device`
 
-                6. Enter the code from your device in the `Remote Play PIN` field
+                6. Enter the code from your device in the `Remote Play PIN (8 digits)` field
 
-                7. (Optional) If you have a pin for your console, enter it in the `Console Pin` field to have `chiaki-ng` automatically enter your PIN instead of having to enter it manually each time.
+                7. (Optional) If your user on the console has a login PIN, enter it in the `Login PIN (optional)` field to have `chiaki-ng` automatically enter your PIN instead of having to enter it manually each time.
 
-                8. Click Register (will become available when all necessary fields are filled)
+                8. Choose `Register` (will become available when all necessary fields are filled)
 
         === "Register By IP (for undiscoverable consoles)"
 
-            1. Click the gear icon in the top right to go to `Settings`
-
-            2. Click the `consoles` tab
-
-            3. Click the blue `Register New` button to bring up a registration window
+            1. Choose `Add Console` and then `On This Network`. You get to the same page in `Settings` under the `Consoles` tab with `Register New`.
 
                 ![Registration Window](images/AddPS5Manual.png)
 
-            4. Enter your PlayStation's ip address in the `Host` section replacing `255.255.255.255`
+            2. Enter your PlayStation's ip address in the `Address` section replacing `255.255.255.255`
 
                 You can obtain your PlayStation's ip address by going in your PlayStation console's settings and going to:
 
@@ -149,11 +163,11 @@
 
                     `Network->View Connection Status` and looking at the IP Address.
 
-            5. Choose your console type
+            3. Choose your console type
 
-            6. Enter your PSN Account-ID obtained in step 1 above (if not automatically copied).
+            4. Enter your `PSN account ID` with `Sign In` or `Look Up` (if it isn't filled in already).
 
-            7. Get a registration code for remote play
+            5. Get a registration code for remote play
 
                 === "PS5"
 
@@ -163,15 +177,15 @@
 
                     Go to `Settings -> Remote Play -> Add Device`
 
-            8. Enter the code from your device in the `PIN` field
+            6. Enter the code from your device in the `Remote Play PIN (8 digits)` field
 
-            9. Click Register (will become available when all necessary fields are filled)
+            7. Choose `Register` (will become available when all necessary fields are filled)
 
-    6. You should see this upon successful registration
+    5. You should see this upon successful registration
 
         ![Successful Registration](images/RegisteredConsole.png)
 
-    7. Click out of the dialog boxes and see that your console now shows registered
+    6. Choose `Done` and see your console ready to play in the library
 
         ![Console Registered](images/PS5Connected.png)
 
@@ -211,11 +225,13 @@
 
     2. Open `chiaki-ng`
 
-    3. Your PlayStation console should be discovered display (**State: ready** or **State: standby**).
+    3. The card of your PlayStation console should say **Rest mode**.
+
+    4. Choose `Wake Without Playing` (the sun next to `Wake and Play`, or ++"Triangle"++ on your controller) and see the card change to **Ready**.
 
 2. Test PlayStation Remote Play
 
-    1. Press/click on your registered console
+    1. Choose `Play` (or `Wake and Play` if it is in rest mode) on your registered console
     
     2. Test launching a game if you want
     
@@ -235,7 +251,7 @@
 
             1. Please try closing and re-launching to make sure it wasn't some sort of temporary snafu (maybe your console was updating something and didn't want to let you connect right away).
 
-            2. Make sure your PlayStation appears in the Chiaki menu, is labelled **(registered)** and is animated with either an orange (**State: standby**) or blue (**State: ready**) light.
+            2. Make sure your PlayStation appears in the library and its card says either **Ready** or **Rest mode**, not **Not registered** or **Not nearby**.
 
 ## Choosing your Remote Play Settings
 
@@ -245,7 +261,7 @@ Here are different settings you can use for Chiaki/`chiaki-ng` depending on your
 
     If you are in an area with bad Internet, as long as you have a good wireless router, you can get close to native performance.
 
-1. Open `chiaki-ng` and click the gear icon in the top right or the options button on your controller to open the settings menu
+1. Open `chiaki-ng` and choose `Settings` on the bar at the right edge or press the options button on your controller to open the settings menu
 
     ![Open Settings](images/OpenSettings.png)
 
@@ -255,35 +271,37 @@ Here are different settings you can use for Chiaki/`chiaki-ng` depending on your
 
         ![General Settings](images/MainSettings.png)
 
-        !!! Tip "Enabling PlayStation 5 Features (PS5 Users Only)"
+        !!! Tip "PlayStation 5 Features (PS5 Users Only)"
 
-            If you want to enable haptics for Steam Deck and DualSense (must be attached via USB) and adaptive triggers for DualSense (USB or bluetooth), check the box that the red arrow is pointing to in the image above. On Mac, please follow the instructions [here](controlling.md#enabling-dualsense-haptics-on-macos){target="_blank" rel="noopener"} to enable haptics on MacOS. This is opt-in now since these features are currently experimental. Additionally, for the DualSense controller to work with these features in game mode, please disable Steam Input for the DualSense controller following the "Turning off Steam Input" tab in [this section](controlling.md#enabling-chiaki-ng-to-work-with-dualsense-dualshock-4){target="_blank" rel="noopener"}.
-
-        !!! Info "Use Buttons by Position Instead of by Label"
-
-            This enables the option to use the face buttons of your controller by position (i.e., NSEW) as opposed to by their label (i.e., ABXY). This enables you to use a Nintendo-style controller and still be able to use the buttons in the same positions as on a PlayStation controller instead of the swapped Nintendo controller positions.
+            Haptics and adaptive triggers don't need to be enabled any more. For the DualSense controller to work with these features in game mode, please disable Steam Input for the DualSense controller following the "Turning off Steam Input" tab in [this section](controlling.md#enabling-chiaki-ng-to-work-with-dualsense-dualshock-4){target="_blank" rel="noopener"}. On Mac, please follow the instructions [here](controlling.md#enabling-dualsense-haptics-on-macos){target="_blank" rel="noopener"} to enable haptics over USB on MacOS. On the Steam Deck, `True haptics` in the `Steam Deck` section gives you haptics of a better quality that are noisier.
 
         !!! Info "Use Steam Deck in Vertical Orientation"
 
-            For Steam Deck, this enables the option to use the Steam Deck in vertical orientation in games that assume a horizontal controller for motion controls. Since most PlayStation games assume a horizontal facing controller, (even though data is sent for using the controller in any orientation) most games only work if the Steam Deck is horizontal (like you would hold a DualSense/DualShock 4 controller). This option enables you to play those games in vertical mode by allowing you to use roll instead of yaw and having a vertical orientation correspond to a horizontal facing controller. Some games, such as Astro's playroom use the orientation values and enable you to use the controller in various different positions (i.e. this option isn't needed for using the controller in vertical orientation for that small subset of games).
+            For Steam Deck, `Held upright` enables the option to use the Steam Deck in vertical orientation in games that assume a horizontal controller for motion controls. Since most PlayStation games assume a horizontal facing controller, (even though data is sent for using the controller in any orientation) most games only work if the Steam Deck is horizontal (like you would hold a DualSense/DualShock 4 controller). This option enables you to play those games in vertical mode by allowing you to use roll instead of yaw and having a vertical orientation correspond to a horizontal facing controller. Some games, such as Astro's playroom use the orientation values and enable you to use the controller in various different positions (i.e. this option isn't needed for using the controller in vertical orientation for that small subset of games).
 
         !!! Tip "Putting your PlayStation Console to Sleep Automatically"
 
-            For `Action on Disconnect`, choose `Ask` (the default) to get prompted (use the touchscreen to respond to prompt window) about putting your PlayStation to sleep when you close your session with ++ctrl+q++ (you will add this shortcut as part of you controller configuration in [controller section](controlling.md){target="_blank" rel="noopener"}). 
-            
-            If you prefer, you can also use `Enter Sleep Mode` to automatically put your PlayStation console to sleep as soon as you close your session with ++ctrl+q++
-    
+            For `When you disconnect`, choose `Ask` (the default) to be asked whether to keep playing, disconnect or put your PlayStation in rest mode when you close your session with ++ctrl+q++ (you will add this shortcut as part of you controller configuration in [controller section](controlling.md){target="_blank" rel="noopener"}) or with `Disconnect` in the stream menu.
+
+            ![Leave the stream](images/AskSleep.png)
+
+            If you prefer, you can also use `Put in Rest Mode` to automatically put your PlayStation console in rest mode as soon as you close your session. `When this device goes to sleep` does the same for when your client device [i.e., Steam Deck] goes to sleep during a stream.
+
     2. **Video Settings**
 
         ![Video Settings](images/VideoSettings.png)
 
+        The stream opens in `Fullscreen` by default. Choose another `Window type` to change that. If the picture doesn't show or stutters, try the choices under `Decoding and Drawing`.
+
     3. **Stream Settings**
 
-        (choose the **PS5 HDR** tab if you have a PS5 connected to a HDR TV/monitor ([see HDR section below for more details](#hdr-high-dynamic-range)), **PS5** if you have a PS5 not connected to an HDR TV/monitor, and **PS4** if you have a PS4). If you are having issues with your PS5 connection, please try switching to 720P following with its default bitrate of 10,000 with your PS5 since that requires significantly less bandwidth from your wireless router.
+        PS5 and PS4 have their own settings, which you switch between with `Console` at the top. For each, `At Home` is used when the console is on the same network and `Away From Home` when you connect over the Internet.
+
+        (choose the **PS5 HDR** tab below if you have a PS5 connected to a HDR TV/monitor ([see HDR section below for more details](#hdr-high-dynamic-range)), **PS5** if you have a PS5 not connected to an HDR TV/monitor, and **PS4** if you have a PS4). If you are having issues with your PS5 connection, please try switching to 720p with `Automatic bitrate` (10 Mbps) with your PS5 since that requires significantly less bandwidth from your wireless router.
 
         === "PS5 HDR"
 
-            Stream output with [HDR](#hdr-high-dynamic-range). This are the recommended PS5 settings for a device that supports HDR such as the Steam Deck OLED.
+            Stream output with [HDR](#hdr-high-dynamic-range). These are the recommended PS5 settings for a device that supports HDR such as the Steam Deck OLED.
 
             ![PS5 HDR Settings](images/PS5_SettingsHDR.png)
 
@@ -295,7 +313,7 @@ Here are different settings you can use for Chiaki/`chiaki-ng` depending on your
 
         === "PS5"
 
-            These are the recommended PS5 settings for a device that doesn't support HDR like the ROG Ally.
+            These are the recommended PS5 settings for a device that doesn't support HDR like the ROG Ally. `HDR` is turned off here.
 
             ![1080p Settings](images/PS5_SettingsSDR.png)
 
@@ -313,11 +331,21 @@ Here are different settings you can use for Chiaki/`chiaki-ng` depending on your
 
     4. **Audio/WiFi Settings**
 
+        (the `Audio, Wi-Fi` tab)
+
         ![Audio/Wifi Settings](images/AudioSettings.png)
+
+    5. **Other Settings**
+
+        - `Consoles`: the consoles you registered and those you hid. `Forget` removes a registration and `Show Again` brings a hidden console back.
+        - `Keys`: what your keyboard and mouse do in a stream (see [Using a Keyboard and Mouse](controlling.md#using-a-keyboard-and-mouse){target="_blank" rel="noopener"})
+        - `Controllers`: what your controllers do (see the [controller section](controlling.md){target="_blank" rel="noopener"})
+        - `Remote`: your PlayStation sign-in and connecting over the Internet (see the [remote connection section](remoteconnection.md){target="_blank" rel="noopener"})
+        - `Files & Logs`: [profiles](#profiles), exporting and importing your settings and [error reports](#error-reports)
 
 ### HDR (High Dynamic Range)
 
-HDR is now supported when you select the `H265 HDR (PS5 only)` codec option. For HDR to work you need to:
+HDR is supported for PS5 consoles when `HDR` is turned on in the `Stream` tab of the settings. It needs the `HEVC` codec and the `Vulkan` renderer (`Renderer` in the `Video` tab). For HDR to work you need to:
 
 1. Use an HDR device such as the Steam Deck OLED or an OLED monitor attached to your client device for streaming (non-HDR device will still work but use [tonemapping](https://mixinglight.com/color-grading-tutorials/whats-tone-mapping/){target="_blank" rel="noopener"} instead of outputting HDR)
     
@@ -331,7 +359,7 @@ HDR is now supported when you select the `H265 HDR (PS5 only)` codec option. For
 
 3. Enable HDR in your PS5 settings (need to be connected directly to your PS5 and not via remote play to access this menu) by going to `Settings -> Screen and Video -> Video Output -> HDR` and selecting either `Always On` or `On When Supported`.
 
-4. Select `H265 HDR (PS5 only)` as your codec option in `chiaki-ng`
+4. Select `HEVC` as your `Codec` and turn on `HDR` in the `Stream` tab of the `chiaki-ng` settings
 
 5. Launch `chiaki-ng` via gamescope (i.e., game mode on the Steam Deck)
 
@@ -343,32 +371,34 @@ HDR is now supported when you select the `H265 HDR (PS5 only)` codec option. For
 
 ### Auto Connect
 
-If you have one console you want to connect to remotely or locally you can use the auto-connect feature to launch it automatically on launch. If you have multiple consoles to launch into you can instead use the [automation section](automation.md).
+If you have one console you want to connect to remotely or locally you can use the auto-connect feature to launch it automatically on launch. Check `Connect at launch` for the console in the `Consoles` tab of the settings. The same choice is on the console's own page, which you open with `Edit Console` (the pencil) on its card. If you have multiple consoles to launch into you can instead use the [automation section](automation.md).
 
 ![Auto-Connect Settings](images/AutoConnect.png)
 
 ### Profiles
 
-You can switch between profiles in chiaki-ng. If, for example, you have 2 users that both use the same device, you can create a profile for each user. You can see your current profile at the top of the chiaki-ng window and listed at Settings (Gear icon)->Config->Current profile. You can create, switch, and delete profiles via Settings (Gear icon)->Config->Manage Profiles.
+You can switch between profiles in chiaki-ng. If, for example, you have 2 users that both use the same device, you can create a profile for each user. Each profile has its own settings, consoles and PSN account. You can see your current profile at the top of the chiaki-ng window (unless it is the default one) and listed at Settings->Files & Logs->Current profile. You can create, switch, and delete profiles via Settings->Files & Logs->Manage Profiles.
 
 ![Profiles](images/ProfilesPic.png)
 
 #### Creating a profile
 
-1. Open Settings (Gear icon on top right of main screen)
-2. Choose the `Config` tab
+1. Open Settings (on the bar at the right edge of the main screen)
+2. Choose the `Files & Logs` tab
 3. Click the `Manage Profiles` button
-4. Choose `create new profile` from dropdown
+4. Choose `New profile…` from dropdown
 5. Type in the name of the profile
 6. Click `Create Profile` (this creates the new profile and switches to it)
 
+    ![Create a profile](images/CreateNewProfile.png)
+
 #### Deleting a Profile
 
-1. Open Settings (Gear icon on top right of main screen)
-2. Choose the `Config` tab
+1. Open Settings (on the bar at the right edge of the main screen)
+2. Choose the `Files & Logs` tab
 3. Click the `Manage Profiles` button
 4. Choose profile to delete from dropdown
-5. Click delete checkbox
+5. Check `Delete this profile`
 6. Click `Delete Profile` (this deletes the profile)
 
 !!! Question "Why can't I delete the profile?"
@@ -377,15 +407,27 @@ You can switch between profiles in chiaki-ng. If, for example, you have 2 users 
 
 #### Switching Profiles
 
-1. Open Settings (Gear icon on top right of main screen)
-2. Choose the `Config` tab
+1. Open Settings (on the bar at the right edge of the main screen)
+2. Choose the `Files & Logs` tab
 3. Click the `Manage Profiles` button
 4. Choose profile to switch to from the dropdown
 5. Click `Switch Profile`
 
 #### Creating Shortcuts Using a Profile
 
-To launch directly into a particular profile (instead of the last selected one) you can use the `--profile` option. This will automatically be filled in when creating a Steam shortcut using the given profile via the `Create Steam Shortcut` button. You can also manually include this in your options by adding `--profile=profile_name` to the appropriate place for your desktop shortcut (usually after the path to chiaki-ng) or in Steam's case to the end of the `Launch Options` section.
+To launch directly into a particular profile (instead of the last selected one) you can use the `--profile` option. This will automatically be filled in when creating a Steam shortcut using the given profile via `Steam Shortcut`. You can also manually include this in your options by adding `--profile=profile_name` to the appropriate place for your desktop shortcut (usually after the path to chiaki-ng) or in Steam's case to the end of the `Launch Options` section.
+
+### Login PIN
+
+If your user on the console has a login PIN, `chiaki-ng` can send it for you. Choose `Edit Console` (the pencil) on the console's card and then `Set PIN`. `Change PIN` replaces a saved PIN and `Forget PIN` removes it, so that you are asked for it each time again. ++"L1"++ on your controller opens the PIN of the chosen console directly.
+
+### Error Reports
+
+If something goes wrong and you want to open an issue on the chiaki-ng Github, choose `Save Report` in the `Files & Logs` tab of the settings. It makes one file with the logs to attach to your issue. Your sign-in, ids, addresses and console names are taken out of it. Please have a look at the file anyway before you share it.
+
+!!! Warning "Don't share your exported settings"
+
+    The file you get with `Export to File` holds your consoles' keys and your PlayStation sign-in.
 
 ## Performance of Chiaki/`chiaki-ng`
 
@@ -442,7 +484,7 @@ Ultimately, the performance will depend on the capability of your wireless route
 
 To fix these issues, try the following:
 
-1. If you are not using the settings listed in [Choosing Your Remote Play Settings](#choosing-your-remote-play-settings), try with those settings and see if that fixes it for you. The biggest of these is using a HW Decoder option for your system which should help significantly.
+1. If you are not using the settings listed in [Choosing Your Remote Play Settings](#choosing-your-remote-play-settings), try with those settings and see if that fixes it for you. The biggest of these is using a `Hardware decoder` (`Video` tab) for your system which should help significantly. `Auto` picks one for you.
 
 2. If you are on Steam Deck OLED and you are using the Steam Deck after waking up from sleep, please trying turning the wifi off and then back on in the Steam Deck settings and see if this improves your performance (this is likely due to a WiFi driver issue with the Steam Deck OLED on certain networks so can't be fixed by chiaki-ng)
 
@@ -470,4 +512,4 @@ To fix these issues, try the following:
 
 !!! Info "Chiaki/`chiaki-ng` Outside of your Home Network"
     
-    You can also either the remote connection via PSN or open up ports to connect from the Internet, but the performance will not be as good, with increased input lag being the most noticeable downgrade. In this scenario, your connection will depend on both the Internet connection of your PlayStation console via the router and the Internet connection of your computer via your location (internet speeds themselves will apply). The farther away (more hops from your router) you get, the worse the performance will get. If you are still in the same state, it will likely still be relatively good. However, if you go cross-country or something like that, it can degrade significantly. Nevertheless, it can be very convenient to use while traveling, especially when playing less timing intensive games (i.e., games that would play well via cloud streaming). Setup is covered in the [remote connection section](remoteconnection.md){target="_blank" rel="noopener"}.
+    You can also use either the remote connection via PSN or open up ports to connect from the Internet, but the performance will not be as good, with increased input lag being the most noticeable downgrade. In this scenario, your connection will depend on both the Internet connection of your PlayStation console via the router and the Internet connection of your computer via your location (internet speeds themselves will apply). The farther away (more hops from your router) you get, the worse the performance will get. If you are still in the same state, it will likely still be relatively good. However, if you go cross-country or something like that, it can degrade significantly. Nevertheless, it can be very convenient to use while traveling, especially when playing less timing intensive games (i.e., games that would play well via cloud streaming). Setup is covered in the [remote connection section](remoteconnection.md){target="_blank" rel="noopener"}.

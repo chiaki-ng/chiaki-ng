@@ -175,7 +175,7 @@ The macOS download is one app for Intel and Apple Silicon Macs with macOS 12 (Mo
 brew install cmake ninja meson nasm pkgconf
 ```
 
-1. Build the libraries. This downloads about 1 GB and takes a while; they are kept in the folder, and only what changed is built again
+1. Build the libraries. This downloads about 500 MB and takes half an hour or more; they are kept in the folder, and only what changed is built again
 
     ``` bash
     scripts/macos/build-deps.sh ~/chiaki-ng-macos-deps

@@ -10,8 +10,8 @@ import "controls" as C
 // A scope of its own, so that its keys still work when the focused control goes away
 FocusScope {
     id: dialog
-    property alias header: headerLabel.text
-    property alias title: titleLabel.text
+    property alias header: toolBar.subtitle
+    property alias title: toolBar.title
     property alias buttonText: okButton.text
     property alias buttonEnabled: okButton.enabled
     property alias buttonVisible: okButton.visible
@@ -24,6 +24,11 @@ FocusScope {
     property bool overStream: false
     property var closer: null
 
+    // What is left beside the column of every page
+    readonly property int side: overStream ? 28 : Theme.pageMargin(width)
+    // The control that Down went to the main action from
+    property Item beforeAction: null
+
     signal accepted()
     signal rejected()
 
@@ -32,6 +37,15 @@ FocusScope {
             closer();
         else
             root.closeDialog();
+    }
+
+    // Down past the last control goes to the main action
+    function focusAction() {
+        if (!okButton.visible || !okButton.enabled)
+            return false;
+        beforeAction = Window.window.activeFocusItem;
+        okButton.forceActiveFocus(Qt.TabFocusReason);
+        return true;
     }
 
     function focusInitialItem() {
@@ -90,77 +104,23 @@ FocusScope {
         color: "#f0121a26"
     }
 
-    // The header: back on the left, the title beside it and the dialog's action on the right
-    Item {
+    // As on every page: back and the title at the top, the main action at the bottom right
+    PageHeader {
         id: toolBar
+        small: dialog.overStream
+        // Circle goes back
+        backButton.focusPolicy: Qt.NoFocus
         anchors {
             top: parent.top
             left: parent.left
             right: parent.right
+            topMargin: dialog.overStream ? 18 : 28
+            leftMargin: dialog.side
+            rightMargin: dialog.side
         }
-        height: dialog.overStream ? 80 : 96
-
-        RowLayout {
-            anchors {
-                fill: parent
-                leftMargin: 28
-                rightMargin: 28
-            }
-            spacing: 18
-
-            C.GlassButton {
-                iconName: "back"
-                fontSize: 18
-                implicitWidth: 44
-                focusPolicy: Qt.NoFocus
-                Accessible.name: qsTr("Back")
-                onClicked: {
-                    dialog.rejected();
-                    dialog.close();
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                Label {
-                    textFormat: Text.PlainText
-                    id: titleLabel
-                    Layout.fillWidth: true
-                    font.pixelSize: dialog.overStream ? Theme.fontHeadline : 30
-                    font.weight: Font.DemiBold
-                    color: Theme.text
-                    elide: Text.ElideRight
-                }
-                Label {
-                    textFormat: Text.PlainText
-                    id: headerLabel
-                    Layout.fillWidth: true
-                    visible: text.length > 0
-                    font.pixelSize: Theme.fontCallout
-                    color: Theme.secondaryText
-                    elide: Text.ElideRight
-                }
-            }
-
-            C.GlassButton {
-                id: okButton
-                prominent: true
-                fontSize: Theme.fontBody
-                implicitHeight: 48
-                focusPolicy: Qt.NoFocus
-                onClicked: dialog.accepted()
-                rightPadding: Chiaki.controllers.length > 0 ? 46 : 0
-                // The controller's Options button does the same
-                Image {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: "qrc:/icons/options.svg"
-                    sourceSize: Qt.size(24, 24)
-                    visible: Chiaki.controllers.length > 0
-                }
-            }
+        onBack: {
+            dialog.rejected();
+            dialog.close();
         }
     }
 
@@ -170,9 +130,40 @@ FocusScope {
             top: toolBar.bottom
             left: parent.left
             right: parent.right
-            bottom: parent.bottom
+            bottom: okButton.visible ? okButton.top : parent.bottom
+            topMargin: dialog.overStream ? 14 : 18
             // A list that scrolls ends above the panel's round corners
-            bottomMargin: dialog.overStream ? Theme.radiusModal : 0
+            bottomMargin: okButton.visible ? 14 : dialog.overStream ? Theme.radiusModal : root.messageHeight
+        }
+    }
+
+    C.GlassButton {
+        id: okButton
+        prominent: true
+        fontSize: Theme.fontBody
+        implicitHeight: 48
+        anchors {
+            right: parent.right
+            bottom: parent.bottom
+            rightMargin: dialog.side
+            bottomMargin: 24 + (dialog.overStream ? 0 : root.messageHeight)
+        }
+        onClicked: dialog.accepted()
+        Keys.onPressed: (event) => {
+            if (event.key === Qt.Key_Up && dialog.beforeAction)
+                dialog.beforeAction.forceActiveFocus(Qt.TabFocusReason);
+            event.accepted = event.accepted || (event.key >= Qt.Key_Left && event.key <= Qt.Key_Down);
+        }
+        // The controller's Options button does the same
+        rightPadding: Chiaki.controllers.length > 0 ? 28 : 0
+        Image {
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            source: "qrc:/icons/options.svg"
+            sourceSize: Qt.size(24, 24)
+            opacity: okButton.enabled ? 1 : 0.45
+            visible: Chiaki.controllers.length > 0
         }
     }
 }

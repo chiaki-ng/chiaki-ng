@@ -16,6 +16,7 @@ chiaki_test(chiaki-consoleaddresses-test consoleaddresses_test.cpp ../gui/src/co
 target_link_libraries(chiaki-consoleaddresses-test Qt::Network)
 
 find_package(Qt6 REQUIRED COMPONENTS Gui Quick)
+chiaki_test(chiaki-menuhandle-test menuhandle_test.cpp)
 chiaki_test(chiaki-dualsensewave-test dualsensewave_test.cpp ../gui/src/dualsensewave.cpp)
 chiaki_test(chiaki-haptics-test haptics_test.cpp ../gui/src/hapticrumble.cpp)
 chiaki_test(chiaki-stickinput-test stickinput_test.cpp ../gui/src/stickinput.cpp ../gui/src/hidkeyboard.cpp ../gui/src/chiakitypes.cpp)
@@ -28,11 +29,16 @@ chiaki_test(chiaki-lightmeter-test lightmeter_test.cpp ../gui/src/lightmeter.cpp
 target_link_libraries(chiaki-lightmeter-test PkgConfig::LIBPLACEBO)
 chiaki_test(chiaki-qrprovider-test qrprovider_test.cpp ../gui/src/qmlqrprovider.cpp)
 target_link_libraries(chiaki-qrprovider-test Qt::Gui Qt::Quick qrcodegen)
+chiaki_test(chiaki-uiscale-test uiscale_test.cpp)
+target_link_libraries(chiaki-uiscale-test Qt::Gui Qt::Quick)
+set_tests_properties(chiaki-uiscale-test PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 chiaki_test(chiaki-videodecoder-test videodecoder_test.cpp ../gui/src/videodecoder.cpp ../gui/src/chiakitypes.cpp)
 target_link_libraries(chiaki-videodecoder-test FFMPEG::avcodec FFMPEG::avutil)
 
 chiaki_test(chiaki-streamlifecycle-test streamlifecycle_test.cpp ../gui/src/streamlifecycle.cpp)
+
+chiaki_test(chiaki-signinrenewal-test signinrenewal_test.cpp ../gui/src/signinrenewal.cpp ../gui/include/signinrenewal.h)
 
 chiaki_test(chiaki-playfailure-test playfailure_test.cpp ../gui/src/playfailure.cpp)
 
@@ -121,8 +127,9 @@ target_link_libraries(chiaki-library-test Qt::Gui Qt::Network Qt::Qml FFMPEG::av
 # The app's controllers with ones that SDL makes up
 chiaki_test(chiaki-controller-test controller_test.cpp ../gui/src/chiakitypes.cpp ../gui/src/controllermanager.cpp
 	../gui/src/controllermapper.cpp ../gui/src/controllerartwork.cpp ../gui/src/controllerpreferences.cpp ../gui/src/dualsensewave.cpp ../gui/src/hapticrumble.cpp
-	../gui/include/controllermanager.h ../gui/include/controllermapper.h)
-target_link_libraries(chiaki-controller-test SDL3::SDL3)
+	../gui/src/qmlcontroller.cpp ../gui/include/qmlcontroller.h ../gui/include/controllermanager.h ../gui/include/controllermapper.h)
+target_link_libraries(chiaki-controller-test Qt::Quick SDL3::SDL3)
+set_tests_properties(chiaki-controller-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 target_compile_definitions(chiaki-controller-test PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 
 chiaki_test(chiaki-qmllogs-test qmllogs_test.cpp ../gui/src/qmllogs.cpp ../gui/src/privatedetails.cpp ../gui/src/logredactor.cpp
@@ -185,6 +192,7 @@ target_compile_definitions(chiaki-ui-harness PRIVATE CHIAKI_VERSION="test" CHIAK
 target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Qt::Qml Qt::Quick Qt::QuickControls2 Qt::Svg Qt::Widgets
 	libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking PkgConfig::LIBPLACEBO
 	FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 qrcodegen)
+add_test(NAME chiaki-ui-load COMMAND chiaki-ui-harness --load-all)
 foreach(shard RANGE 3)
 	add_test(NAME chiaki-ui-navigation-${shard} COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:chiaki-ui-harness> -DSHARDS=4 -DSHARD=${shard}
 		-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/navigation.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)
@@ -193,6 +201,12 @@ foreach(shard RANGE 3)
 		-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/layers.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)
 	set_tests_properties(chiaki-ui-layers-${shard} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no graphics")
 endforeach()
+
+chiaki_test(chiaki-settings-test settings_test.cpp ../gui/src/settings.cpp ../gui/src/controllerpreferences.cpp ../gui/src/chiakitypes.cpp
+	../gui/src/corestores.cpp ../gui/src/host.cpp ../gui/include/settings.h
+	../gui/src/psntoken.cpp ../gui/include/psntoken.h ../gui/src/psnaccountid.cpp ../gui/include/psnaccountid.h ../gui/src/jsonrequester.cpp ../gui/include/jsonrequester.h)
+target_link_libraries(chiaki-settings-test Qt::Gui Qt::Network SDL3::SDL3)
+target_compile_definitions(chiaki-settings-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 
 # A catalogue only this test uses, to see that one is built, found and loaded
 find_package(Qt6 QUIET COMPONENTS LinguistTools)

@@ -1,427 +1,261 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Controls.Material
 
 import org.streetpea.chiaking
 
 import "controls" as C
 
-DialogView {
-    id: dialog
-    property var psnurl
-    property var expired
+// Signs in to PlayStation with a web browser: with the one in the app where there is one, or else step by step
+// with the user's own, whose last address holds the sign-in.
+PageScaffold {
+    id: page
+    readonly property bool signsIn: true
+    // The saved sign-in stopped working and has to be renewed
+    property bool expired: false
+    // Called once it has worked
+    property var signedIn: null
+    property bool succeeded: false
+    property int attempts: 0
+    // On these the page opens in the user's own browser
+    readonly property bool ownBrowser: Qt.platform.os === "linux" || Qt.platform.os === "osx" || !webHost.web
+    property bool outside: ownBrowser
+    property string link
+    title: expired ? qsTr("Sign In Again") : qsTr("Sign In With a Browser")
+    subtitle: expired ? qsTr("Your PlayStation sign-in expired.") : ""
+    firstFocus: outside ? openButton : outsideButton
+
+    Keys.onMenuPressed: if (outside) signIn(address.text.trim())
+
+    // Nothing of the sign-in stays behind in the app's browser
     property bool closing: false
-    title: {
-        if(expired)
-            qsTr("Credentials Expired: Refresh PSN Remote Connection")
-        else
-            qsTr("Setup Automatic PSN Remote Connection")
+    function goBack() {
+        if (!webHost.web) {
+            root.closePage(page);
+            return;
+        }
+        closing = true;
+        if (!succeeded)
+            Chiaki.clearCookies(webHost.web.profile);
+        webHost.web.profile.clearHttpCache();
     }
-    buttonText: qsTr("Setup")
-    buttonEnabled: url.text.trim()
-    buttonVisible: false
-    onAccepted: {
-        logDialog.open()
-        Chiaki.initPsnAuth(url.text.trim(), function(msg, ok, done) {
-            if(ok)
+
+    function openOutside() {
+        link = Chiaki.openPsnLink();
+        copyLink();
+    }
+
+    function copyLink() {
+        copier.selectAll();
+        copier.copy();
+    }
+
+    function signIn(url) {
+        if (!url || progress.visible)
+            return;
+        progress.log = [];
+        progress.done = false;
+        progress.restoreFocusItem = outside ? address : outsideButton;
+        progress.open();
+        const attempt = ++attempts;
+        Chiaki.initPsnAuth(url, (message, ok, done) => {
+            if (ok)
                 Chiaki.settings.remotePlayAsk = false;
+            // It can end after the page was left
+            if (!progress)
+                return;
+            // A cancelled one doesn't end the one after it, unless it worked
+            if (attempt !== attempts && !ok)
+                return;
+            if (message)
+                progress.log = progress.log.concat([message.replace(/^\[\w\] /, "")]);
             if (!done)
-                logArea.text += msg + "\n";
-            else
-            {
-                logArea.text += msg + "\n";
-                logDialog.standardButtons = Dialog.Close;
-            }
+                return;
+            page.succeeded = ok;
+            progress.done = true;
+            // The question was closed, but it worked all the same
+            if (ok && !progress.visible)
+                page.finish();
         });
     }
-    StackView.onActivated: {
-        Chiaki.settings.remotePlayAsk = true;
-        nativeTokenForm.visible = true;
-        nativeTokenForm.forceActiveFocus(Qt.TabFocusReason);
-        if(Qt.platform.os == "linux" || Qt.platform.os == "osx")
-            extBrowserButton.clicked();
+
+    function finish() {
+        if (signedIn)
+            signedIn();
+        goBack();
     }
-    function close() {
-        if(webView.web)
-        {
-            dialog.closing = true;
-            if(Chiaki.settings.remotePlayAsk)
-                reloadTimer.start();
-            else
-                cacheClearTimer.start();
+
+    TextEdit {
+        id: copier
+        visible: false
+        text: page.link
+    }
+
+    // The steps in the user's own browser
+    Flickable {
+        id: scroller
+        anchors.fill: parent
+        visible: page.outside
+        contentHeight: rows.height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: C.ScrollBar {}
+
+        ColumnLayout {
+            id: rows
+            width: scroller.width
+            spacing: 14
+
+            SettingRow {
+                title: qsTr("1. Open the sign-in page")
+                note: qsTr("If no browser opens, copy the link and open it in any browser.")
+                C.GlassButton {
+                    id: openButton
+                    prominent: address.text.length === 0
+                    iconName: "globe"
+                    text: qsTr("Open in Browser")
+                    onClicked: page.openOutside()
+                }
+                C.GlassButton {
+                    text: qsTr("Copy Link")
+                    onClicked: {
+                        if (!page.link)
+                            page.link = Chiaki.psnLoginUrl().toString();
+                        page.copyLink();
+                    }
+                }
+            }
+
+            SettingRow {
+                title: qsTr("2. Sign in to PlayStation there")
+                note: qsTr("At the end the page is empty but for the word \"redirect\". Copy its whole address from the top of the browser.")
+            }
+
+            SettingRow {
+                title: qsTr("3. Paste the address here")
+                note: qsTr("It is used only for this sign-in.")
+                C.TextField {
+                    id: address
+                    objectName: "Address"
+                    Layout.fillWidth: true
+                    echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
+                    navigate: page.mover.move
+                    onAccepted: page.signIn(text.trim())
+                }
+                C.GlassButton {
+                    text: qsTr("Paste")
+                    onClicked: {
+                        address.readOnly = false;
+                        address.clear();
+                        address.paste();
+                        address.readOnly = true;
+                    }
+                }
+            }
         }
-        else
-            root.closeDialog();
+    }
+
+    footer: [
+        C.GlassButton {
+            id: outsideButton
+            visible: !page.outside
+            text: qsTr("Use Another Browser")
+            implicitHeight: 48
+            onClicked: {
+                page.outside = true;
+                page.mover.take(openButton);
+            }
+        },
+        C.GlassButton {
+            visible: !page.outside
+            text: qsTr("Start Over")
+            implicitHeight: 48
+            onClicked: {
+                Chiaki.clearCookies(webHost.web.profile);
+                webHost.web.profile.clearHttpCache();
+            }
+        },
+        C.GlassButton {
+            visible: page.outside
+            prominent: true
+            implicitHeight: 48
+            iconName: "check"
+            text: qsTr("Sign In")
+            enabled: address.text.trim().length > 0
+            onClicked: page.signIn(address.text.trim())
+        }
+    ]
+
+    C.MessageDialog {
+        id: progress
+        property var log: []
+        property bool done: false
+        title: !done ? qsTr("Signing In") : page.succeeded ? qsTr("Signed In") : qsTr("The sign-in didn't work")
+        text: !done ? qsTr("This can take a moment.") : page.succeeded ? "" : log.slice(-3).join("\n")
+        firstButton: closeButton
+        // A failure goes back to the address, to correct it
+        onClosed: {
+            if (page.succeeded)
+                page.finish();
+            else if (done && !page.outside)
+                webHost.web.url = Chiaki.psnLoginUrl();
+        }
+        C.GlassButton {
+            id: closeButton
+            prominent: progress.done
+            implicitHeight: 48
+            implicitWidth: 120
+            text: !progress.done ? qsTr("Cancel") : page.succeeded ? qsTr("Done") : qsTr("Back")
+            onClicked: progress.close()
+        }
     }
 
     Item {
-        Item {
-            id: nativeTokenForm
-            visible: false
-            Keys.onPressed: (event) => {
-                if (event.modifiers)
-                    return;
-                switch (event.key) {
-                case Qt.Key_PageUp:
-                    reloadButton.clicked();
-                    event.accepted = true;
-                    break;
-                case Qt.Key_PageDown:
-                    extBrowserButton.clicked();
-                    event.accepted = true;
-                    break;
-                }
-            }
-            anchors.fill: parent
-            ToolBar {
-                id: psnTokenToolbar
-                anchors {
-                    top: parent.top
-                    left: parent.left
-                    right: parent.right
-                }
-                height: 80
-
-                RowLayout {
-                    anchors {
-                        fill: parent
-                        leftMargin: 10
-                        rightMargin: 10
-                    }
-                    Button {
-                        id: reloadButton
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 350
-                        flat: true
-                        text: qsTr("Reload and clear cookies")
-                        Image {
-                            anchors {
-                                left: parent.left
-                                verticalCenter: parent.verticalCenter
-                                leftMargin: 12
-                            }
-                            width: 28
-                            height: 28
-                            sourceSize: Qt.size(width, height)
-                            source: "qrc:/icons/l1.svg"
-                        }
-                        onClicked: reloadTimer.start()
-                        Material.roundedScale: Material.SmallScale
-                        focusPolicy: Qt.NoFocus
-                    }
-                    ProgressBar {
-                        id: browserProgresss
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 300
-                        from: 0
-                        to: 100
-                        value: webView.web.loadProgress
-                        Material.roundedScale: Material.SmallScale
-                        focusPolicy: Qt.NoFocus
-                    }
-                    Button {
-                        id: extBrowserButton
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 300
-                        flat: true
-                        Image {
-                            anchors {
-                                left: parent.left
-                                verticalCenter: parent.verticalCenter
-                                leftMargin: 12
-                            }
-                            width: 28
-                            height: 28
-                            sourceSize: Qt.size(width, height)
-                            source: "qrc:/icons/r1.svg"
-                        }
-                        focusPolicy: Qt.NoFocus
-                        text: qsTr("Use external browser")
-                        onClicked: {
-                            nativeTokenForm.visible = false;
-                            psnTokenToolbar.visible = false;
-                            nativeErrorGrid.visible = false;
-                            webView.visible = false;
-                            linkgrid.visible = true;
-                            dialog.buttonVisible = true;
-                            psnurl = Chiaki.openPsnLink();
-                            if(psnurl)
-                            {
-                                openurl.selectAll();
-                                openurl.copy();
-                            }
-                            pasteUrl.forceActiveFocus(Qt.TabFocusReason);
+        id: webHost
+        property Item web: null
+        anchors.fill: parent
+        visible: !page.outside
+        Component.onCompleted: {
+            if (Qt.platform.os === "linux" || Qt.platform.os === "osx")
+                return;
+            try {
+                web = Qt.createQmlObject("
+                import QtWebEngine
+                import QtQuick.Controls
+                import org.streetpea.chiaking
+                WebEngineView {
+                    profile {
+                        offTheRecord: false
+                        storageName: 'psn-token'
+                        onClearHttpCacheCompleted: {
+                            if (page.closing)
+                                root.closePage(page);
+                            else
+                                webHost.web.url = Chiaki.psnLoginUrl();
                         }
                     }
-                }
-            }
-            Timer {
-                id: reloadTimer
-                interval: 0
-                running: false
-                onTriggered: {
-                    Chiaki.clearCookies(webView.web.profile);
-                    webView.web.profile.clearHttpCache();
-                }
-            }
-
-            Timer {
-                id: cacheClearTimer
-                interval: 0
-                running: false
-                onTriggered: {
-                    webView.web.profile.clearHttpCache();
-                }
-            }
-
-            GridLayout {
-                id: nativeErrorGrid
-                visible: false
-                anchors {
-                    top: psnTokenToolbar.bottom
-                    left: parent.left
-                    right: parent.right
-                    topMargin: 50
-                }
-                columns: 2
-                rowSpacing: 10
-                columnSpacing: 20
-                Label {
-                    id: nativeErrorHeader
-                    text: qsTr("Getting the PSN account ID failed:")
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 400
-                    Layout.leftMargin: 20
-                }
-
-                Label {
-                    id: nativeErrorLabel
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 400
-                    Layout.leftMargin: 20
-                }
-
-                Label {
-                    id: retryButton
-                    text: qsTr("Try again from the start")
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 300
-                    Layout.leftMargin: 20
-                }
-                C.Button {
-                    firstInFocusChain: true
-                    lastInFocusChain: true
-                    text: qsTr("Retry")
-                    onClicked: {
-                        nativeErrorGrid.visible = false;
-                        nativeErrorLabel.text = "";
-                        nativeErrorLabel.visible = false;
-                        webView.visible = true;
-                        webView.web.url = Chiaki.psnLoginUrl();
+                    settings {
+                        // Load larger touch icons
+                        touchIconsEnabled: true
+                        localContentCanAccessRemoteUrls: true
                     }
-                    Layout.preferredWidth: 200
-                    Layout.fillHeight: true
-                    Layout.leftMargin: 20
-                }
-            }
-            Item {
-                id: webView
-                property Item web: null
-                anchors {
-                    top: psnTokenToolbar.bottom
-                    bottom: parent.bottom
-                    left: parent.left
-                    right: parent.right
-                    leftMargin: 10
-                    rightMargin: 10
-                }
-                property bool started: false
-                Component.onCompleted: {
-                    try {
-                        web = Qt.createQmlObject("
-                        import QtWebEngine
-                        import QtQuick.Controls
-                        import org.streetpea.chiaking
-                        WebEngineView {
-                            profile {
-                                offTheRecord: false
-                                storageName: 'psn-token'
-                                onClearHttpCacheCompleted: {
-                                    if(dialog.closing)
-                                        root.closeDialog();
-                                    else
-                                        webView.web.reload();
-                                }
-                            }
-                            settings {
-                                // Load larger touch icons
-                                touchIconsEnabled: true
-                                localContentCanAccessRemoteUrls: true
-                            }
 
-                            onContextMenuRequested: (request) => request.accepted = true;
-                            onNavigationRequested: (request) => {
-                                if (Chiaki.checkPsnRedirectURL(request.url)) {
-                                    logDialog.open()
-                                    Chiaki.initPsnAuth(request.url, function(msg, ok, done) {
-                                        if (!done)
-                                            logArea.text += msg + '\n';
-                                        else
-                                        {
-                                            logArea.text += msg + '\n';
-                                            logDialog.standardButtons = Dialog.Close;
-                                        }
-                                    });
-                                    request.reject();
-                                }
-                                else
-                                    request.accept();
-                            }
-                            onCertificateError: console.error(error.description);
-                        }", webView, "webView");
-                        Chiaki.setWebEngineHints(web.profile);
-                        web.url = Chiaki.psnLoginUrl();
-                        web.anchors.fill = webView;
-                    } catch (error) {
-                        console.error('Create webengine view failed with error:' + error);
-                        extBrowserButton.clicked();
-                    }
-                }
-            }
-        }
-        GridLayout {
-            id: linkgrid
-            visible: false
-            anchors {
-                top: parent.top
-                horizontalCenter: parent.horizontalCenter
-                topMargin: 50
-            }
-            columns: 2
-            rowSpacing: 10
-            columnSpacing: 20
-
-            Label {
-                text: qsTr("Open Web Browser with copied URL")
-                visible: psnurl
-            }
-
-            TextField {
-                id: openurl
-                text: psnurl
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                visible: false
-                Layout.preferredWidth: 400
-            }
-
-            C.Button {
-                id: copyUrl
-                text: qsTr("Click to Re-Copy URL")
-                onClicked: {
-                    openurl.selectAll()
-                    openurl.copy()
-                }
-                KeyNavigation.priority: KeyNavigation.BeforeItem
-                KeyNavigation.up: copyUrl
-                KeyNavigation.down: url
-                visible: psnurl
-            }
-
-            Label {
-                text: qsTr("Redirect URL from Web Browser")
-            }
-
-            TextField {
-                id: url
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                Layout.preferredWidth: 400
-                KeyNavigation.priority: {
-                    if(readOnly)
-                        KeyNavigation.BeforeItem
-                    else
-                        KeyNavigation.AfterItem
-                }
-                KeyNavigation.up: {
-                    if(psnurl)
-                        copyUrl
-                    else
-                        url
-                }
-                KeyNavigation.down: url
-                KeyNavigation.right: pasteUrl
-                C.Button {
-                    id: pasteUrl
-                    text: qsTr("Click to Paste URL")
-                    anchors {
-                        left: parent.right
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: 10
-                    }
-                    onClicked: url.paste()
-                    KeyNavigation.priority: KeyNavigation.BeforeItem
-                    KeyNavigation.left: url
-                    KeyNavigation.up: {
-                        if(psnurl)
-                            copyUrl
+                    onContextMenuRequested: (request) => request.accepted = true;
+                    onNavigationRequested: (request) => {
+                        if (Chiaki.checkPsnRedirectURL(request.url)) {
+                            page.signIn(request.url);
+                            request.reject();
+                        }
                         else
-                            pasteUrl
+                            request.accept();
                     }
-                    KeyNavigation.down: pasteUrl
-                }
-            }
-        }
-
-        Item {
-            Dialog {
-                id: logDialog
-                parent: Overlay.overlay
-                x: Math.round((root.width - width) / 2)
-                y: Math.round((root.height - height) / 2)
-                title: qsTr("Create PSN Automatic Remote Connection Token")
-                modal: true
-                closePolicy: Popup.NoAutoClose
-                standardButtons: Dialog.Cancel
-                Material.roundedScale: Material.MediumScale
-                onOpened: logArea.forceActiveFocus(Qt.TabFocusReason)
-                onClosed: root.showMainView();
-
-                Flickable {
-                    id: logFlick
-                    implicitWidth: 600
-                    implicitHeight: 400
-                    clip: true
-                    contentWidth: logArea.contentWidth
-                    contentHeight: logArea.contentHeight
-                    flickableDirection: Flickable.AutoFlickIfNeeded
-                    ScrollBar.vertical: ScrollBar {
-                        id: logScrollbar
-                        policy: ScrollBar.AlwaysOn
-                        visible: logFlick.contentHeight > logFlick.implicitHeight
-                    }
-
-                    Label {
-                        id: logArea
-                        width: logFlick.width
-                        wrapMode: TextEdit.Wrap
-                        Keys.onReturnPressed: if (logDialog.standardButtons == Dialog.Close) logDialog.close()
-                        Keys.onEscapePressed: logDialog.close()
-                        Keys.onPressed: (event) => {
-                            switch (event.key) {
-                            case Qt.Key_Up:
-                                if(logScrollbar.position > 0.001)
-                                    logFlick.flick(0, 500);
-                                event.accepted = true;
-                                break;
-                            case Qt.Key_Down:
-                                if(logScrollbar.position < 1.0 - logScrollbar.size - 0.001)
-                                    logFlick.flick(0, -500);
-                                event.accepted = true;
-                                break;
-                            }
-                        }
-                    }
-                }
+                    onCertificateError: console.error(error.description);
+                }", webHost, "webView");
+                Chiaki.setWebEngineHints(web.profile);
+                web.url = Chiaki.psnLoginUrl();
+                web.anchors.fill = webHost;
+            } catch (error) {
+                console.error("Create webengine view failed with error:" + error);
             }
         }
     }

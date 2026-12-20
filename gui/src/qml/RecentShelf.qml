@@ -24,7 +24,7 @@ Column {
 
     Label {
         textFormat: Text.PlainText
-        text: qsTr("Recently played on %1").arg(shelf.host.name || "")
+        text: qsTr("Recently played on %1").arg(root.shownName(shelf.host.name, shelf.host.ps5))
         width: parent.width
         elide: Text.ElideRight
         font.pixelSize: 20
@@ -35,7 +35,7 @@ Column {
     // Ends with the cards above, but for the ring around the first and the last tile
     Item {
         width: parent.width
-        height: row.height + 12
+        height: row.height + 20
         Flickable {
             x: -6
             width: parent.width + 12
@@ -49,7 +49,8 @@ Column {
             Row {
                 id: row
                 x: 6
-                y: 6
+                // Room to rise
+                y: 14
                 spacing: 18
                 Repeater {
                     model: shelf.shown
@@ -73,13 +74,16 @@ Column {
                                 height: shelf.side
                                 radius: 14
                                 source: tile.modelData.cover
-                                scale: tile.visualFocus || tile.hovered ? 1.03 : 1
-                                Behavior on scale { NumberAnimation { duration: Theme.motionFast } }
+                                scale: tile.visualFocus ? Theme.growth(width, height) : tile.hovered ? 1.035 : 1
+                                y: lifted ? -6 : 0
+                                readonly property bool lifted: tile.visualFocus || tile.hovered
+                                Behavior on scale { SpringAnimation { spring: 5; damping: 0.4; epsilon: 0.001 } }
+                                Behavior on y { SpringAnimation { spring: 5; damping: 0.4; epsilon: 0.1 } }
                                 Rectangle {
                                     anchors.fill: parent
-                                    anchors.margins: tile.visualFocus ? -4 : 0
-                                    radius: tile.visualFocus ? 18 : 14
-                                    color: "transparent"
+                                    anchors.margins: tile.visualFocus ? -1 : 0
+                                    radius: 14
+                                    color: tile.visualFocus ? Theme.focusFill : "transparent"
                                     border.width: tile.visualFocus ? 2 : 0
                                     border.color: Theme.accent
                                 }
@@ -100,8 +104,7 @@ Column {
                             }
                             Text {
                                 id: titleText
-                                anchors.top: cover.bottom
-                                anchors.topMargin: 12
+                                y: shelf.side + 12
                                 width: parent.width
                                 text: tile.modelData.name
                                 textFormat: Text.PlainText

@@ -31,7 +31,9 @@ std::optional<LaunchOptions> ParseLaunchOptions(bool fullscreen, bool zoom, bool
 
 // The one console a command line names. Nothing with the reason in problem when there is none, or when several
 // share the name, which are then listed with what tells them apart.
-std::optional<RegisteredHost> ConsoleToLaunch(const QList<RegisteredHost> &registered, const QString &wanted, QString *problem);
+// at_address are those known at the address the command line also names, which then decides between them.
+std::optional<RegisteredHost> ConsoleToLaunch(const QList<RegisteredHost> &registered, const QString &wanted, QString *problem,
+	const QList<HostMAC> &at_address = {});
 
 // Collects the links macOS opens the app with, which can arrive before there is a window to ask in
 class LinkOpener : public QObject

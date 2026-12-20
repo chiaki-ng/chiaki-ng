@@ -72,6 +72,8 @@
     <file>GameCover.qml</file>
     <file>ControllerHint.qml</file>
     <file>PageMessage.qml</file>
+    <file>LoadingBars.qml</file>
+    <file>PageHeader.qml</file>
     <file>SettingRow.qml</file>
     <file>WaitingView.qml</file>
     <file>RecentShelf.qml</file>
@@ -86,6 +88,7 @@
     <file>controls/RadioButton.qml</file>
     <file>controls/Slider.qml</file>
     <file>controls/TextField.qml</file>
+    <file>controls/ControllerKeyboard.qml</file>
     <file>controls/GlassPanel.qml</file>
     <file>controls/EntryTile.qml</file>
     <file>controls/GlassButton.qml</file>
@@ -95,5 +98,6 @@
     <file>controls/IconButton.qml</file>
     <file>controls/FocusMover.qml</file>
     <file>controls/MessageDialog.qml</file>
+    <file>controls/ScrollBar.qml</file>
   </qresource>
 </RCC>

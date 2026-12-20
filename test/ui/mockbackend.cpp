@@ -75,6 +75,48 @@ void MockBackend::finishRegistration()
 	registration.call({QString(), true, true});
 }
 
+void MockBackend::registerNewConsole()
+{
+	const uint8_t mac[6] = {0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x20};
+	stored->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, HostMAC(mac), "Attic PS5", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 0, {}, {}));
+	finishRegistration();
+	QTimer::singleShot(900, this, [this] {
+		hosts.insert(1, Console("Attic PS5", "192.168.1.60", "aabbccddee20", true, "ready", true));
+		emit hostsChanged();
+	});
+}
+
+void MockBackend::addManualHost(const QString &mac, const QString &address)
+{
+	calls << QStringLiteral("addManualHost(%1,%2)").arg(mac, address) << "addManualHost";
+	if(mac.isEmpty())
+		hosts.append(With(Console(address, address, "", false, "unknown", false), {{"id", "address:" + address}, {"discovered", false}, {"manual", true}, {"app", ""}}));
+	else
+		for(auto &host : hosts)
+			if(host.toMap().value("mac") == mac)
+				host = With(host, {{"manual", true}, {"address", address}});
+	emit hostsChanged();
+}
+
+void MockBackend::failQrSignIn()
+{
+	qr.step = "failed";
+	qr.failure = "PlayStation didn't answer.";
+	emit qr.changed();
+}
+
+void MockBackend::namePrivately()
+{
+	for(auto &host : hosts)
+		host = With(host, {{"name", "Secret"}, {"app", ""}});
+	for(auto &host : hidden_hosts)
+		host = With(host, {{"name", "Secret"}});
+	for(const auto &known : stored->GetRegisteredHosts())
+		stored->AddRegisteredHost(RegisteredHost(known.GetTarget(), known.GetServerMAC(), "Secret", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 0, {}, {}));
+	emit hostsChanged();
+	emit hiddenHostsChanged();
+}
+
 void MockBackend::showQrCode()
 {
 	qr.step = "awaitingApproval";
@@ -277,6 +319,15 @@ void MockBackend::Populate()
 	emit window.changed();
 }
 
+void MockBackend::showCovers()
+{
+	QVariantList titles = recently_played.value("aabbccddee01").toList();
+	for(auto &title : titles)
+		title = With(title.toMap(), {{"cover", qEnvironmentVariable("CHIAKI_UI_COVER", "qrc:/icons/chiaking.svg")}});
+	recently_played["aabbccddee01"] = titles;
+	emit recentlyPlayedChanged();
+}
+
 void MockBackend::ChooseController(const QString &vidpid, const QString &name)
 {
 	const ControllerInputs inputs = ParseControllerInputs("0,*,a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,"
@@ -295,6 +346,7 @@ void MockBackend::StartSession(bool connected)
 	// As the window does for each session
 	window.input_grabs = 0;
 	session = new MockSession(this);
+	session->calls = &calls;
 	session->connected = connected;
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
 	emit sessionChanged(session);
@@ -314,7 +366,7 @@ void MockBackend::EndSession(const QString &title, const QString &text)
 	session = nullptr;
 	window.input_grabs = 0;
 	emit sessionChanged(nullptr);
-	if(next == StreamLifecycle::Next::Again)
+	if(next == StreamLifecycle::Next::Again || next == StreamLifecycle::Next::Resume)
 		QTimer::singleShot(50, this, &MockBackend::StartAgain);
 }
 

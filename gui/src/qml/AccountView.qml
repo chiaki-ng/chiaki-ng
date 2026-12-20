@@ -11,8 +11,12 @@ PageScaffold {
     id: page
     readonly property string shownName: Chiaki.settings.streamerMode ? "" : Chiaki.settings.psnOnlineId
     readonly property var details: Chiaki.accountDetails
-    title: qsTr("PlayStation account")
-    contentWidth: 820
+    // Closed for the sign-in when that expires
+    readonly property bool needsSignIn: true
+    // Whether PlayStation is being asked for the consoles, and what came of it
+    property bool refreshing: false
+    property string refreshResult: ""
+    title: qsTr("PlayStation Account")
     firstFocus: refreshButton
 
     StackView.onActivated: Chiaki.loadAccountDetails()
@@ -75,7 +79,7 @@ PageScaffold {
                     Label {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: Chiaki.settings.streamerMode ? qsTr("Name hidden in streamer mode") : page.shownName || qsTr("Signed in")
+                        text: Chiaki.settings.streamerMode ? qsTr("Name hidden in streamer mode") : page.shownName || qsTr("Signed In")
                         font.pixelSize: Theme.fontHeadline + 2
                         font.weight: Font.DemiBold
                         color: Theme.text
@@ -118,30 +122,55 @@ PageScaffold {
             color: Theme.secondaryText
         }
 
-        RowLayout {
+        Flow {
+            Layout.fillWidth: true
             spacing: 12
             C.GlassButton {
                 id: refreshButton
                 iconName: "refresh"
-                text: qsTr("Refresh consoles")
+                text: page.refreshing ? qsTr("Refreshing…") : qsTr("Refresh Consoles")
                 onClicked: {
+                    if (page.refreshing)
+                        return;
+                    page.refreshResult = "";
+                    page.refreshing = true;
                     Chiaki.refreshPsnToken();
                     Chiaki.loadRecentlyPlayed(true);
                 }
             }
             C.GlassButton {
                 iconName: "qr"
-                text: qsTr("Sign in again")
+                text: qsTr("Sign In Again")
                 onClicked: root.showSignIn(false)
             }
             C.GlassButton {
                 destructive: true
                 iconName: "signout"
-                text: qsTr("Sign out")
-                onClicked: root.showConfirmDialog(qsTr("Sign Out"), qsTr("Sign out of PlayStation? Consoles you registered stay registered, but playing away from home and registering without a PIN need you to sign in again."), () => {
+                text: qsTr("Sign Out")
+                onClicked: root.showConfirmDialog(qsTr("Sign out of PlayStation?"), qsTr("Your consoles stay registered. Playing away from home and registering without a PIN need you to sign in again."), () => {
                     Chiaki.signOut();
-                    root.closeDialog();
-                })
+                    root.closePage(page);
+                }, null, null, {yes: qsTr("Sign Out"), destructive: true})
+            }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            wrapMode: Text.WordWrap
+            text: page.refreshResult
+            font.pixelSize: Theme.fontCallout
+            color: Theme.secondaryText
+        }
+        Connections {
+            target: Chiaki
+            function onPsnHostsRefreshed(answered, count) {
+                if (!page.refreshing)
+                    return;
+                page.refreshing = false;
+                page.refreshResult = !answered ? qsTr("PlayStation didn't answer. Check the internet connection and try again.")
+                    : count === 0 ? qsTr("PlayStation lists no PS5 on this account.")
+                    : count === 1 ? qsTr("PlayStation lists 1 PS5 on this account.") : qsTr("PlayStation lists %1 PS5s on this account.").arg(count);
             }
         }
     }

@@ -26,11 +26,26 @@ scripts/build-sdl3.sh appimage
 scripts/build-libplacebo.sh appimage
 scripts/build-hidapi.sh appimage
 
+# The core needs GCC 16, which the builder image doesn't have. The libraries above keep the image's own compiler, as
+# they would otherwise ask for a newer libstdc++ than older systems have; the app brings its own inside of it.
+if ! command -v g++-16 > /dev/null
+then
+    sudo apt-get update
+    sudo apt-get install -y software-properties-common
+    sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+    sudo apt-get update
+    sudo apt-get install -y g++-16
+fi
+
 rm -rf build_appimage && mkdir -p build_appimage
 cd build_appimage 
 qt-cmake \
 	-GNinja \
 	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_C_COMPILER=gcc-16 \
+	-DCMAKE_CXX_COMPILER=g++-16 \
+	-DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+	-DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
 	-DCHIAKI_ENABLE_TESTS=ON \
 	-DCHIAKI_ENABLE_GUI=ON \
 	-DCHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER=ON \
@@ -92,4 +107,17 @@ for nss_module in libsoftokn3.so libfreebl3.so libfreeblpriv3.so libnssckbi.so; 
         exit 1
     fi
 done
+
+# Nothing in it may need a newer C++ library than the image's system came with
+. /etc/os-release
+case "${VERSION_ID}" in
+    20.04) newest=3.4.28 ;;
+    22.04) newest=3.4.30 ;;
+    *) newest=3.4.33 ;;
+esac
+needed="$(find "${appdir}/usr" -type f \( -name '*.so*' -o -perm -u+x \) -exec objdump -T {} + 2>/dev/null | grep -o 'GLIBCXX_3[0-9.]*' | sort -uV | tail -1)"
+if [ "$(printf '%s\n' "GLIBCXX_${newest}" "${needed}" | sort -V | tail -1)" != "GLIBCXX_${newest}" ]; then
+    echo "The AppImage needs ${needed}, newer than GLIBCXX_${newest}" >&2
+    exit 1
+fi
 mv chiaki-ng-${ARCH}.AppImage chiaki-ng.AppImage

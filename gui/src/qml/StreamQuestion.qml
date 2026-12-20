@@ -12,7 +12,7 @@ FocusScope {
     id: question
     property string title
     property string text
-    // Each has text, glyph and, for what can't be taken back, destructive
+    // Each has text, icon and, for what can't be taken back, destructive
     property var choices: []
     signal answered(int index)
 
@@ -101,9 +101,9 @@ FocusScope {
                     contentItem: Column {
                         padding: 14
                         spacing: 10
-                        Text {
-                            text: tile.modelData.glyph
-                            font.pixelSize: 22
+                        C.Icon {
+                            name: tile.modelData.icon
+                            size: 24
                             color: tile.modelData.destructive ? Theme.danger : Theme.accent
                         }
                         Text {

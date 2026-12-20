@@ -6,9 +6,10 @@
 
 bool StreamLifecycle::Restart(const QVariantList &changes)
 {
-	if(restarting)
+	if(restarting || leaving)
 		return false;
 	restarting = true;
+	stopped = false;
 	message = Message::None;
 	for(const QVariant &change : changes)
 	{
@@ -31,6 +32,7 @@ void StreamLifecycle::Started()
 	restarting = false;
 	resuming = false;
 	awake = false;
+	stopped = false;
 	message = Message::None;
 }
 
@@ -46,11 +48,14 @@ void StreamLifecycle::Stop()
 	restarting = false;
 	resuming = false;
 	awake = false;
+	stopped = true;
 	chosen.clear();
 }
 
 StreamLifecycle::Close StreamLifecycle::CloseRequested(bool running, bool connected, OnClose setting)
 {
+	if(leaving)
+		return running && !leaves_at_once ? Close::Stop : Close::Window;
 	const bool was_restarting = std::exchange(restarting, false);
 	if(!running)
 	{
@@ -71,7 +76,8 @@ StreamLifecycle::Close StreamLifecycle::CloseRequested(bool running, bool connec
 
 void StreamLifecycle::Sleep(bool running)
 {
-	if(!running && !restarting)
+	// What the player ended doesn't come back because the computer sleeps before it has ended
+	if((!running || stopped) && !StreamsAgain())
 		return;
 	restarting = false;
 	resuming = true;
@@ -82,18 +88,26 @@ bool StreamLifecycle::Wake(bool running)
 {
 	if(!resuming)
 		return false;
-	awake = running;
-	return !running;
+	return !std::exchange(awake, true) && !running;
+}
+
+void StreamLifecycle::Leave(bool at_once)
+{
+	Stop();
+	leaving = true;
+	leaves_at_once = at_once;
 }
 
 StreamLifecycle::Next StreamLifecycle::Ended(bool was_connected, bool failed, bool only_registered)
 {
 	last_connected = was_connected;
 	registered = only_registered;
-	if(restarting || (resuming && awake))
+	if(leaving)
+		return Next::Quit;
+	if(restarting)
 		return Next::Again;
 	if(resuming)
-		return Next::Nothing;
+		return awake ? Next::Resume : Next::Nothing;
 	if(failed)
 		message = Message::Failure;
 	else

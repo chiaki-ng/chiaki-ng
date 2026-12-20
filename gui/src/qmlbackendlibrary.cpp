@@ -60,6 +60,7 @@ void QmlBackend::endWait()
 void QmlBackend::waitGaveUp()
 {
     endWait();
+    sign_in_renewal.Cancel();
     window->setWindowAdjustable(true);
     emit wakeupStartFailed();
     emit autoConnectChanged();

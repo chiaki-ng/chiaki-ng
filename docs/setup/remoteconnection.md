@@ -17,61 +17,75 @@ The remote connection via PSN uses PSN servers as an initial go-between to excha
 ### Requirements
 
 1. Console must be updated to the latest firmware
-2. Console must be registered locally prior to using remote connection via PSN
-3. To see the remote connection via PSN tab for the given console, the console must not be available locally (otherwise you would want to use a local connection as it is faster and more efficient)
+2. Console must be registered prior to using remote connection via PSN. You can do this at home or, from any network, with `Add Console` and then `Through PlayStation`.
+3. If the console is also available locally, choose `Internet` on its card (otherwise `chiaki-ng` uses the local connection as it is faster and more efficient)
 4. Remote Connection via PSN for **PS4** only works with the main registered console for your PSN account (*Note: this is a limitation imposed by Sony not a limitation specific to chiaki-ng*)
 
 !!! Warning "Not All Networks Supported"
 
-    Not all network types are supported by UDP holepunching. For some networks, this process will fail and in that case you will have to use a manual remote connection with port forwarding. If you have tried 5 or so times and it has failed consistently with the message *Couldn't contact PlayStation over established connection, likely unsupported network type*, your network type is currently unsupported. You will need to use [the manual instructions](#manual-remote-connection). If you are able to connect over the same wireless connection with the official remote play app and are willing to help the chiaki-ng developers improve chiaki-ng to support your network type please reach out to the dev team via [Reddit](https://www.reddit.com/message/compose/?to=Street_Pea_6693){target="_blank" rel="noopener"} or [email](mailto:streetpea@proton.me). If you are failing with *Connection over PSN failed closing ...*, please either add your logs to an appropriate existing issue or open a new issue on the chiaki-ng Github.
+    Not all network types are supported by UDP holepunching. For some networks, this process will fail and in that case you will have to use a manual remote connection with port forwarding. If you have tried 5 or so times and it has failed consistently with the message *No way to reach the console over the internet worked. Check the network at both ends and try again.*, your network type is likely unsupported. `Check` next to `NAT type` in the `Remote` tab of the settings says how likely your network lets a connection through, and turning on `Guess ports` there can help with some networks. If neither helps, you will need to use [the manual instructions](#manual-remote-connection). If you are able to connect over the same wireless connection with the official remote play app and are willing to help the chiaki-ng developers improve chiaki-ng to support your network type please reach out to the dev team via [Reddit](https://www.reddit.com/message/compose/?to=Street_Pea_6693){target="_blank" rel="noopener"} or [email](mailto:streetpea@proton.me). If you are failing with another message, please either add your [error report](configuration.md#error-reports){target="_blank" rel="noopener"} to an appropriate existing issue or open a new issue on the chiaki-ng Github.
 
 ### Setup
 
-1. Go to the chiaki-ng settings page by hitting the gear icon from the main page
+1. Choose `Sign In` in the library, or go to the chiaki-ng settings page with `Settings` on the bar at the right edge of the main page
 
     ![Go to Settings](images/GoToSettings.png)
 
-2. Go to the `Config` tab and then click `Login to PSN`
+2. In the settings, go to the `Remote` tab and then click `Sign In`
 
     ![PSN credentials](images/ClickLoginToPsn.png)
 
-3. Login to psn on the provided page if one appears. Otherwise, paste your clipboard contents in a web browser and bang enter to bring up the login to psn page.
+3. Read the notice and choose `I Understand, Sign In`
+
+4. Scan the QR code with your phone, sign in to PlayStation there and approve this device. The page also shows the sign-in code in digits.
+
+    ![Sign in with a QR code](images/PSNLogin.png)
+
+    ???- Tip "No phone at hand? Sign in with a browser"
+
+        1. Choose `Web Browser` under the QR code
+
+            On Windows, PlayStation's page can open inside `chiaki-ng`. Sign in there and you are done, or choose `Use Another Browser` to go on with the next step.
+
+        2. Choose `Open in Browser`. If no browser opens, choose `Copy Link` and open the link in any browser.
+
+        3. Sign in to PlayStation in the browser. At the end the page is empty but for the word "redirect". Copy its whole address from the top of the browser.
+
+            ![Redirect picture](images/CopyRedirectLinkPsn.png)
+
+        4. Go back to `chiaki-ng`, choose `Paste` under `3. Paste the address here` and then `Sign In`
+
+            ![Sign in with a browser](images/PasteUrlPSN.png)
 
     ???- Tip "Tips for those having trouble logging into to PSN"
 
-        If you get a `connection to the server timed out` message, keep on trying to login by hitting ++enter++ every few seconds until you get a different error message such as `Can't connect to the server` or you have tried for at least 20 seconds. If that doesn't work, please try refreshing the page and going through the process again. If you still can't find success, make an attempt using a different browser.
+        If the code has run out or didn't work, choose `New Code` to get another one.
 
-        Unfortunately, we have no control over Sony's site (that gives out auth tokens to access their PSN servers for the remote connection over PSN setup) so we can only give tips on how best to handle the errors that may occur on the page and wish you the best in obtaining your token. Fortunately, once this token is obtained, chiaki-ng will automatically refresh it as needed and only ask for you to create a new token in the event that PSN requires you to generate a new one using your login.
+        If you are using a browser and get a `connection to the server timed out` message, keep on trying to login by hitting ++enter++ every few seconds until you get a different error message such as `Can't connect to the server` or you have tried for at least 20 seconds. If that doesn't work, please try refreshing the page and going through the process again. If you still can't find success, make an attempt using a different browser.
 
-4. Copy your redirect url from the browser
+        Unfortunately, we have no control over Sony's site so we can only give tips on how best to handle the errors that may occur on the page. Fortunately, once you are signed in, chiaki-ng will automatically renew the sign-in as needed and only ask you to sign in again in the event that PSN requires it.
 
-    ![Redirect picture](images/CopyRedirectLinkPsn.png)
-
-5. Paste your redirect url on the page and create your token
-
-    ![Create token](images/PasteUrlPSN.png)
-
-6. See success message and close the dialog box
+5. See the `Signed In` message and choose `OK`
 
     ![Success Message](images/CloseTokenDialogBox.png)
 
     !!! Danger "Error Message"
 
-        If you obtain an error with a link to Sony's oauth site, it is likely the code from the link has expired and you need to create a new code by logging in again and pasting the url into chiaki-ng. The code usually expires within a few minutes. Otherwise, the error code should hopefully be self explanatory.
+        If signing in with a browser fails, it is likely the address you pasted has expired and you need a new one by logging in again and pasting the new address into chiaki-ng. It usually expires within a few minutes. Otherwise, the error message should hopefully be self explanatory.
 
 ### Initiating Connection
 
-1. Register console (either locally or remotely via a manual connection) if it's not already registered
-2. Switch to non-local internet (otherwise you would want to connect locally instead, so remote connections via PSN for consoles found locally aren't shown)
-3. Click on the box of the console you want to connect to (it will say `Remote Connection via PSN`)
+1. Register console if it's not already registered
+2. Switch to non-local internet (otherwise you would want to connect locally instead). If your console is found locally, you can still choose `Internet` on its card.
+3. Choose `Play` on the card of the console you want to connect to (it will say `Over the internet`)
 
     ![Remote Connection via PSN view](images/ConsoleListPsnConnection.png)
 
     !!! Question "What if my console doesn't appear"
     
-        1. Make sure the console is registered via the standard local registration
-        2. Make sure the console doesn't appear on your chiaki-ng menu (i.e., make sure it's not available locally)
-        3. Hit the button to `Refresh PSN hosts` to query the PSN network again for the console.
+        1. Make sure the console is registered
+        2. Make sure you are signed in with the PlayStation account you use on the console and that Remote Play is enabled on it
+        3. Choose `Refresh Consoles` on the bar at the right edge (or ++"R1"++ on your controller) to query the PSN network again for the console. It is also on the page of your PlayStation account, where it says how many consoles PlayStation lists.
 
 4. Wait for the connection to load
 5. Play
@@ -132,7 +146,7 @@ On a computer connected to your router such as your client device [i.e., Steam D
 
     1. Add console to GUI using remote IP as a new manual connection
 
-        1. Click the plus icon in the main menu
+        1. Choose `Add Console` in the main menu and then `By Address`
 
             ![Add Remote IP](images/AddRemoteIP.png)
 
@@ -140,9 +154,9 @@ On a computer connected to your router such as your client device [i.e., Steam D
 
             ![Remote Registration](images/RegisterRemoteConsole.png)
 
-            1. Enter your remote IP/DNS
+            1. Enter your remote IP/DNS as the `Address`
 
-            2. Choose the locally registered console you want to remotely connect to
+            2. Choose the registered console you want to remotely connect to as the `Console`
 
             3. Click Add
     

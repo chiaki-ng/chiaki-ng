@@ -155,10 +155,6 @@ jobs:
           ninja -C./build
           ninja -C./build install
 
-      - name: Apply Patches
-        run: |
-          git apply --ignore-whitespace --verbose --directory=third-party/gf-complete/ scripts/windows-vc/gf-complete.patch
-
       - name: Configure chiaki-ng
         run: |
           cmake `

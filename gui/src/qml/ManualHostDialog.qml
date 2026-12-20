@@ -9,9 +9,8 @@ import "controls" as C
 // Adds a console by its address, for one that isn't found by itself.
 PageScaffold {
     id: page
-    title: qsTr("Add by address")
+    title: qsTr("Add by Address")
     subtitle: qsTr("For a console that isn't found by itself, such as one on another network.")
-    contentWidth: 760
     firstFocus: hostField
 
     // What the address belongs to: a registered console, or a new one that pairs when you first play on it
@@ -19,7 +18,7 @@ PageScaffold {
         const list = [];
         const registered = Chiaki.settings.registeredHosts;
         for (let i = 0; i < registered.length; ++i)
-            list.push({ name: Chiaki.settings.streamerMode ? registered[i].name : "%1 (%2)".arg(registered[i].name).arg(registered[i].mac.toUpperCase()), mac: registered[i].mac });
+            list.push({ name: Chiaki.settings.streamerMode ? root.shownName("", registered[i].ps5) : "%1 (%2)".arg(registered[i].name).arg(registered[i].mac.toUpperCase()), mac: registered[i].mac });
         list.push({ name: qsTr("A new console, registered when I first play"), mac: "" });
         return list;
     }
@@ -33,8 +32,9 @@ PageScaffold {
     function add() {
         if (!canAdd)
             return;
-        Chiaki.addManualHost(chosen, hostField.text.trim());
-        root.closeDialog();
+        const address = hostField.text.trim(), mac = chosen;
+        Chiaki.addManualHost(mac, address);
+        root.showNewConsole(host => mac ? host.mac === mac : host.manual && host.address === address);
     }
 
     ColumnLayout {
@@ -74,14 +74,14 @@ PageScaffold {
             }
         }
 
-        C.GlassButton {
-            Layout.alignment: Qt.AlignRight
-            Layout.topMargin: 6
-            prominent: true
-            iconName: "plus"
-            text: qsTr("Add")
-            enabled: page.canAdd
-            onClicked: page.add()
-        }
+    }
+
+    footer: C.GlassButton {
+        prominent: true
+        implicitHeight: 48
+        iconName: "plus"
+        text: qsTr("Add")
+        enabled: page.canAdd
+        onClicked: page.add()
     }
 }

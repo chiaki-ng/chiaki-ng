@@ -17,11 +17,14 @@ Button {
     rightPadding: 18
     font.pixelSize: Theme.fontCallout
     font.weight: Font.DemiBold
+    z: visualFocus ? 1 : 0
+    scale: down ? 0.97 : visualFocus ? Theme.growth(width, height) : 1
+    Behavior on scale { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
     background: Rectangle {
         implicitHeight: 44
         radius: height / 2
-        color: control.hovered || control.visualFocus ? Theme.controlHover : Theme.control
+        color: control.visualFocus ? Theme.controlFocus : control.hovered ? Theme.controlHover : Theme.control
         border.width: control.visualFocus ? 2 : 1
         border.color: control.visualFocus ? Theme.accent : Theme.edge
         opacity: control.enabled ? 1 : 0.45

@@ -4,6 +4,8 @@
 #include <qjsonobject.h>
 #include <QObject>
 #include <QDebug>
+#include <QUrl>
+
 PSNAccountID::PSNAccountID(Settings *settings, QObject *parent)
     : QObject(parent)
     , settings(settings)
@@ -21,15 +23,18 @@ void PSNAccountID::GetPsnAccountId(QString redirectCode) {
 
 void PSNAccountID::handleAccessTokenResponse(const QString& url, const QJsonDocument& jsonDocument) {
     QJsonObject object = jsonDocument.object();
-    QString access_token = object.value("access_token").toString();
-    QString refresh_token = object.value("refresh_token").toString();
+    access_token = object.value("access_token").toString();
+    refresh_token = object.value("refresh_token").toString();
+    if(access_token.isEmpty() || refresh_token.isEmpty())
+    {
+        emit AccountIDError(tr("PlayStation answered without a sign-in"));
+        emit Finished();
+        return;
+    }
     QDateTime currentTime = QDateTime::currentDateTime();
     auto secondsLeft = object.value("expires_in").toInt();
     QDateTime expiry = currentTime.addSecs(secondsLeft);
-    QString access_token_expiry = expiry.toString(settings->GetTimeFormat());
-    settings->SetPsnAuthToken(access_token);
-    settings->SetPsnRefreshToken(std::move(refresh_token));
-    settings->SetPsnAuthTokenExpiry(std::move(access_token_expiry));
+    access_token_expiry = expiry.toString(settings->GetTimeFormat());
 
     QString accountInfoUrl = QString("%1/%2").arg(PSNAuth::TOKEN_URL).arg(access_token);
     JsonRequester* requester = new JsonRequester(this);
@@ -41,7 +46,19 @@ void PSNAccountID::handleAccessTokenResponse(const QString& url, const QJsonDocu
 void PSNAccountID::handUserIDResponse(const QString& url, const QJsonDocument& jsonDocument) {
     QJsonObject object = jsonDocument.object();
     QString user_id = object.value("user_id").toString();
-    QByteArray byte_representation = to_bytes_little_endian(std::stoll(user_id.toStdString()), 8);
+    bool ok = false;
+    const qint64 account = user_id.toLongLong(&ok);
+    if(!ok || account <= 0)
+    {
+        emit AccountIDError(tr("PlayStation answered without an account ID"));
+        emit Finished();
+        return;
+    }
+    QByteArray byte_representation = to_bytes_little_endian(account, 8);
+    // Only now, so that a failure in between leaves no sign-in of one account with the ID of another
+    settings->SetPsnAuthToken(access_token);
+    settings->SetPsnRefreshToken(refresh_token);
+    settings->SetPsnAuthTokenExpiry(access_token_expiry);
     // This sign-in brings no online ID, and the one saved may be another account's
     if(settings->GetPsnAccountId() != byte_representation.toBase64())
         settings->SetPsnOnlineId(QString());
@@ -51,6 +68,13 @@ void PSNAccountID::handUserIDResponse(const QString& url, const QJsonDocument& j
 }
 
 void PSNAccountID::handleErrorResponse(const QString& url, const QString& error, const QNetworkReply::NetworkError& err) {
-    emit AccountIDError(url, error);
+    // The address of the second request ends with the access token, and the error repeats the address
+    QString text = error;
+    for(const QString &address : {url, QUrl(url).toString(QUrl::FullyEncoded), QUrl(url).toDisplayString()})
+        text.replace(address, PSNAuth::TOKEN_URL);
+    const QString token = url.mid(PSNAuth::TOKEN_URL.size() + 1);
+    if(!token.isEmpty())
+        text.replace(token, "...");
+    emit AccountIDError(text);
     emit Finished();
 }

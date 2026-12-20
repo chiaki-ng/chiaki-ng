@@ -25,7 +25,7 @@ ComboBox {
         implicitWidth: 120
         implicitHeight: 44
         radius: 14
-        color: control.hovered || control.visualFocus || control.popup.visible ? Theme.controlHover : Theme.control
+        color: control.visualFocus ? Theme.controlFocus : control.hovered || control.popup.visible ? Theme.controlHover : Theme.control
         border.width: control.visualFocus ? 2 : 1
         border.color: control.visualFocus ? Theme.accent : Theme.edge
         opacity: control.enabled ? 1 : 0.45
@@ -139,7 +139,7 @@ ComboBox {
             return;
         if (popup.background.color !== undefined)
             popup.background.color = "#1d2735";
-        const top = dialog.mapToItem(null, 0, 0).y;
+        const top = dialog.mapToItem(popup.parent.Overlay.overlay, 0, 0).y;
         popup.topMargin = top + 12;
         popup.bottomMargin = Window.height - top - dialog.height + 12;
     }

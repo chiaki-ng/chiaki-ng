@@ -35,11 +35,16 @@ public:
 
 signals:
     void AccountIDResponse(QString accountId);
-    void AccountIDError(const QString& url, const QString& error);
+    void AccountIDError(const QString& error);
     void Finished();
 
 private:
+    friend class SettingsTest;
+
     QString basicAuthHeader;
+    QString access_token;
+    QString refresh_token;
+    QString access_token_expiry;
     Settings *settings = {};
 
     static QByteArray to_bytes_little_endian(long long number, int num_bytes) {

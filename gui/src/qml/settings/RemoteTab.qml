@@ -12,17 +12,17 @@ SettingsTab {
         SettingButton {
             visible: !tab.signedIn
             title: qsTr("Not signed in")
-            detail: qsTr("Signing in finds your consoles over the internet and shows your games, friends and trophies")
-            text: qsTr("Login to PSN")
+            detail: qsTr("Signing in finds your consoles over the internet and shows your games, trophies and invitations from friends")
+            text: qsTr("Sign In")
             onClicked: root.showSignIn(false)
         }
         SettingButton {
             visible: tab.signedIn
             title: qsTr("Signed in")
             detail: qsTr("Takes the sign-in off this device")
-            text: qsTr("Clear PSN Token")
+            text: qsTr("Sign Out")
             button.destructive: true
-            onClicked: root.showConfirmDialog(qsTr("Sign Out"), qsTr("Are you sure you want to take the sign-in off this device?"), () => Chiaki.signOut())
+            onClicked: root.showConfirmDialog(qsTr("Sign out of PlayStation?"), qsTr("Your consoles stay registered. Playing away from home and registering without a PIN need you to sign in again."), () => Chiaki.signOut(), null, null, {yes: qsTr("Sign Out"), destructive: true})
         }
     }
 

@@ -21,7 +21,9 @@ DialogView {
         DialogTabs {
             id: bar
             dialog: dialog
-            names: [qsTr("General"), qsTr("Video"), qsTr("Stream"), qsTr("Audio/Wifi"), qsTr("Consoles"), qsTr("Keys"), qsTr("Controllers"), qsTr("Remote"), qsTr("Config"), qsTr("About")]
+            anchors.leftMargin: dialog.side
+            anchors.rightMargin: dialog.side
+            names: [qsTr("General"), qsTr("Video"), qsTr("Stream"), qsTr("Audio, Wi-Fi"), qsTr("Consoles"), qsTr("Keys"), qsTr("Controllers"), qsTr("Remote"), qsTr("Files & Logs"), qsTr("About")].map(name => name.replace("&", "&&"))
         }
 
         StackLayout {

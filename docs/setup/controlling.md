@@ -135,7 +135,7 @@ You can create your own controller profile by mapping the relevant buttons in St
 
 | Function | Button | Description                                                                 |
 | ---------|--------|-----------------------------------------------------------------------------|
-| `Quit`   |  ++ctrl+q++ | Close `chiaki-ng` cleanly, putting console in sleep mode if desired  |
+| `Quit`   |  ++ctrl+q++ | Close `chiaki-ng` cleanly, putting console in rest mode if desired  |
 | `Zoom`   |  ++ctrl+z++ | Toggle between zoom (zoomed in to eliminate borders, cutting off edge of screen) and non-zoom (black borders) |
 | `Stretch`| ++ctrl+s++  | Toggle between stretch (stretched to eliminate borders, distorting aspect ratio of image), and non-stretch (black borders with default aspect ratio) |
 | `Full Screen` | ++f11++ / `Double Click` | Toggle between full screen and regular mode (Note: Double click for fullscreen toggle needs to be enabled in video settings.)|
@@ -144,7 +144,7 @@ You can create your own controller profile by mapping the relevant buttons in St
 | `Touchpad Click` | ++t++, mouse ++right-button++, tapping border (top, bottom, left or right 5%) of the touchscreen | These actions will all result in a touchpad click. For games that separate the touchpad into multiple regions, they work in conjunction with either the current mouse location (location of finger on Steam Deck trackpad) or current finger location (which edge of the touchscreen you tapped) to delineate which region you are using (most games just have one region for touchpad click though). |
 | `Touchpad Motion` | `Touchscreen touch`, mouse ++left-button++ ++plus++ Mouse Movement (i.e., `drag action` / mouse region touch). | Maps to the PlayStation touchpad (since that's what PlayStation games / the remote streaming console expect). This means that the "cursor" (if one is defined for the game like in *Chicory: A Colorful Tale*) moves according to your gestures but does not snap/follow your fingers' locations (i.e., it behaves like a touchpad as it should).|
 | `Toggle Mic Mute` | ++ctrl+m++ | The toggle microphone mute on and off button on the PlayStation controller. |
-| `Stream Menu` | ++ctrl+o++ | This brings up a stream menu which shows things like your current Mbps. |
+| `Stream Menu` | ++ctrl+o++, `L1+R1+L3+R3` on the controller, or the `Stream Menu` button that shows when you move the mouse to the top edge | This brings up the [stream menu](#stream-menu). |
 
 !!! Tip "Two Button Shortcuts"
 
@@ -184,14 +184,16 @@ Additionally, you can use gyro controls for camera options with any game by mapp
 
 ### Haptics and Adaptive Triggers
 
-PlayStation 5 haptics are mapped for both the DualSense controller (usb connection required) and the Steam Deck controller and adaptive triggers are mapped for the DualSense controller (usb or bluetooth).
+PlayStation 5 haptics are mapped for both the DualSense controller and the Steam Deck controller and adaptive triggers are mapped for the DualSense controller (usb or bluetooth). A DualSense plays haptics over usb, and also over bluetooth in builds that have it, such as the Flatpak and the AppImage.
+
+Other controllers rumble when the game uses haptics. Choose how strongly with `Rumble haptics` in Settings->Controllers. `True haptics strength` is for controllers with haptics.
 
 If you are using a DualSense controller in Game mode on the Steam Deck or via Steam, you will also need to disable Steam Input for the controller when it's first plugged in following the "Turning off Steam Input" tab [here](#enabling-chiaki-ng-to-work-with-dualsense-dualshock-4){target="_blank" rel="noopener"}.
-Once checked, haptics and adaptive triggers (DualSense only) will work in games that support them when streaming from a PlayStation 5. If the DualSense is plugged in via USB (either initially or plugged in during a gaming session), haptics will be directed to it. If you are using the Steam Deck and don't have a DualSense plugged in, haptics will be directed to it and played via the trackpads.
+Haptics and adaptive triggers (DualSense only) will work in games that support them when streaming from a PlayStation 5. If the DualSense is plugged in via USB (either initially or plugged in during a gaming session), haptics will be directed to it. If you are using the Steam Deck and don't have a DualSense plugged in, haptics will be directed to it and played via the trackpads.
 
 ### Microphone
 
-Unmute microphone with either ++ctrl+m++ or the mic button on the PlayStation controller. (This is set to `L4` in the default chiaki4deck+ mic controller layout.) Then, use the microphone as normal. You can choose your microphone in the Steam Deck settings as well as choosing between audio inputs in the chiaki-ng menu.
+Unmute microphone with either ++ctrl+m++ or the mic button on the PlayStation controller. (This is set to `L4` in the default chiaki4deck+ mic controller layout.) Then, use the microphone as normal. You can choose your microphone in the Steam Deck settings as well as choosing between audio inputs in the `Audio, Wi-Fi` tab of the chiaki-ng settings.
 
 !!! Note "Bluetooth headset microphones don't work on Steam Deck by default"
 
@@ -220,10 +222,31 @@ Unmute microphone with either ++ctrl+m++ or the mic button on the PlayStation co
 | `L3`             | `L3` (left-stick click) |
 | `switch between dpad modes` | `L1+R1+dpad up`      |
 | `stream menu`    | `L1+R1+L3+R3`           |
+| `gyro with the right stick` (controllers without motion sensors) | hold `R3` |
+
+## Stream Menu
+
+The stream menu lets you change the picture, colors, sound and stream settings while you play, shows how good the connection is (such as your current Mbps) and lets you disconnect. Open it in one of these ways:
+
+- Controller: press `L1+R1+L3+R3` together. Choose other buttons or turn this off under `During a Stream` in Settings->General.
+- Keyboard: ++ctrl+o++ (++cmd+o++ on a Mac)
+- Mouse: move it to the top edge of the picture and click on the `Stream Menu` button that shows up there
+
+## Using a Keyboard and Mouse
+
+Your keyboard works as a controller during a stream. See and change the key for each button in Settings->Keys. You can also choose there:
+
+- `Type on the PS5 instead`: your keys go to the PS5 as a keyboard and don't press the controller's buttons. The shortcuts of `chiaki-ng` such as ++ctrl+o++ keep working. (PS5 only)
+- `Answer the console's text boxes here`: when the console asks for text, you type it in `chiaki-ng` even while a controller is connected. Without a controller connected this is always the case.
+- `Mouse as touchpad`: clicking and dragging on the picture touches the touchpad
+
+### On-Screen Keyboard
+
+With a controller, press ++"Cross"++ on a text field of `chiaki-ng` to open an on-screen keyboard for it. ++"Square"++ deletes, ++"Triangle"++ types a space, ++"L3"++ is shift, ++"R3"++ switches to numbers and symbols, and ++"Options"++ is done.
 
 ## Using a DualSense and/or DualShock4 Controller with `chiaki-ng`
 
-While most users will want to just use `chiaki-ng` with the Steam Deck controller, you can also attach a DualShock 4 or DualSense controller via bluetooth or usbc. The controls will map automatically and there is even native touchpad (including gestures), gyro, haptics (DualSense via usb/usbc only), and adaptive triggers (DualSense only) support. This can be especially useful if you're playing `chiaki-ng` when connected to a dock using an external monitor or TV or if you just really like the feel of the traditional PlayStation controllers.
+While most users will want to just use `chiaki-ng` with the Steam Deck controller, you can also attach a DualShock 4 or DualSense controller via bluetooth or usbc. The controls will map automatically and there is even native touchpad (including gestures), gyro, haptics (DualSense only), and adaptive triggers (DualSense only) support. This can be especially useful if you're playing `chiaki-ng` when connected to a dock using an external monitor or TV or if you just really like the feel of the traditional PlayStation controllers.
 
 !!! Tip "Pairing your DualShock 4 / DualSense with Steam Deck via Bluetooth"
 
@@ -241,7 +264,7 @@ While most users will want to just use `chiaki-ng` with the Steam Deck controlle
 
     This is necessary for the following capabilities:
 
-    1. Haptics (DualSense only, must be attached via USB)
+    1. Haptics (DualSense only, USB, or bluetooth in builds that have it)
     2. Adaptive triggers (DualSense only, USB or bluetooth)
     3. Gyro controls for games like Concrete Genie and Astro's Playroom (any controller SDL supports for gyro + accelerometer)
 
@@ -303,7 +326,7 @@ While most users will want to just use `chiaki-ng` with the Steam Deck controlle
 
 ### Enabling DualSense Haptics on MacOS
 
-In order to enable DualSense haptics on MacOS please do the following:
+In order to enable DualSense haptics over USB on MacOS please do the following:
 
 1. Plug in your DualSense controller via usbc to your Mac
 2. Use ++command+space++ to bring up the spotlight search and begin to type `Audio MIDI Setup` and hit enter to bring up the Audio Midi Setup utility. 
@@ -333,13 +356,23 @@ You can re-map all necessary PlayStation buttons to your controller using the co
 
     ![Change Controller Mapping](images/ChangeControllerMapping.png)
 
-2. Click on any button on the controller you want to change the mapping for
+2. Press any button on the controller you want to change the mapping for
 
-3. Change the buttons as you see fit on the controller mapping page (i.e., change touchpad to Share button on the Xbox Series X Controller)
+    !!! Note "Steam Has This Controller"
+
+        If Steam Input is on for the controller, its buttons can only be changed in Steam. Either change them there or turn Steam Input off for it and try again.
+
+3. Choose a control on the picture of your controller and then press the button you want for it (i.e., change touchpad to Share button on the Xbox Series X Controller). On a small window you get a list instead of the picture.
 
     ![Controller Mapping Changes](images/ControllerMappingMenu.png)
 
-4. Update Controller Mapping using the `Options` button on the controller
+    - ++"Cross"++ changes the chosen control, ++"Square"++ gives it a second button and ++"Triangle"++ clears it
+
+    - While `chiaki-ng` waits for a button, hold any button to cancel
+
+    - To map the analog sticks too, check `Sticks can be mapped`
+
+4. Go back when you are done. Each change is saved right away. `Undo` takes back your last change and `Defaults` gives every control its first button back.
 
 #### Reset Controller Mapping
 
@@ -347,15 +380,35 @@ You can reset a controller mapping for a controller back to default at any time
 
 1. Go to Settings->Controllers and select `Reset Controller Mapping`
 
-2. Click on any button on the controller you want to reset the mapping for
+2. Press any button on the controller you want to reset the mapping for
+
+3. Choose `Reset`
+
+### Settings for Each Controller
+
+Every controller you have connected is listed in Settings->Controllers under `Each Controller`. Choose `Controller Settings` to give it a nickname and settings of its own for its sticks, vibration and light bar. They are used instead of the settings for all controllers. Controllers of the same model share them. `Test Rumble` lets you feel how strong the rumble is and `Clear These Settings` goes back to the settings for all controllers.
+
+#### Dead Zones
+
+If a stick drifts (the camera moves when you don't touch it), raise its `Dead zone`. Small movements near the middle are then ignored. You can set it for all controllers in Settings->Controllers or for one controller in its own settings. You can also invert the right stick and swap the sticks there.
+
+#### Buttons by Position
+
+`Buttons by position` in Settings->Controllers uses the face buttons of your controller by position (i.e., NSEW) as opposed to by their label (i.e., ABXY). This enables you to use a Nintendo-style controller and still be able to use the buttons in the same positions as on a PlayStation controller instead of the swapped Nintendo controller positions.
+
+### Gyro with the Right Stick
+
+Controllers such as Xbox controllers don't have motion sensors. With them, hold `R3` (press in the right stick) and move the stick to tilt the controller in games that use motion. This is on by default. Change the button with `Hold for gyro` or turn it off with `Right stick as gyro` in Settings->Controllers. `While held` and `Always` work with controllers that do have motion sensors, too.
+
+`Hold for touchpad` gives the right stick another job: while you hold the button you choose, the stick moves a finger on the touchpad. It isn't used by default and is only for controllers without a touchpad.
 
 ### Dpad Touch Emulation
 
-Non-PlayStation controllers such as Xbox and Nintendo controllers don't have a touchpad. To use touchpad functionality in games, chiaki-ng provides dpad touch emulation. It is enabled by default in Settings->Controllers and can be disabled at any time. The `Dpad Touch Increment` controls how far away the next touch on the dpad will be when holding down a direction on the dpad. Changing this will make you "move across the touchpad" (in the currently pressed dpad direction) farther or nearer to your current position.
+Non-PlayStation controllers such as Xbox and Nintendo controllers don't have a touchpad. To use touchpad functionality in games, chiaki-ng provides dpad touch emulation. It is enabled by default (`D-pad as touchpad` in Settings->Controllers) and can be disabled at any time. The `Swipe length` controls how far away the next touch on the dpad will be when holding down a direction on the dpad. Changing this will make you "move across the touchpad" (in the currently pressed dpad direction) farther or nearer to your current position.
 
 #### Switching Dpad Mode
 
-Use the dpad touch switch button combo (default is `L1+R1+Dpad Up` but it's user configurable in settings->Controllers) to switch between regular dpad and dpad touch emulation while in game.
+Use the dpad touch switch button combo (default is `L1+R1+Dpad Up` but it's user configurable with `Switch the D-pad with` in Settings->Controllers) to switch between regular dpad and dpad touch emulation while in game.
 
 #### Examples
 

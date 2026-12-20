@@ -90,7 +90,7 @@ void SessionLog::Log(ChiakiLogLevel level, const char *msg)
 	QMutexLocker lock(&file_mutex);
 	if(file && !shutdown.loadRelaxed())
 	{
-		file->write((str + '\n').toLocal8Bit());
+		file->write((str + '\n').toUtf8());
 		file->flush();
 	}
 }

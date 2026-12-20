@@ -1,5 +1,6 @@
 #pragma once
 
+#include "signinrenewal.h"
 #include "streamlifecycle.h"
 #include "streamsession.h"
 #include "corelibrary.h"
@@ -205,6 +206,8 @@ public:
     void applyStartupWindowSizing();
 
     void goToSleep();
+    // Closes the app without asking, once a running stream has ended
+    void leaveApp();
 
     bool zeroCopy()        { return !disable_zero_copy; };
     void disableZeroCopy() { disable_zero_copy = true; };
@@ -333,8 +336,11 @@ signals:
 
     void error(const QString &title, const QString &text);
     void sessionError(const QString &title, const QString &text);
-    void sessionPinDialogRequested();
+    // incorrect when the console refused the last one
+    void sessionPinDialogRequested(bool incorrect);
     void natTypeChecked(const QString &result);
+    // How asking for the account's consoles went, and how many PS5s it has
+    void psnHostsRefreshed(bool answered, int count);
     void sessionStopDialogRequested();
     void registDialogRequested(const QString &host, bool ps5, const QString &duid);
     // Each console has duid, name, ps5, remotePlayEnabled and registered; error is empty unless listing failed
@@ -380,6 +386,7 @@ private:
     bool sendWakeup(const QString &host, const QByteArray &regist_key);
     void updateControllers();
     void updateControllerMappings();
+    void applyControllerMappingsAgain();
     void updateDiscoveryHosts();
     void updatePsnHosts();
     void updatePsnHostsThread(CoreLibrary *library, quint64 run, libchiaking::platform::StopToken stop);
@@ -413,10 +420,8 @@ private:
     QmlMainWindow *window = {};
     StreamSession *session = {};
     QThread *frame_thread = {};
-    QTimer *psn_reconnect_timer = {};
     QTimer *wakeup_start_timer = {};
     QTimer *wakeup_resend_timer = {};
-    int psn_reconnect_tries = 0;
     PsnConnectState psn_connect_state;
     // Before discovery_manager, which searches through it and has to stop first
     std::unique_ptr<CoreLibrary> core;
@@ -432,6 +437,14 @@ private:
     QString typed_pin;
     StreamSessionConnectInfo session_info = {};
     void startAgain();
+    // Streams again after sleep, once the network is back when that is needed
+    void resumeStream();
+    // Asks PlayStation for a new sign-in and saves it; false when nobody is signed in
+    bool renewSignIn(const SignInRenewal::Answer &answer);
+    void renewalFailed(const QString &title);
+    // Why the last renewal failed
+    bool sign_in_expired = false;
+    SignInRenewal sign_in_renewal{[this](const SignInRenewal::Answer &answer) { return renewSignIn(answer); }};
     bool canRestart() const;
     void endForRestart();
     void resumeFailed();

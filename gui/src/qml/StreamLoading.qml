@@ -72,31 +72,12 @@ FocusScope {
             }
 
             // How far the start has come
-            RowLayout {
+            LoadingBars {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: 18
                 visible: loading.busy && !loading.failed
-                spacing: 8
-                Repeater {
-                    model: 4
-                    delegate: Rectangle {
-                        required property int index
-                        readonly property int stage: Chiaki.session ? Chiaki.session.connected ? 4 : Chiaki.session.connectStage : 0
-                        Layout.preferredWidth: index === stage ? 64 : 36
-                        Layout.preferredHeight: 6
-                        radius: 3
-                        color: index <= stage ? Theme.accent : Theme.controlHover
-                        Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.motion } }
-                        Behavior on color { ColorAnimation { duration: Theme.motion } }
-                        SequentialAnimation on opacity {
-                            running: index === stage && loading.busy && loading.visible
-                            loops: Animation.Infinite
-                            alwaysRunToEnd: true
-                            NumberAnimation { to: 0.45; duration: 700 }
-                            NumberAnimation { to: 1; duration: 700 }
-                        }
-                    }
-                }
+                running: loading.busy && loading.visible
+                stage: Chiaki.session ? Chiaki.session.connected ? 4 : Chiaki.session.connectStage : 0
             }
 
             Text {
@@ -159,7 +140,9 @@ FocusScope {
                     const lines = [];
                     if (loading.busy && Chiaki.settings.audioVideoDisabled === 0x01)
                         lines.push(qsTr("Audio is off in the settings."));
-                    lines.push(qsTr("%1 opens the stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O"));
+                    lines.push(qsTr("%1 opens the stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : menuKeys.nativeText));
+                    if (!Chiaki.controllers.length)
+                        lines.push(qsTr("With the mouse, go to the top edge of the window"));
                     if (Chiaki.settings.dpadTouchEnabled)
                         lines.push(qsTr("%1 switches the D-pad between buttons and touch").arg(Chiaki.settings.stringForDpadShortcut()));
                     return lines.join("\n");
@@ -169,6 +152,13 @@ FocusScope {
                 color: Theme.secondaryText
             }
         }
+    }
+
+    // Only for its name: the window takes the keys itself
+    Shortcut {
+        id: menuKeys
+        enabled: false
+        sequence: "Ctrl+O"
     }
 
     Keys.onEscapePressed: failed ? dismissed() : cancelled()

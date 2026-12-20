@@ -369,6 +369,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		AudioDevice audio_out;
 		AudioDevice::Options audio_out_options;
 		AudioDevice audio_in;
+		AudioDevice::Options audio_in_options;
 		size_t audio_out_sample_size;
 		QMutex audio_out_ring_mutex;
 		QByteArray audio_out_ring_buf;
@@ -392,6 +393,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		AudioDevice haptics_output;
 		// DualSense features are on, so the haptics of one over USB may play
 		bool haptics_wanted = false;
+		QString haptics_name;
 		// A connected controller restarts the retries; older ones stop
 		quint64 haptics_retry_generation = 0;
 		size_t haptics_retry_attempt = 0;
@@ -431,10 +433,19 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		QList<HapticRoute::Pad> HapticPads() const;
 		bool Plays(int controller_id) const { return playing.contains(controller_id); }
 		void SendTypedKeys();
+		// What the keyboard and the mouse hold of the controller
+		void ForgetKeys();
 		void SetConnectionNotice(const QString &notice);
 		void SetMicProblem(const QString &problem);
 		// Once the console has answered whether it takes the microphone
 		void CheckMicrophone();
+		// After losing the microphone
+		void MuteAgain();
+		// A device chosen in the settings can leave during the stream and come back
+		void AudioDeviceRemoved(SDL_AudioDeviceID device);
+		void ReturnToChosenAudioOut();
+		void ReturnToChosenMic();
+		void ReopenMic();
 		void UpdateWarnings(const libchiaking::play::Statistics &statistics, double loss);
 		double AudioBufferedMs();
 		void SetConnectStep(const QString &step, int stage);
@@ -559,6 +570,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		Q_INVOKABLE void setAudio3d(bool enabled);
 		Q_INVOKABLE void finishConsoleKeyboard(const QString &text, bool accept);
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
+		// Lets go of every finger on the screen, as when the system takes the touch away
+		void ReleaseTouches();
 		void HandleDpadTouchEvent(ChiakiControllerState *state, bool placeholder = false);
 		void HandleMouseReleaseEvent(QMouseEvent *event);
 		void HandleMousePressEvent(QMouseEvent *event);
@@ -570,7 +583,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void DrainMicRingBuffer();
 		void ReadMic(const QByteArray &micdata);
 
-		void BlockInput(bool block) { input_block = block ? 1 : 2; if(block) ReleaseTypedKeys(); SendFeedbackState(); }
+		void BlockInput(bool block);
 
 	signals:
 		void FfmpegFrameAvailable();

@@ -18,7 +18,12 @@ C.GlassPanel {
     radius: Theme.radiusMedium
     ColumnLayout {
         id: column
-        anchors.fill: parent
+        // From the top, so the fields of two beside each other are level
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+        }
         anchors.margins: 18
         anchors.leftMargin: 22
         anchors.rightMargin: 22
@@ -26,6 +31,8 @@ C.GlassPanel {
         Label {
             id: heading
             textFormat: Text.PlainText
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
             font.pixelSize: Theme.fontBody
             font.weight: Font.DemiBold
             color: Theme.text
@@ -34,6 +41,7 @@ C.GlassPanel {
             id: inner
             Layout.fillWidth: true
             spacing: 12
+            visible: children.length > 0
         }
         Label {
             id: noteLabel

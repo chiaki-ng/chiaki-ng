@@ -10,6 +10,7 @@ LogRedactor RedactorFor(const Settings &settings)
 	{
 		result.AddKnown("console", host.GetServerNickname());
 		result.AddKnown("mac", host.GetServerMAC().ToString());
+		result.AddKnown("address", host.GetLastAddress());
 		result.AddKnown("secret", QString::fromLatin1(host.GetRPRegistKey().toHex()));
 		result.AddKnown("secret", QString::fromLatin1(host.GetRPKey().toHex()));
 		result.AddKnown("secret", QString::fromLatin1(host.GetRPRegistKey().split('\0').first()));
@@ -28,5 +29,11 @@ LogRedactor RedactorFor(const Settings &settings)
 	result.AddKnown("account", QString::fromLatin1(QByteArray::fromBase64(settings.GetPsnAccountId().toUtf8()).toHex()));
 	result.AddKnown("secret", settings.GetPsnAuthToken());
 	result.AddKnown("secret", settings.GetPsnRefreshToken());
+	result.AddKnown("secret", settings.GetPsnAppToken());
+	result.AddKnown("secret", settings.GetPsnAppRefreshToken());
+	result.AddKnown("secret", settings.GetPsnDeviceId());
+	const auto users = settings.GetHomeUsers();
+	for(const QString &name : users)
+		result.AddKnownName("online-id", name);
 	return result;
 }

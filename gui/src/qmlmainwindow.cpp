@@ -1,5 +1,6 @@
 #include "qmlmainwindow.h"
 #include "statspanel.h"
+#include "uiscale.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
 #include "qmlqrprovider.h"
@@ -2485,14 +2486,17 @@ QmlMainWindow::QmlMainWindow(const StreamSessionConnectInfo &connect_info)
     direct_stream = true;
     emit directStreamChanged();
     init(connect_info.settings);
-    backend->createSession(connect_info);
+    // Only once the screens are there, which say why when it can't start
+    QTimer::singleShot(0, this, [this, connect_info] {
+        backend->createSession(connect_info);
 
-    if (connect_info.fullscreen || connect_info.zoom || connect_info.stretch)
-        fullscreenTime();
-    if (connect_info.zoom)
-        setVideoMode(VideoMode::Zoom);
-    else if (connect_info.stretch)
-        setVideoMode(VideoMode::Stretch);
+        if (connect_info.fullscreen || connect_info.zoom || connect_info.stretch)
+            fullscreenTime();
+        if (connect_info.zoom)
+            setVideoMode(VideoMode::Zoom);
+        else if (connect_info.stretch)
+            setVideoMode(VideoMode::Stretch);
+    });
 }
 
 QmlMainWindow::~QmlMainWindow()
@@ -6232,8 +6236,7 @@ void QmlMainWindow::updateSwapchain()
     Q_ASSERT(QThread::currentThread() == QGuiApplication::instance()->thread());
     const qint64 update_swapchain_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
 
-    quick_item->setSize(size());
-    quick_window->resize(size());
+    quick_item->setSize(ScaleUi(quick_window, size()));
 
     if (quick_render->thread() == QThread::currentThread())
         resizeSwapchain();
@@ -6461,7 +6464,6 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
                                       Qt::DirectConnection,
                                       Q_ARG(QString, title),
                                       Q_ARG(QString, message));
-            backend->stopSession(false);
         }
 
         QProcess process;
@@ -6474,7 +6476,11 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
         if (!process.startDetached())
             qCCritical(chiakiGui) << "Failed to relaunch with OpenGL after Vulkan renderer failure";
 
-        QTimer::singleShot(0, QGuiApplication::instance(), &QGuiApplication::quit);
+        // A stream that is still ending would refuse to let the window close
+        if (backend)
+            backend->leaveApp();
+        else
+            QTimer::singleShot(0, QGuiApplication::instance(), &QGuiApplication::quit);
     }, Qt::QueuedConnection);
 }
 
@@ -7762,6 +7768,34 @@ bool QmlMainWindow::nvidiaCard() const
     return nvidia_card;
 }
 
+void QmlMainWindow::setMenuHandle(const QRectF &area)
+{
+    if (area == menu_handle.Area())
+        return;
+    menu_handle.SetArea(area);
+    // The pointer is hidden over a stream, but has to be seen to click this
+    if (!grab_input && has_video && settings->GetHideCursor())
+        setCursor(area.isEmpty() ? Qt::BlankCursor : Qt::ArrowCursor);
+    emit menuHandleChanged();
+}
+
+bool QmlMainWindow::handleMenuHandle(QMouseEvent *event)
+{
+    const QPointF at = event->position();
+    if (event->type() == QEvent::MouseButtonPress)
+        return menu_handle.Press(at);
+    if (event->type() == QEvent::MouseButtonRelease) {
+        bool opens = false;
+        const bool taken = menu_handle.Release(at, opens);
+        if (opens)
+            emit menuRequested();
+        return taken;
+    }
+    if (menu_handle.Wanted(at, event->buttons() != Qt::NoButton))
+        emit pointerAtTop();
+    return menu_handle.Move();
+}
+
 bool QmlMainWindow::event(QEvent *event)
 {
     switch (event->type()) {
@@ -7776,6 +7810,8 @@ bool QmlMainWindow::event(QEvent *event)
             marker_y.store(static_cast<float>(at.y() / height()), std::memory_order_relaxed);
         }
         if (session && !grab_input) {
+            if (handleMenuHandle(static_cast<QMouseEvent*>(event)))
+                return true;
             if (event->type() == QEvent::MouseMove)
                 session->HandleMouseMoveEvent(static_cast<QMouseEvent*>(event), width(), height());
             else if (event->type() == QEvent::MouseButtonPress)
@@ -7784,6 +7820,7 @@ bool QmlMainWindow::event(QEvent *event)
                 session->HandleMouseReleaseEvent(static_cast<QMouseEvent*>(event));
             return true;
         }
+        menu_handle.Forget();
         QGuiApplication::sendEvent(quick_window, event);
         break;
     case QEvent::MouseButtonDblClick:
@@ -7824,6 +7861,11 @@ bool QmlMainWindow::event(QEvent *event)
             session->HandleTouchEvent(static_cast<QTouchEvent*>(event), width(), height());
             return true;
         }
+        QGuiApplication::sendEvent(quick_window, event);
+        break;
+    case QEvent::TouchCancel:
+        if (session)
+            session->ReleaseTouches();
         QGuiApplication::sendEvent(quick_window, event);
         break;
     case QEvent::Close:

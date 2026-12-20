@@ -9,11 +9,12 @@ import "controls" as C
 // A full-window page in the app's style: the ambient backdrop, a back button, a large title and the content.
 FocusScope {
     id: page
-    property alias title: titleLabel.text
-    property alias subtitle: subtitleLabel.text
+    property alias title: header.title
+    property alias subtitle: header.subtitle
     // Items placed at the right of the title row
-    property alias actions: actionRow.data
-    property int contentWidth: 1120
+    property alias actions: header.actions
+    // The page's main action, which stays at the bottom right while the rest scrolls
+    property alias footer: footerRow.data
     default property alias content: body.data
     // Moves focus between everything on the page by position; controls that take arrow keys of their own get
     // "navigate: mover.move"
@@ -23,7 +24,7 @@ FocusScope {
 
     // Whether nothing on the page but the back button has the focus, so it can still go to what was loaded
     function unvisited() {
-        return StackView.status === StackView.Active && (mover.lost() || mover.focused === backButton);
+        return StackView.status === StackView.Active && (mover.lost() || mover.focused === header.backButton);
     }
 
     // Focus on the first row of a list once it is there, or on the message's button that can do something about
@@ -81,56 +82,29 @@ FocusScope {
         id: column
         anchors.fill: parent
         anchors.topMargin: 28
-        anchors.bottomMargin: 24
-        anchors.leftMargin: Math.max(24, (parent.width - page.contentWidth) / 2)
-        anchors.rightMargin: Math.max(24, (parent.width - page.contentWidth) / 2)
+        // A message at the bottom of the window covers nothing
+        anchors.bottomMargin: 24 + root.messageHeight
+        anchors.leftMargin: Theme.pageMargin(parent.width)
+        anchors.rightMargin: Theme.pageMargin(parent.width)
         spacing: 22
 
-        RowLayout {
+        PageHeader {
+            id: header
             Layout.fillWidth: true
-            spacing: 18
-            C.IconButton {
-                id: backButton
-                objectName: "Back"
-                iconName: "back"
-                fontSize: 18
-                implicitWidth: 44
-                implicitHeight: 44
-                Accessible.name: qsTr("Back")
-                onClicked: page.goBack()
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Label {
-                    id: titleLabel
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    font.pixelSize: Theme.fontTitle
-                    font.weight: Font.DemiBold
-                    color: Theme.text
-                    elide: Text.ElideRight
-                }
-                Label {
-                    id: subtitleLabel
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    visible: text.length > 0
-                    wrapMode: Text.WordWrap
-                    font.pixelSize: Theme.fontBody
-                    color: Theme.secondaryText
-                }
-            }
-            Row {
-                id: actionRow
-                spacing: 10
-            }
+            onBack: page.goBack()
         }
 
         Item {
             id: body
             Layout.fillWidth: true
             Layout.fillHeight: true
+        }
+
+        Row {
+            id: footerRow
+            Layout.alignment: Qt.AlignRight
+            spacing: 12
+            visible: children.length > 0
         }
     }
 }

@@ -4,6 +4,8 @@ import org.streetpea.chiaking
 
 SettingsTab {
     Row {
+        id: about
+        width: parent.width
         spacing: 24
         Image {
             width: 110
@@ -14,6 +16,7 @@ SettingsTab {
         }
         Column {
             anchors.verticalCenter: parent.verticalCenter
+            width: about.width - 110 - about.spacing
             spacing: 4
             Text {
                 text: "chiaki-ng"
@@ -27,6 +30,8 @@ SettingsTab {
                 color: Theme.secondaryText
             }
             Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
                 text: qsTr("by Street Pea and the contributors to chiaki-ng. Fork of Chiaki by Florian Märkl")
                 font.pixelSize: Theme.fontCallout
                 color: Theme.secondaryText

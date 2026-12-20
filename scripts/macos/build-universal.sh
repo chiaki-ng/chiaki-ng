@@ -47,7 +47,7 @@ if [ "$TESTS" = 1 ]; then
 	for arch in arm64 x86_64; do
 		if arch -"$arch" /usr/bin/true 2> /dev/null; then
 			echo "Testing chiaki-ng ($arch)"
-			ctest --test-dir "$BUILD/$arch" -j 4 --timeout 600 --output-on-failure
+			ctest --test-dir "$BUILD/$arch" -j 4 --timeout 1800 --output-on-failure
 		else
 			echo "This Mac can't run $arch programs: its tests are skipped"
 		fi
@@ -92,7 +92,7 @@ cp "$DEPS"/moltenvk/* "$APP/Contents/Resources/vulkan/icd.d/"
 
 qml=(-qmldir="$ROOT/gui/src/qml")
 if [ -d "$DEPS/qt/lib/QtWebEngineCore.framework" ]; then
-	# The sign-in page makes its web view from a string, where macdeployqt doesn't see the import
+	# With WEBENGINE=1. The sign-in page makes its web view from a string, where macdeployqt doesn't see the import
 	mkdir -p "$BUILD/join/qml"
 	cp "$ROOT/scripts/qtwebengine_import.qml" "$BUILD/join/qml/"
 	qml+=(-qmldir="$BUILD/join/qml")

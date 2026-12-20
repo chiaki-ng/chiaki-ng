@@ -8,6 +8,16 @@
 
     For this to work, your PlayStation needs to either be in rest/sleep mode or on (so that it is listening for the wake up signal). This means you will want to keep your PlayStation in rest/sleep mode when you are not playing (instead of off).
 
+!!! Tip "Starting a Stream Without an Address"
+
+    If you leave out the address, `chiaki-ng` finds the console itself, on your network or over the Internet, and wakes it if needed. You don't need a script for that. Give it the nickname of your console, such as:
+
+    ``` bash
+    flatpak run io.github.streetpea.Chiaki4deck --fullscreen stream 'PS5-012'
+    ```
+
+    You can use this as the launch options of a [Steam shortcut](steaming.md) (`--fullscreen stream 'PS5-012'`), too.
+
 1. Open a `konsole` session (launch it via `Applications` by clicking the Steam icon in the bottom left and searching for it in the `All Applications` section)
 
 2. Get your PlayStation IP
@@ -20,7 +30,7 @@
             flatpak run io.github.streetpea.Chiaki4deck
             ```
 
-        2. Get your IP address via the console widget and then close the window and return to the `konsole` session
+        2. Get your IP address from the card of your console (while a game is running, the card shows the game instead) and then close the window and return to the `konsole` session
 
             ![IP Address](images/GetAddress.png)
 
@@ -245,7 +255,7 @@
 
         1. Get your console nickname
 
-            1. It was the nickname listed with your console in the console widget. It can also be obtained with
+            1. It was the nickname on the card of your console. It can also be obtained with
 
                 ```bash
                 flatpak run io.github.streetpea.Chiaki4deck list
@@ -255,9 +265,14 @@
 
                     ``` bash
                     Host: PS5-012
+                        Hardware ID: aabbccddee01 (PS5)
                     ```
 
-                    In this example, the console nickname is `PS5-012`, please use your nickname. If you have multiple, choose the one from the list you want and choose the corresponding regist_key in the next step (i.e.,  if you pick the console on the 2nd line here, pick the regist_key on the 2nd line in the next step).
+                    In this example, the console nickname is `PS5-012`, please use your nickname. If you have multiple, choose the one from the list you want and choose the corresponding regist_key in the next step (i.e.,  if you pick the 2nd console here, pick the regist_key on the 2nd line in the next step).
+
+                    !!! Tip "Two Consoles of the Same Name"
+
+                        If two of your consoles have the same nickname, use the hardware ID of the one you want instead of the nickname. Otherwise `stream` can't tell which one you mean and lists them with their hardware IDs, unless the address you give it tells them apart.
 
         2. Get your remote play registration key
 
@@ -424,7 +439,7 @@
 
             7. `<playstation_console>` (either 4 or 5)
 
-            8. `<login_passcode>` (just erase this field if you don't have a login passcode)
+            8. `<login_passcode>` (erase all of `--passcode <login_passcode>` if you don't have a login passcode)
 
             ???+ example "Example Script with "fake" values [yours will be different]"
 
@@ -510,12 +525,34 @@
                 done
 
                 # Begin playing PlayStation remote play via Chiaki on your Steam Deck :)
-                flatpak run io.github.streetpea.Chiaki4deck --passcode --zoom stream 'PS5-012' ${addr}
+                flatpak run io.github.streetpea.Chiaki4deck --zoom stream 'PS5-012' ${addr}
                 ```
 
                 !!! Note "Example is Without Login Passcode #"
 
                     If you have a passcode you would set it like `--passcode 1111`, changing the last line of the example above to `flatpak run io.github.streetpea.Chiaki4deck --passcode 1111 --zoom stream 'PS5-012' 192.168.1.16`
+
+            ???+ example "Example Output of `discover`"
+
+                The script uses `discover` to see whether your console is on (`ready`) or in rest mode (`standby`). You can also run it yourself:
+
+                ``` bash
+                flatpak run io.github.streetpea.Chiaki4deck discover -h 192.168.1.16
+                ```
+
+                ``` bash
+                --
+                Discovered Host:
+                State:                             ready
+                Host Name:                         PS5-012
+                Host Type:                         PS5
+                Host ID:                           AABBCCDDEE01
+                Running App Title ID:              PPSA00000
+                Running App Name:                  Sample Game
+                --
+                ```
+
+                The last two lines are there only while a game or app is running. If there is no `Discovered Host`, your console didn't answer.
 
         8. Make the script executable:
 

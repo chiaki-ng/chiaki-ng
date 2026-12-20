@@ -21,6 +21,13 @@ QtObject {
     readonly property color controlHover: Qt.rgba(1, 1, 1, 0.14)
     readonly property color edge: Qt.rgba(1, 1, 1, 0.12)
     readonly property color edgeHover: Qt.rgba(1, 1, 1, 0.2)
+    // The focused control, as everywhere: the accent over it, a ring and a little growth
+    readonly property color focusFill: Qt.rgba(0.804, 0.863, 0.157, 0.16)
+    readonly property color controlFocus: Qt.rgba(0.862, 0.903, 0.406, 0.23)
+    function growth(width, height) {
+        // Large controls grow by no more than this many pixels
+        return Math.min(1.055, 1 + 14 / Math.max(1, width, height));
+    }
     readonly property color selection: Qt.rgba(0.8, 0.86, 0.16, 0.22)
     readonly property color focusRing: Qt.rgba(0.8, 0.86, 0.16, 0.5)
 
@@ -29,6 +36,8 @@ QtObject {
     readonly property color resting: "#f2b84a"
     readonly property color away: Qt.rgba(0.95, 0.96, 0.97, 0.4)
     readonly property color danger: "#ef6f6c"
+    // Behind the text of a button that can't be taken back
+    readonly property color dangerFill: "#c2403d"
     readonly property color warning: "#f39a3d"
     // Dialogs that float over a screen
     readonly property color sheet: "#18222f"
@@ -54,4 +63,10 @@ QtObject {
     // Motion
     readonly property int motion: 280
     readonly property int motionFast: 120
+
+    // The widest a page's column gets, and what is left beside it
+    readonly property int pageWidth: 1120
+    function pageMargin(width) {
+        return Math.max(28, Math.round((width - pageWidth) / 2));
+    }
 }

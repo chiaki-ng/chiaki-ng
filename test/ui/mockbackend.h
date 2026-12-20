@@ -35,6 +35,7 @@ class MockWindow : public QWindow
 	Q_PROPERTY(int pictureAnalysis MEMBER analysis NOTIFY changed)
 	Q_PROPERTY(bool measuresBrightness MEMBER measures NOTIFY changed)
 	Q_PROPERTY(QVariantList pictureLevels MEMBER levels NOTIFY changed)
+	Q_PROPERTY(QRectF menuHandle MEMBER menu_handle NOTIFY changed)
 
 	public:
 		// Has to list what QmlMainWindow does
@@ -58,11 +59,13 @@ class MockWindow : public QWindow
 		float zoom = -1;
 		double queue_depth = 1.2, frame_age = 4.1;
 		QPointF marker{0.5, 0.5};
+		QRectF menu_handle;
 		QVariantList levels;
 
 	signals:
 		void changed();
 		void menuRequested();
+		void pointerAtTop();
 		void loadingTransitionCompleteChanged();
 };
 
@@ -86,8 +89,9 @@ class MockSession : public QObject
 	public:
 		using QObject::QObject;
 		Q_INVOKABLE void setAudio3d(bool) {}
-		Q_INVOKABLE void setConsoleKeyboardText(const QString &) {}
-		Q_INVOKABLE void finishConsoleKeyboard(const QString &, bool) {}
+		Q_INVOKABLE void setConsoleKeyboardText(const QString &text) { if(calls) *calls << QStringLiteral("setConsoleKeyboardText(%1)").arg(text); }
+		Q_INVOKABLE void finishConsoleKeyboard(const QString &text, bool accept) { if(calls) *calls << QStringLiteral("finishConsoleKeyboard(%1,%2)").arg(text).arg(accept); }
+		QStringList *calls = nullptr;
 
 		QString host = "192.168.1.20", notice;
 		bool connected = true, muted = true, cant_display = false;
@@ -221,9 +225,23 @@ class MockBackend : public QObject
 		Q_INVOKABLE void signInForTest();
 		Q_INVOKABLE void failTrophies() { trophies_fail = true; }
 		Q_INVOKABLE void showQrCode();
+		// Covers, from pictures the app has itself
+		Q_INVOKABLE void showCovers();
+		Q_INVOKABLE void refusePin() { emit sessionPinDialogRequested(true); }
+		// Adding to Steam goes on until it is finished
+		Q_INVOKABLE void slowSteam() { steam_waits = true; }
+		Q_INVOKABLE void finishSteam() { steam.call({"Added", true, true}); }
 		Q_INVOKABLE void failSession() { emit sessionError("Session ended", "The console closed the connection."); }
 		Q_INVOKABLE void failRegistration();
 		Q_INVOKABLE void finishRegistration();
+		// A console that wasn't there before, which is found a moment after it is registered
+		Q_INVOKABLE void registerNewConsole();
+		Q_INVOKABLE void failQrSignIn();
+		// What PlayStation makes of the address from the browser
+		Q_INVOKABLE void failBrowserSignIn() { browser_sign_in.call({"[E] The address is too old.", false, true}); }
+		Q_INVOKABLE void finishBrowserSignIn() { browser_sign_in.call({"[I] Signed in", true, true}); }
+		// Consoles with names nobody else may see
+		Q_INVOKABLE void namePrivately();
 		// Registered consoles that exist nowhere
 		static void AddConsoles(Settings &settings);
 		Q_INVOKABLE void openUrl(const QUrl &) { calls << "openUrl"; }
@@ -245,7 +263,8 @@ class MockBackend : public QObject
 		QVariantMap stream_profile{{"ps5", true}, {"remote", false}};
 		QVariantList controllers, hosts, hidden_hosts, invitations;
 		QVariantMap recently_played, account_details, addresses;
-		QJSValue registration;
+		QJSValue registration, browser_sign_in, steam;
+		bool steam_waits = false;
 		QString controller_type;
 		bool trophies_fail = false;
 		ControllerMapper mapper;
@@ -260,7 +279,7 @@ class MockBackend : public QObject
 
 		Q_INVOKABLE void deleteHost(const QString &id);
 		Q_INVOKABLE void wakeUpHost(const QString &id) { calls << QStringLiteral("wakeUpHost(%1)").arg(id) << "wakeUpHost"; }
-		Q_INVOKABLE void addManualHost(const QString &mac, const QString &address) { calls << QStringLiteral("addManualHost(%1,%2)").arg(mac, address) << "addManualHost"; }
+		Q_INVOKABLE void addManualHost(const QString &mac, const QString &address);
 		Q_INVOKABLE void stopRegistration() { calls << "stopRegistration"; }
 		Q_INVOKABLE void hideHost(const QString &mac_string, const QString &host_nickname) { calls << "hideHost"; }
 		Q_INVOKABLE void unhideHost(const QString &mac_string) ;
@@ -283,7 +302,7 @@ class MockBackend : public QObject
 		Q_INVOKABLE void setConsolePin(const QString &id, const QString &console_pin) { calls << QStringLiteral("setConsolePin(%1)").arg(id) << "setConsolePin"; }
 		Q_INVOKABLE QString openPsnLink() { calls << "openPsnLink"; return {}; }
 		Q_INVOKABLE QString openPlaceboOptionsLink() { calls << "openPlaceboOptionsLink"; return {}; }
-		Q_INVOKABLE void initPsnAuth(const QUrl &url, const QJSValue &callback) { calls << "initPsnAuth"; }
+		Q_INVOKABLE void initPsnAuth(const QUrl &url, const QJSValue &callback) { calls << QStringLiteral("initPsnAuth(%1)").arg(url.toString()) << "initPsnAuth"; browser_sign_in = callback; }
 		Q_INVOKABLE void psnCancel(bool stop_thread) { calls << "psnCancel"; }
 		Q_INVOKABLE void refreshPsnToken() { calls << "refreshPsnToken"; }
 		Q_INVOKABLE void beginControllerMapping(bool reset_mapping) { calls << "beginControllerMapping"; }
@@ -312,7 +331,7 @@ class MockBackend : public QObject
 		Q_INVOKABLE void loadTitleTrophies(int index);
 		Q_INVOKABLE void listAccountConsoles(bool ps5);
 		Q_INVOKABLE bool registerAccountConsole(const QString &duid, const QString &name, bool ps5, const QJSValue &callback) { calls << "registerAccountConsole"; registration = callback; return true; }
-		Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir) { calls << "createSteamShortcut"; callback.call({"Added", true, true}); }
+		Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir) { calls << "createSteamShortcut"; steam = callback; callback.call({"Added", true, !steam_waits}); }
 		Q_INVOKABLE void setWebEngineHints(QObject *profile) { calls << "setWebEngineHints"; }
 		Q_INVOKABLE void clearCookies(QObject *profile) { calls << "clearCookies"; }
 
@@ -320,6 +339,7 @@ class MockBackend : public QObject
 		void StartAgain();
 
 	signals:
+		void psnHostsRefreshed(bool answered, int count);
 		void sessionChanged(QObject *session);
 		void showPsnView();
 		void connectStateChanged();
@@ -340,7 +360,7 @@ class MockBackend : public QObject
 		void wakeupStartFailed();
 		void error(const QString &title, const QString &text);
 		void sessionError(const QString &title, const QString &text);
-		void sessionPinDialogRequested();
+		void sessionPinDialogRequested(bool incorrect = false);
 		void natTypeChecked(const QString &result);
 		void sessionStopDialogRequested();
 		void registDialogRequested(const QString &host, bool ps5, const QString &duid);

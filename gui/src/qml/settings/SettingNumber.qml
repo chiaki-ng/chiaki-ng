@@ -2,7 +2,7 @@ import QtQuick
 
 import "../controls" as C
 
-// A whole number that is typed. Anything else, or one that is too small or too large, leaves the old one
+// A whole number that is typed. Anything else, or one that is too small or too large, leaves the old one and says so
 SettingRow {
     id: row
     property int value
@@ -14,13 +14,16 @@ SettingRow {
         id: field
         width: 160
         horizontalAlignment: Text.AlignRight
+        inputMethodHints: Qt.ImhDigitsOnly
         Accessible.name: row.title
         firstInFocusChain: true
         lastInFocusChain: true
         text: row.value
         onEditingFinished: {
             const number = /^\s*\d+\s*$/.test(text) ? Number(text) : -1;
-            if (number >= row.least && number <= row.most && number !== row.value)
+            const fits = number >= row.least && number <= row.most;
+            row.problem = fits ? "" : qsTr("It has to be a number from %1 to %2, so it stays at %3").arg(row.least).arg(row.most).arg(row.value);
+            if (fits && number !== row.value)
                 row.edited(number);
             // Typing ended the binding
             text = Qt.binding(() => row.value);

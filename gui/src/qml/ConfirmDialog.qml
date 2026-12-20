@@ -13,7 +13,9 @@ C.MessageDialog {
     // Called when it closes without an answer, for questions that keep something waiting
     property var dismissCallback
     onClosed: if (!answered && dismissCallback) dismissCallback()
+    // Says what it does, such as "Delete"; red for what can't be taken back
     property alias yesText: yesButton.text
+    property alias destructive: yesButton.destructive
     property alias noText: noButton.text
     firstButton: noButton
 
@@ -26,14 +28,14 @@ C.MessageDialog {
     }
 
     C.GlassButton {
-        id: yesButton
-        prominent: true
-        text: qsTr("Yes")
-        onClicked: dialog.answer(dialog.callback)
+        id: noButton
+        implicitHeight: 48
+        onClicked: dialog.answer(dialog.rejectCallback)
     }
     C.GlassButton {
-        id: noButton
-        text: qsTr("No")
-        onClicked: dialog.answer(dialog.rejectCallback)
+        id: yesButton
+        prominent: true
+        implicitHeight: 48
+        onClicked: dialog.answer(dialog.callback)
     }
 }

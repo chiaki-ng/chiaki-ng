@@ -10,15 +10,28 @@ WaitingView {
     id: view
     property bool cancelling: false
     property bool registOnly: false
-    takeFocus: failure.failed ? failure.focusAction : null
-    text: qsTr("Contacting the console through PlayStation...")
+    covered: pinDialog.shown
+    takeFocus: pinDialog.shown ? pinDialog.focusInside : failure.failed ? failure.focusAction : null
+    title: failed ? (registOnly ? qsTr("Couldn't register the console") : qsTr("Couldn't start the stream"))
+        : registOnly ? qsTr("Registering your console") : qsTr("Starting your stream")
+    text: qsTr("Contacting the console through PlayStation")
 
     onCancelled: {
         canCancel = false;
         cancelling = true;
-        text = qsTr("Cancelling the connection...");
+        text = qsTr("Cancelling");
         Chiaki.psnCancel(false);
     }
+
+    // Closes once it is on top. A sign-in that expired meanwhile lies over it, and closing this one then would
+    // take that away and leave this, where nothing can be pressed.
+    property bool finished: false
+    function leave() {
+        finished = true;
+        if (StackView.status === StackView.Active)
+            root.showMainView();
+    }
+    StackView.onActivated: if (finished) root.showMainView()
 
     function fail(message) {
         // A session says itself why it failed
@@ -41,7 +54,7 @@ WaitingView {
     Timer {
         id: failTimer
         interval: 2000
-        onTriggered: root.showMainView()
+        onTriggered: view.leave()
     }
 
     // Why it failed and what to do about it, in place of the progress. It stays until it has been read.
@@ -54,73 +67,69 @@ WaitingView {
             anchors.fill: parent
             onDismissed: {
                 Chiaki.dismissStreamMessage();
-                root.showMainView();
+                view.leave();
             }
             onRetried: Chiaki.restartSession()
             onRetriedWithSaved: Chiaki.restartWithSavedSettings()
         }
     }
 
-    C.MessageDialog {
+    // The PIN of the user on the console, asked as over a stream
+    FocusScope {
         id: pinDialog
-        property bool entered: false
-        property bool abandoned: false
-        firstButton: pinField
-        // The session it was for is over
-        function abandon() {
-            if (!visible)
+        property bool shown: false
+        property bool incorrect: false
+        anchors.fill: parent
+        visible: shown
+        function open() {
+            if (shown)
                 return;
-            abandoned = true;
-            close();
-        }
-        function submit() {
-            entered = true;
-            close();
-        }
-        onAboutToShow: {
-            entered = false;
-            abandoned = false;
-            title = qsTr("Console Login PIN");
-            text = qsTr("Enter the four digits your user on the console is locked with.");
-            pinField.clear();
+            shown = true;
             Chiaki.window.grabInput();
+            view.restoreFocus();
         }
-        onOpened: pinField.readOnly = false
-        onClosed: {
-            Chiaki.window.releaseInput();
-            if (abandoned)
+        // Also when the session it was for is over
+        function close() {
+            if (!shown)
                 return;
-            if (entered)
-                Chiaki.enterPin(pinField.text);
-            else
-                Chiaki.stopSession(false);
+            shown = false;
+            Chiaki.window.releaseInput();
+            view.restoreFocus();
         }
-        C.TextField {
-            id: pinField
-            width: 160
-            horizontalAlignment: TextInput.AlignHCenter
-            echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-            validator: RegularExpressionValidator { regularExpression: /[0-9]{4}/ }
-            inputMethodHints: Qt.ImhDigitsOnly
-            navigate: (key) => {
-                if (key === Qt.Key_Right || key === Qt.Key_Down)
-                    (pinOk.enabled ? pinOk : pinCancel).forceActiveFocus(Qt.TabFocusReason);
+        // Keeps its place in the pad when the view behind changes
+        function focusInside() {
+            if (!activeFocus && pinLoader.item)
+                pinLoader.item.focusInitialItem();
+        }
+        Component.onDestruction: close()
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.dimHeavy
+        }
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.AllButtons
+            onWheel: {}
+        }
+        Loader {
+            id: pinLoader
+            anchors.centerIn: parent
+            active: pinDialog.shown
+            sourceComponent: StreamTextQuestion {
+                title: qsTr("Console login PIN")
+                text: pinDialog.incorrect ? qsTr("That PIN wasn't right. Try again.") : qsTr("Enter the 4 digits your user on the console signs in with.")
+                digits: 4
+                secret: Chiaki.settings.streamerMode
+                onAnswered: (value) => {
+                    pinDialog.close();
+                    Chiaki.enterPin(value);
+                }
+                onRejected: {
+                    pinDialog.close();
+                    Chiaki.stopSession(false);
+                }
             }
-            onAccepted: pinDialog.submit()
-        }
-        C.GlassButton {
-            id: pinOk
-            anchors.verticalCenter: pinField.verticalCenter
-            prominent: true
-            text: qsTr("OK")
-            enabled: pinField.acceptableInput
-            onClicked: pinDialog.submit()
-        }
-        C.GlassButton {
-            id: pinCancel
-            anchors.verticalCenter: pinField.verticalCenter
-            text: qsTr("Cancel")
-            onClicked: pinDialog.close()
         }
     }
 
@@ -130,10 +139,10 @@ WaitingView {
         function onConnectStateChanged() {
             switch (Chiaki.connectState) {
             case Chiaki.PsnConnectState.WaitingForInternet:
-                view.text = qsTr("Waiting for an internet connection...");
+                view.text = qsTr("Waiting for an internet connection");
                 break;
             case Chiaki.PsnConnectState.LinkingConsole:
-                view.text = view.registOnly ? qsTr("Registering the console with chiaki-ng...") : qsTr("Linking chiaki-ng with the console...");
+                view.text = view.registOnly ? qsTr("Saving the registration") : qsTr("Linking chiaki-ng with the console");
                 view.canCancel = false;
                 break;
             case Chiaki.PsnConnectState.RegisteringConsole:
@@ -144,7 +153,7 @@ WaitingView {
                 failTimer.restart();
                 break;
             case Chiaki.PsnConnectState.DataConnectionStart:
-                view.text = qsTr("Console linked. Opening the connection for the stream...");
+                view.text = qsTr("Opening the connection for the stream");
                 view.canCancel = true;
                 break;
             case Chiaki.PsnConnectState.DataConnectionFinished:
@@ -166,11 +175,11 @@ WaitingView {
             if (Chiaki.session)
                 return;
             if (!failure.failed && !failTimer.running)
-                root.showMainView();
+                view.leave();
         }
 
         function onSessionError(title, text) {
-            pinDialog.abandon();
+            pinDialog.close();
             view.canCancel = false;
             failure.errorTitle = title;
             failure.errorText = text;
@@ -178,9 +187,9 @@ WaitingView {
             failure.focusAction();
         }
 
-        function onSessionPinDialogRequested() {
-            if (!pinDialog.visible)
-                pinDialog.open();
+        function onSessionPinDialogRequested(incorrect) {
+            pinDialog.incorrect = incorrect;
+            pinDialog.open();
         }
     }
 }

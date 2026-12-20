@@ -52,7 +52,7 @@ AbstractButton {
 
     background: Rectangle {
         radius: 13
-        color: item.selected ? Theme.selection : item.hovered || item.activeFocus ? Theme.control : "transparent"
+        color: item.activeFocus ? Theme.controlFocus : item.selected ? Theme.selection : item.hovered ? Theme.control : "transparent"
         border.width: item.activeFocus ? 2 : 0
         border.color: Theme.accent
     }

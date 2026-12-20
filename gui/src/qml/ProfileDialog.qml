@@ -38,7 +38,7 @@ DialogView {
             Chiaki.settings.currentProfile = newName;
         else
             Chiaki.settings.currentProfile = chosen === "default" ? "" : chosen;
-        stack.pop();
+        root.closePage(dialog);
     }
 
     Item {

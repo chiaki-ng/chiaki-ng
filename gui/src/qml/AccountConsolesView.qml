@@ -10,7 +10,7 @@ import "controls" as C
 // Registers consoles on the signed-in PlayStation account, with no PIN and no need to be on their network.
 PageScaffold {
     id: page
-    title: qsTr("Register through PlayStation")
+    title: qsTr("Register Through PlayStation")
     subtitle: qsTr("Consoles on your PlayStation account. Registering one this way needs no PIN and works from any network.")
 
     property bool ps5: true
@@ -47,9 +47,9 @@ PageScaffold {
             if (ok) {
                 if (live.alive)
                     page.consoles = page.consoles.map(other => other.duid === console.duid ? Object.assign({}, other, { registered: true }) : other);
-                root.showInfoDialog(qsTr("Console registered"), qsTr("%1 is registered and ready to play.").arg(console.name));
+                root.showInfoDialog(qsTr("Console Registered"), qsTr("%1 is registered and ready to play.").arg(root.shownName(console.name, console.ps5)));
             } else {
-                root.showInfoDialog(qsTr("Registration failed"), message || qsTr("The console could not be registered."));
+                root.showInfoDialog(qsTr("Registration Failed"), message || qsTr("The console could not be registered."));
             }
         });
         if (!started)
@@ -115,7 +115,7 @@ PageScaffold {
                 failed: page.failure.length > 0
                 iconName: "consoles"
                 text: page.loading ? qsTr("Looking for consoles on your account") : page.failure || qsTr("No consoles were found on your PlayStation account.")
-                buttonText: qsTr("Try again")
+                buttonText: qsTr("Try Again")
                 button.iconName: "refresh"
                 onClicked: page.load()
             }
@@ -129,6 +129,7 @@ PageScaffold {
             model: page.consoles
             spacing: 12
             clip: true
+            ScrollBar.vertical: C.ScrollBar {}
             keyNavigationEnabled: false
             cacheBuffer: 800
             delegate: C.GlassPanel {
@@ -160,7 +161,7 @@ PageScaffold {
                         Label {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
-                            text: Chiaki.settings.streamerMode ? (row.modelData.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4")) : row.modelData.name
+                            text: root.shownName(row.modelData.name, row.modelData.ps5)
                             font.pixelSize: 20
                             font.weight: Font.DemiBold
                             color: Theme.text

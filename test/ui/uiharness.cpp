@@ -3,6 +3,7 @@
 // Opens the app's real screens without a window, a console or the user's settings, sends the keys a
 // controller sends and says where the focus went.
 
+#include "uiscale.h"
 #include "keyrepeat.h"
 #include "mockbackend.h"
 #include "qmlqrprovider.h"
@@ -13,6 +14,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDesktopServices>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
@@ -81,6 +83,18 @@ class RenderControl : public QQuickRenderControl
 		QWindow *renderWindow(QPoint *) override { return shown; }
 };
 
+// Stands in for the languages whose texts are longer than the English ones
+class LongTexts : public QTranslator
+{
+	public:
+		bool isEmpty() const override { return false; }
+		QString translate(const char *, const char *source, const char *, int) const override
+		{
+			const QString text = QString::fromUtf8(source);
+			return text.isEmpty() ? QString() : text + " " + QString("weiterhin ").repeated(text.size() / 30 + 1).left(std::max<qsizetype>(2, text.size() * 35 / 100)).trimmed();
+		}
+};
+
 class Harness
 {
 	public:
@@ -88,8 +102,9 @@ class Harness
 		{
 			window.setColor(QColor("#0e1621"));
 			window.setObjectName("main");
-			window.setGeometry(0, 0, size.width(), size.height());
-			window.contentItem()->setSize(size);
+			// As the app does on a large screen
+			inner = ScaleUi(&window, size);
+			window.contentItem()->setSize(inner);
 		}
 
 		~Harness()
@@ -134,7 +149,7 @@ class Harness
 				broken = true;
 				return false;
 			}
-			root->setSize(size);
+			root->setSize(inner);
 			// The app gives its offscreen window the focus the same way
 			QFocusEvent focus(QEvent::FocusIn);
 			QCoreApplication::sendEvent(&window, &focus);
@@ -267,6 +282,33 @@ class Harness
 			return items;
 		}
 
+		QStringList TooWide() const
+		{
+			QStringList wide;
+			for(const QQuickItem *item : AllItems())
+			{
+				// The backdrop's shapes are single characters
+				if(!item->isVisible() || Opacity(item) < 0.05 || !item->inherits("QQuickText") || item->property("text").toString().size() < 2)
+					continue;
+				QRectF place(QPointF(), QSizeF(Front() == &window ? size : Front()->size()));
+				bool scrolls = false;
+				for(const QQuickItem *parent = item->parentItem(); parent && !scrolls; parent = parent->parentItem())
+				{
+					// What slides sideways may go on past its side
+					scrolls = parent->inherits("QQuickFlickable") && parent->property("contentWidth").toDouble() > parent->width() + 1;
+					if(QByteArray(parent->metaObject()->className()).startsWith("GlassPanel"))
+					{
+						place = Area(parent);
+						break;
+					}
+				}
+				const QRectF area = Area(item);
+				if(!scrolls && (area.left() < place.left() - 1 || area.right() > place.right() + 1))
+					wide << Describe(item);
+			}
+			return wide;
+		}
+
 		QRectF Area(const QQuickItem *item) const { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
 
 		QString Describe(const QQuickItem *item) const
@@ -295,7 +337,7 @@ class Harness
 			if(!IsStop(item))
 				return "focus is on something that isn't a control";
 			const QRectF area = Area(item);
-			const QRectF seen = area.intersected(QRectF(QPointF(), QSizeF(Front()->size())));
+			const QRectF seen = area.intersected(QRectF(QPointF(), QSizeF(Front() == &window ? size : Front()->size())));
 			if(seen.height() < std::min(area.height(), double(size.height())) * 0.6 || seen.width() < std::min(area.width(), double(size.width())) * 0.6)
 				return "the focused control is off the screen";
 			return {};
@@ -454,6 +496,8 @@ class Harness
 
 		QQuickItem *root = nullptr;
 		QSize size;
+		// What the screens are laid out in
+		QSize inner;
 		RenderControl control;
 		QQuickWindow window;
 
@@ -519,6 +563,9 @@ int main(int argc, char **argv)
 		"  shot:<file>      saves a picture\n"
 		"  audit            walks every direction from every control and lists what can't be reached\n"
 		"  focus:<text>     fails unless the focused control's description contains the text and nothing is drawn over it\n"
+		"  shows:<text>     fails unless this text is somewhere on the screen\n"
+		"  hides:<text>     fails if it is\n"
+		"  fits             fails if a text goes past the side of the window or of its card\n"
 		"  unfocused        fails unless no control has the focus, as while the game has the input\n"
 		"  grabs:<n>        fails unless the app holds the input n times; 0 gives it to the game\n"
 		"  session:<n>=<v>  changes a value of the stream\n"
@@ -529,6 +576,7 @@ int main(int argc, char **argv)
 		"  window:<n>=<v>   changes a value of the window, such as window:videoMode=2\n"
 		"  called:<name>    fails unless a screen called this function of the backend\n"
 		"  type:<text>      types into the focused field, once Cross has opened it\n"
+		"  release:<key>    a key of the keyboard is only let go, as one pressed before a dialog opened\n"
 		"  quick:<key>*<n>  the key held down, as fast as a controller repeats it\n"
 		"  is:<expression>  fails unless this is true in Main.qml, such as is:!confirmDialog.visible\n"
 		"  js:<expression>  runs this in Main.qml and says what comes of it\n"
@@ -541,9 +589,11 @@ int main(int argc, char **argv)
 	QCommandLineOption connecting_option("connecting", "While a stream starts and has no picture yet");
 	QCommandLineOption opengl_option("opengl", "With the OpenGL renderer, which draws the stream's menu and dialogs in windows of their own");
 	QCommandLineOption first_option("first-run", "With the questions a new user is asked");
+	QCommandLineOption load_option("load-all", "Loads every screen and control on its own, without showing it, and does no steps");
 	QCommandLineOption quiet_option("quiet", "Says only what is wrong");
 	QCommandLineOption catalogue_option("catalogue", "With the texts of this .qm file", "file");
-	parser.addOptions({catalogue_option, size_option, empty_option, session_option, connecting_option, opengl_option, first_option, quiet_option});
+	QCommandLineOption long_option("long-texts", "With every text a third longer, as other languages have them");
+	parser.addOptions({load_option, long_option, catalogue_option, size_option, empty_option, session_option, connecting_option, opengl_option, first_option, quiet_option});
 	parser.addPositionalArgument("steps", "What to do", "[steps...]");
 	parser.process(arguments);
 
@@ -554,6 +604,10 @@ int main(int argc, char **argv)
 			return 2;
 		QCoreApplication::installTranslator(&translator);
 	}
+
+	LongTexts long_texts;
+	if(parser.isSet(long_option))
+		QCoreApplication::installTranslator(&long_texts);
 
 	Settings settings{QString()};
 	if(!parser.isSet(first_option))
@@ -581,6 +635,30 @@ int main(int argc, char **argv)
 	qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
 
 	int failures = 0;
+	// Needs no graphics. Finds what one version of Qt accepts and another doesn't, also where no path leads
+	if(parser.isSet(load_option))
+	{
+		int files = 0;
+		for(QDirIterator it(":/", {"*.qml"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();)
+		{
+			const QString path = it.next();
+			if(path.startsWith(":/qt-project.org/"))
+				continue;
+			// A new engine each time, as what has been loaded before can hide that two files need each other
+			QQmlEngine engine;
+			QQmlComponent component(&engine, QUrl("qrc" + path));
+			files++;
+			if(!component.isReady())
+			{
+				out << "FAIL " << path << " " << component.errorString() << "\n";
+				failures++;
+			}
+		}
+		for(const QString &problem : std::as_const(qml_problems))
+			out << "FAIL " << problem << "\n";
+		out << files << " files loaded, " << failures << " failed\n";
+		return files == 0 || failures || !qml_problems.isEmpty();
+	}
 	{
 		QQmlEngine engine;
 		engine.addImageProvider(QStringLiteral("svg"), new QmlSvgProvider);
@@ -688,6 +766,13 @@ int main(int argc, char **argv)
 				harness.Press(QKeySequence(value)[0].key(), Qt::NoModifier, 0);
 				harness.Settle(350);
 			}
+			else if(name == "release")
+			{
+				// A key of a real keyboard that was pressed before what now has the focus
+				QKeyEvent release(QEvent::KeyRelease, QKeySequence(value)[0].key(), Qt::NoModifier, 0, 0, 0);
+				QCoreApplication::sendEvent(harness.Front(), &release);
+				harness.Settle(200);
+			}
 			else if(name == "pad")
 				backend.ChooseController(value.section(',', 0, 0), value.section(',', 1));
 			else if(name == "press" || name == "hold")
@@ -724,6 +809,27 @@ int main(int argc, char **argv)
 				else if(const QQuickItem *over = harness.Covering())
 					fail("something covers " + harness.Describe(harness.Focus()) + ": " + harness.Describe(over));
 			}
+			else if(name == "shows" || name == "hides")
+			{
+				QString found;
+				for(const QQuickItem *item : harness.AllItems())
+				{
+					if(!item->isVisible() || Harness::Opacity(item) < 0.05)
+						continue;
+					// A password field shows only dots
+					const bool secret = item->property("echoMode").toInt() != 0;
+					for(const char *property : {"text", "displayText"})
+						if(const QString text = item->property(property).toString(); (!secret || qstrcmp(property, "text") != 0) && text.contains(value))
+							found = text;
+				}
+				if(name == "shows" && found.isEmpty())
+					fail("nothing shows " + value);
+				else if(name == "hides" && !found.isEmpty())
+					fail("this shows " + value + ": " + found);
+			}
+			else if(name == "fits")
+				for(const QString &wide : harness.TooWide())
+					fail("this is wider than its place: " + wide);
 			else if(name == "unfocused")
 			{
 				if(harness.FocusProblem().isEmpty())

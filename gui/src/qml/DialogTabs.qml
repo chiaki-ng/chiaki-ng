@@ -18,8 +18,35 @@ TabBar {
         leftMargin: 28
         rightMargin: 28
     }
-    leftPadding: hintsShown ? 40 : 6
+    leftPadding: hintsShown ? Math.max(leftHint.width, rightHint.width) + 20 : 6
     rightPadding: leftPadding
+    // Names that don't all fit keep their length, and the strip scrolls to the chosen one
+    property real namesWidth: 0
+    readonly property real extra: Math.max(0, (availableWidth - namesWidth - (names.length - 1) * spacing) / Math.max(1, names.length))
+    contentWidth: namesWidth + (names.length - 1) * spacing
+    Component.onCompleted: {
+        contentItem.clip = true;
+        // It would keep the first tab away from the edge, and so cut it
+        contentItem.highlightRangeMode = ListView.NoHighlightRange;
+    }
+    onAvailableWidthChanged: Qt.callLater(showCurrent)
+
+    function measure() {
+        let sum = 0;
+        for (let i = 0; i < count; ++i)
+            sum += itemAt(i).implicitWidth;
+        namesWidth = sum;
+        Qt.callLater(showCurrent);
+    }
+
+    // The strip moves while the names are still being measured
+    function showCurrent() {
+        contentItem.forceLayout();
+        if (currentIndex <= 0)
+            contentItem.contentX = contentItem.originX;
+        else
+            contentItem.positionViewAtIndex(currentIndex, ListView.Contain);
+    }
 
     function handleKey(event) {
         if (event.modifiers)
@@ -49,25 +76,19 @@ TabBar {
         border.width: 1
         border.color: Theme.edge
 
-        Image {
-            x: 8
+        ControllerHint {
+            id: leftHint
+            x: 10
             anchors.verticalCenter: parent.verticalCenter
-            visible: tabs.hintsShown
             opacity: tabs.currentIndex > 0 ? 1 : 0.35
-            width: 28
-            height: 28
-            sourceSize: Qt.size(56, 56)
-            source: "qrc:/icons/l1.svg"
+            button: "L1"
         }
-        Image {
-            x: parent.width - width - 8
+        ControllerHint {
+            id: rightHint
+            x: parent.width - width - 10
             anchors.verticalCenter: parent.verticalCenter
-            visible: tabs.hintsShown
             opacity: tabs.currentIndex < tabs.count - 1 ? 1 : 0.35
-            width: 28
-            height: 28
-            sourceSize: Qt.size(56, 56)
-            source: "qrc:/icons/r1.svg"
+            button: "R1"
         }
     }
 
@@ -78,8 +99,11 @@ TabBar {
             text: modelData
             focusPolicy: Qt.NoFocus
             font.pixelSize: Theme.fontCallout
-            leftPadding: 4
-            rightPadding: 4
+            leftPadding: 8
+            rightPadding: 8
+            width: implicitWidth + tabs.extra
+            onImplicitWidthChanged: tabs.measure()
+            Component.onCompleted: tabs.measure()
         }
     }
 }

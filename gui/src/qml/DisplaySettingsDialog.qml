@@ -14,7 +14,7 @@ DialogView {
         id: page
 
         S.SettingCombo {
-            title: qsTr("Target Primaries")
+            title: qsTr("Color range of the screen")
             defaultText: qsTr("Auto")
             comboWidth: 480
             model: [qsTr("Auto"), qsTr("ITU-R Rec. BT.601 NTSC (Standard Gamut)"), qsTr("ITU-R Rec. BT.601 PAL (Standard Gamut)"), qsTr("ITU-R Rec. BT.709 (Standard Gamut)"), qsTr("ITU-R Rec. BT.470 M (Standard Gamut)"), qsTr("EBU Tech. 3213-E (Standard Gamut)"), qsTr("ITU-R Rec. BT.2020 (Wide Gamut)"), qsTr("Apple RGB (Wide Gamut)"), qsTr("Adobe RGB (Wide Gamut)"), qsTr("ProPhoto RGB (Wide Gamut)"), qsTr("CIE 1931 RGB primaries (Wide Gamut)"), qsTr("DCI-P3 (Wide Gamut)"), qsTr("DCI-P3 with D65 white point (Wide Gamut)"), qsTr("Panasonic V-Gamut (Wide Gamut)"), qsTr("Sony S-Gamut (Wide Gamut)"), qsTr("Traditional film primaries with Illuminant C (Wide Gamut)"), qsTr("ACES Primaries #0 (Wide Gamut)"), qsTr("ACES Primaries #1 (Wide Gamut)")]
@@ -23,7 +23,7 @@ DialogView {
         }
 
         S.SettingCombo {
-            title: qsTr("Target Transfer Characteristics")
+            title: qsTr("Gamma or HDR curve of the screen")
             defaultText: qsTr("Auto")
             comboWidth: 480
             model: [qsTr("Auto"), qsTr("ITU-R Rec. BT.1886 (SDR)"), qsTr("IEC 61966-2-4 sRGB (SDR)"), qsTr("Linear light content (SDR)"), qsTr("Pure power gamma 1.8 (SDR)"), qsTr("Pure power gamma 2.0 (SDR)"), qsTr("Pure power gamma 2.2 (SDR)"), qsTr("Pure power gamma 2.4 (SDR)"), qsTr("Pure power gamma 2.6 (SDR)"), qsTr("Pure power gamma 2.8 (SDR)"), qsTr("ProPhoto RGB (SDR)"), qsTr("Digital Cinema Distribution Master (SDR)"), qsTr("ITU-R BT.2100 PQ / SMPTE ST2048 (HDR)"), qsTr("ITU-R BT.2100 HLG / ARIB STD-B67 (HDR)"), qsTr("Panasonic V-Log (HDR)"), qsTr("Sony S-Log1 (HDR)"), qsTr("Sony S-Log2 (HDR)")]
@@ -33,7 +33,7 @@ DialogView {
 
         S.SettingCombo {
             id: targetPeakChoice
-            title: qsTr("Target Peak")
+            title: qsTr("Peak brightness of the screen")
             defaultText: qsTr("Auto")
             model: [qsTr("Auto"), qsTr("Numeric Value")]
             currentIndex: Chiaki.settings.displayTargetPeak == 0 ? 0 : 1
@@ -42,7 +42,7 @@ DialogView {
 
         S.SettingSlider {
             visible: targetPeakChoice.currentIndex === 1
-            title: qsTr("Target Peak Value")
+            title: qsTr("Peak brightness")
             defaultText: qsTr("%1 nits").arg(1000)
             from: 10
             to: 10000
@@ -54,7 +54,7 @@ DialogView {
 
         S.SettingCombo {
             id: targetContrastChoice
-            title: qsTr("Target Contrast")
+            title: qsTr("Contrast of the screen")
             defaultText: qsTr("Auto")
             model: [qsTr("Auto"), qsTr("Infinity"), qsTr("Numeric Value")]
             currentIndex: Chiaki.settings.displayTargetContrast === 0 ? 0 : Chiaki.settings.displayTargetContrast === -1 ? 1 : 2
@@ -64,7 +64,7 @@ DialogView {
         S.SettingSlider {
             id: contrast
             visible: targetContrastChoice.currentIndex === 2
-            title: qsTr("Target Contrast Value")
+            title: qsTr("Contrast")
             defaultText: "1000"
             // Fine steps where little makes a difference and coarse ones further up
             readonly property var steps: {

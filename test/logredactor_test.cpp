@@ -163,7 +163,9 @@ class LogRedactorTest : public QObject
 			LogRedactor unusual(QByteArray(16, 7));
 			unusual.AddHome("/data/people/anna");
 			QCOMPARE(unusual.Redact("/data/people/anna/x /data/people/annabel"), "/data/people/[user]/x /data/people/annabel");
-			QCOMPARE(LogRedactor::Shared().Redact(QDir::homePath() + "/x"), QFileInfo(QDir::homePath()).path() + "/[user]/x");
+			// The home of root, as which packages are built in containers, has no name in it
+			if(!QFileInfo(QFileInfo(QDir::homePath()).path()).isRoot())
+				QCOMPARE(LogRedactor::Shared().Redact(QDir::homePath() + "/x"), QFileInfo(QDir::homePath()).path() + "/[user]/x");
 		}
 
 		void namesInAudioDevices_data()

@@ -183,6 +183,8 @@ PageScaffold {
         property string value
         signal chosen(string value)
         leavesAtEnds: true
+        Layout.fillWidth: true
+        Layout.maximumWidth: implicitWidth
         currentIndex: Math.max(0, values.indexOf(value))
         onValueChanged: currentIndex = Math.max(0, values.indexOf(value))
         onActivated: (index) => chosen(values[index])
@@ -204,6 +206,7 @@ PageScaffold {
         background: C.GlassPanel {
             radius: Theme.radiusMedium
             raised: listRow.hovered || listRow.visualFocus
+            color: listRow.visualFocus ? Theme.controlFocus : raised ? Theme.panelRaised : Theme.panel
             border.width: listRow.visualFocus ? 2 : 1
             border.color: listRow.visualFocus ? Theme.accent : Theme.edge
         }
@@ -218,7 +221,7 @@ PageScaffold {
         failed: wrong.length > 0
         iconName: "trophy"
         text: busy ? qsTr("Loading trophies") : wrong || (page.selected ? qsTr("This game has no trophies.") : qsTr("No trophies yet. Trophies you earn in games show up here."))
-        buttonText: !failed ? "" : Chiaki.psnPagesAvailable ? qsTr("Try again") : qsTr("Sign in")
+        buttonText: !failed ? "" : Chiaki.psnPagesAvailable ? qsTr("Try Again") : qsTr("Sign In")
         onClicked: !Chiaki.psnPagesAvailable ? root.showSignIn(false) : page.selected ? page.openTitle() : page.load()
     }
 
@@ -238,6 +241,7 @@ PageScaffold {
                 anchors.rightMargin: 28
                 spacing: 22
                 ColumnLayout {
+                    Layout.fillWidth: true
                     spacing: 8
                     Label {
                         text: qsTr("Level %1").arg(page.summary.level || 0)
@@ -249,20 +253,24 @@ PageScaffold {
                         spacing: 12
                         Bar { Layout.preferredWidth: 220; value: page.summary.progress || 0 }
                         Label {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
                             text: qsTr("%1% to level %2").arg(page.summary.progress || 0).arg((page.summary.level || 0) + 1)
                             font.pixelSize: Theme.fontCaption
                             color: Theme.secondaryText
                         }
                     }
                 }
-                Item { Layout.fillWidth: true }
                 Counts { counts: page.summary.earned || ({}); iconSize: 24; spacing: 24 }
             }
         }
 
-        RowLayout {
+        // How they are sorted goes under the filter where both don't fit in one row
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 10
+            columns: titleFilterControl.implicitWidth + titleFilterControlSort.implicitWidth + 20 <= parent.width ? 2 : 1
+            rowSpacing: 10
+            columnSpacing: 10
             Choice {
                 id: titleFilterControl
                 objectName: "Games"
@@ -271,17 +279,21 @@ PageScaffold {
                 value: page.titleFilter
                 onChosen: (value) => page.titleFilter = value
             }
-            Item { Layout.fillWidth: true }
-            Choice {
-                objectName: "SortGames"
-                values: Arrangement.titleSorts
-                model: [qsTr("Recent"), qsTr("Progress"), qsTr("Name")]
-                value: page.titleSort
-                onChosen: (value) => page.titleSort = value
-            }
-            Reverse {
-                reversed: page.titlesReversed
-                onClicked: page.titlesReversed = !page.titlesReversed
+            RowLayout {
+                id: titleFilterControlSort
+                Layout.alignment: parent.columns === 2 ? Qt.AlignRight : Qt.AlignLeft
+                spacing: 10
+                Choice {
+                    objectName: "SortGames"
+                    values: Arrangement.titleSorts
+                    model: [qsTr("Recent"), qsTr("Progress"), qsTr("Name")]
+                    value: page.titleSort
+                    onChosen: (value) => page.titleSort = value
+                }
+                Reverse {
+                    reversed: page.titlesReversed
+                    onClicked: page.titlesReversed = !page.titlesReversed
+                }
             }
         }
 
@@ -294,7 +306,7 @@ PageScaffold {
             cacheBuffer: 1000
             keyNavigationEnabled: false
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: C.ScrollBar {}
             model: page.shownTitles
 
             Label {
@@ -369,7 +381,9 @@ PageScaffold {
                         Layout.rightMargin: 22
                         spacing: 7
                         Label {
-                            Layout.alignment: Qt.AlignRight
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
                             text: qsTr("%1%").arg(row.modelData.progress)
                             font.pixelSize: Theme.fontCallout
                             font.weight: Font.DemiBold
@@ -388,26 +402,22 @@ PageScaffold {
         visible: !!page.selected && !page.loadingTrophies && page.detailFailure.length === 0 && page.trophies.length > 0
         spacing: 14
 
-        Flickable {
-            Layout.fillWidth: true
-            implicitHeight: groupControl.height
-            contentWidth: groupControl.width
+        Choice {
+            id: groupControl
+            objectName: "Groups"
             visible: page.groups.length > 0
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            Choice {
-                id: groupControl
-                objectName: "Groups"
-                values: [""].concat(page.groups.map(part => part.id))
-                model: [qsTr("All")].concat(page.groups.map(part => part.name))
-                value: page.group
-                onChosen: (value) => page.group = value
-            }
+            values: [""].concat(page.groups.map(part => part.id))
+            model: [qsTr("All")].concat(page.groups.map(part => part.name))
+            value: page.group
+            onChosen: (value) => page.group = value
         }
 
-        RowLayout {
+        // How they are sorted goes under the filter where both don't fit in one row
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 10
+            columns: trophyFilterControl.implicitWidth + trophyFilterControlSort.implicitWidth + 20 <= parent.width ? 2 : 1
+            rowSpacing: 10
+            columnSpacing: 10
             Choice {
                 id: trophyFilterControl
                 objectName: "Trophies"
@@ -416,17 +426,21 @@ PageScaffold {
                 value: page.trophyFilter
                 onChosen: (value) => page.trophyFilter = value
             }
-            Item { Layout.fillWidth: true }
-            Choice {
-                objectName: "SortTrophies"
-                values: Arrangement.trophySorts
-                model: [qsTr("Default"), qsTr("Grade"), qsTr("Rarity"), qsTr("Recently earned"), qsTr("Name")]
-                value: page.trophySort
-                onChosen: (value) => page.trophySort = value
-            }
-            Reverse {
-                reversed: page.trophiesReversed
-                onClicked: page.trophiesReversed = !page.trophiesReversed
+            RowLayout {
+                id: trophyFilterControlSort
+                Layout.alignment: parent.columns === 2 ? Qt.AlignRight : Qt.AlignLeft
+                spacing: 10
+                Choice {
+                    objectName: "SortTrophies"
+                    values: Arrangement.trophySorts
+                    model: [qsTr("Default"), qsTr("Grade"), qsTr("Rarity"), qsTr("Recently earned"), qsTr("Name")]
+                    value: page.trophySort
+                    onChosen: (value) => page.trophySort = value
+                }
+                Reverse {
+                    reversed: page.trophiesReversed
+                    onClicked: page.trophiesReversed = !page.trophiesReversed
+                }
             }
         }
 
@@ -437,7 +451,7 @@ PageScaffold {
             keyNavigationEnabled: false
             cacheBuffer: 1000
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: C.ScrollBar {}
             clip: true
             spacing: 8
             model: page.shownTrophies

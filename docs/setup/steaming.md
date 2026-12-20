@@ -2,18 +2,22 @@
 
 === "Automatic Process for Auto-connect or Standard Launch"
 
-    1. Choose `Add Create Steam Shortcut from Main Menu`
+    1. Choose `Steam Shortcut` on the bar at the right edge of the main menu (or press ++"L3"++ on your controller). `chiaki-ng` also offers it when you first open it.
 
         ![Choose Create Steam Shortcut](images/AddSteamShortcut.png)
 
     2. Fill in name for Steam Shortcut and optional launch options
 
-        1. Fill in name for Steam Shortcut and optional launch options
+        1. Fill in `Name in Steam` and optional `Launch options`
     
             !!! Note "Launch Options"
                 In most cases, you can leave this blank. One scenario where you would fill this out is if you have multiple users on the same client device [i.e., Steam Deck]. In this case you can use `--profile user1` for one shortcut and `--profile user2` for another.
 
-        2. Create Steam Shortcut by hitting `Create` button
+        2. If Steam is somewhere unusual, choose its folder with `Choose Folder`. Otherwise it is found by itself.
+
+        3. Create Steam Shortcut by hitting the `Add` button
+
+        4. Restart Steam to see the shortcut in your library
 
         ![Fill in Steam Shortcut](images/SteamShortcutMenu.png)
 

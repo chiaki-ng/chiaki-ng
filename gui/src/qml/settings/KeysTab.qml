@@ -102,10 +102,10 @@ SettingsTab {
             title: qsTr("Start over")
             detail: qsTr("Every button gets its first key back")
             text: qsTr("Reset All Keys")
-            onClicked: root.showConfirmDialog(qsTr("Reset All Keys"), qsTr("Are you sure you want to give every button its first key back?"), () => {
+            onClicked: root.showConfirmDialog(qsTr("Reset all keys?"), qsTr("Every button gets its first key back."), () => {
                 tab.notice = "";
                 Chiaki.settings.clearKeyMapping();
-            })
+            }, null, null, {yes: qsTr("Reset"), destructive: true})
         }
     }
 
@@ -114,9 +114,10 @@ SettingsTab {
         property int value
         property string name
         property int index
-        title: qsTr("Key Capture")
+        title: qsTr("Choose a Key")
         seconds: 10
-        message: qsTr("Press a key for %1. A button on the controller cancels.").arg(name)
+        message: (Chiaki.controllers.length > 0 ? qsTr("Press a key for %1. A button on the controller cancels.")
+                                                : qsTr("Press a key for %1. To keep the old one, wait or click Cancel.")).arg(name)
 
         function show(buttonValue, buttonName, position) {
             value = buttonValue;

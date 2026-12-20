@@ -12,8 +12,7 @@ PageScaffold {
     // The console's id in Chiaki.hosts
     property string consoleId
     title: qsTr("Login PIN")
-    subtitle: qsTr("The four digits the console asks for when you sign in to your user on it.")
-    contentWidth: 720
+    subtitle: qsTr("The 4 digits your user on the console signs in with.")
     firstFocus: pin
 
     Keys.onMenuPressed: save()
@@ -22,13 +21,13 @@ PageScaffold {
         if (!pin.acceptableInput)
             return;
         Chiaki.setConsolePin(consoleId, pin.text.trim());
-        root.closeDialog();
+        root.closePage(page);
     }
 
     SettingRow {
         anchors.left: parent.left
         anchors.right: parent.right
-        title: qsTr("Remote Play PIN (4 digits)")
+        title: qsTr("Login PIN (4 digits)")
         C.TextField {
             id: pin
             Layout.fillWidth: true
@@ -38,12 +37,14 @@ PageScaffold {
             navigate: page.mover.move
             onAccepted: page.save()
         }
-        C.GlassButton {
-            prominent: true
-            iconName: "check"
-            text: qsTr("Save")
-            enabled: pin.acceptableInput
-            onClicked: page.save()
-        }
+    }
+
+    footer: C.GlassButton {
+        prominent: true
+        implicitHeight: 48
+        iconName: "check"
+        text: qsTr("Save")
+        enabled: pin.acceptableInput
+        onClicked: page.save()
     }
 }

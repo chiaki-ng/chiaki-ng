@@ -22,6 +22,8 @@
 // it is used. It isn't held while the system opens or closes the device, which can take long.
 class AudioDevice
 {
+	friend class StreamSessionTest;
+
 public:
 	// Takes recorded sound on SDL's audio thread
 	using Recorded = std::function<void(const uint8_t *data, size_t size)>;
@@ -61,6 +63,8 @@ public:
 	bool Queue(const void *data, size_t size);
 	// Whether it plays on the device with this name now; the system can move one opened as the default
 	bool Uses(const QString &name) const;
+	// Whether SDL means this one, as when it says that a device is gone. What was opened by name then stays silent
+	bool Is(SDL_AudioDeviceID id) const;
 	// What the device really plays or records, for the log
 	QString Description() const;
 

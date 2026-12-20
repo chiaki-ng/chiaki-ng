@@ -45,6 +45,10 @@ class CoreLibrary : public QObject
 		std::shared_ptr<libchiaking::users::PsUser> PsnAppUser();
 		// Brings the core up to date with the PSN sign-in in Settings. Call on the main thread.
 		void ReloadSignIn();
+		// Before a sign-in through the core, whose account is then saved. Call on the main thread.
+		void SignInStarts();
+		// Takes the sign-in out of Settings and the core. Call on the main thread.
+		void SignOut();
 		// Core log lines go here as well as to the app's log, until set back to null
 		void SetSessionLog(ChiakiLog *log);
 		// The registered console with this key, or null. Call on the main thread.
@@ -60,6 +64,8 @@ class CoreLibrary : public QObject
 		void DrainLog();
 
 	private:
+		friend class StreamSessionTest;
+
 		Settings *settings;
 		std::unique_ptr<SettingsRecords> records;
 		CoreConsoleStore console_store;

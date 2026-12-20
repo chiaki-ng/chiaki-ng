@@ -11,13 +11,18 @@ AbstractButton {
     property string glyph
     // One of the icons in res/ui, shown in place of the glyph
     property string iconName
-    readonly property color contentColor: prominent ? Theme.accentText : destructive ? Theme.danger : Theme.text
+    // A filled one that can't be pressed looks like any other that can't
+    readonly property bool filled: prominent && enabled
+    readonly property color contentColor: filled ? (destructive ? Theme.text : Theme.accentText) : destructive ? Theme.danger : Theme.text
     property int fontSize: Theme.fontCallout
     implicitHeight: 44
     padding: 0
     implicitWidth: Math.max(implicitHeight, row.implicitWidth + 36 + leftPadding + rightPadding)
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
+    z: visualFocus ? 1 : 0
+    scale: down ? 0.97 : visualFocus ? Theme.growth(width, height) : 1
+    Behavior on scale { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
 
     Keys.onPressed: (event) => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -29,13 +34,11 @@ AbstractButton {
 
     background: Rectangle {
         radius: height / 2
-        color: button.prominent ? Theme.accent
-             : button.hovered || button.visualFocus ? Theme.controlHover : Theme.control
+        color: button.filled ? (button.destructive ? Theme.dangerFill : Theme.accent)
+             : button.visualFocus ? Theme.controlFocus : button.hovered ? Theme.controlHover : Theme.control
         border.width: button.visualFocus ? 2 : 1
-        border.color: button.visualFocus ? (button.prominent ? Theme.text : Theme.accent) : Theme.edge
+        border.color: button.visualFocus ? (button.filled ? Theme.text : Theme.accent) : Theme.edge
         opacity: button.enabled ? 1 : 0.45
-        scale: button.down ? 0.97 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.motionFast } }
     }
 
     contentItem: Item {
@@ -56,7 +59,7 @@ AbstractButton {
                 visible: button.glyph.length > 0 && button.iconName.length === 0
                 text: button.glyph
                 font.pixelSize: button.fontSize + 2
-                color: button.prominent ? Theme.accentText : button.destructive ? Theme.danger : Theme.text
+                color: button.contentColor
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
@@ -65,7 +68,7 @@ AbstractButton {
                 textFormat: Text.PlainText
                 font.pixelSize: button.fontSize
                 font.weight: Font.DemiBold
-                color: button.prominent ? Theme.accentText : button.destructive ? Theme.danger : Theme.text
+                color: button.contentColor
                 anchors.verticalCenter: parent.verticalCenter
             }
         }

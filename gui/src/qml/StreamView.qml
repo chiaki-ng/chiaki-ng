@@ -112,10 +112,12 @@ Item {
     function updateSeparateMenuGeometry() {
         if (!hostWindow || !useSeparateMenuWindow)
             return;
+        // In the system's units, which on a large screen aren't those of this item
         const topLeft = view.mapToGlobal(0, 0);
+        const bottomRight = view.mapToGlobal(view.width, view.height);
         separateMenuX = Math.round(topLeft.x);
-        separateMenuY = Math.round(topLeft.y + view.height - streamMenuHeight);
-        separateMenuWidth = Math.round(view.width);
+        separateMenuY = Math.round(bottomRight.y - streamMenuHeight);
+        separateMenuWidth = Math.round(bottomRight.x - topLeft.x);
     }
 
     readonly property bool overlayInteraction: menuSlides || (layers.top !== null && layers.top.rank >= 2 && !sessionError)
@@ -275,6 +277,38 @@ Item {
         }
     }
 
+    // The way to the menu for a mouse. The window sees the pointer before the game does, and says when it is
+    // at the top edge and when this was clicked; everywhere else the pointer stays the game's.
+    Rectangle {
+        id: menuHandle
+        readonly property bool shown: handleTimer.running && layers.active && layers.top === null && !sessionError
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 2
+        width: handleLabel.implicitWidth + 36
+        height: 28
+        radius: height / 2
+        color: "#e0121a26"
+        border.color: Theme.edgeHover
+        visible: shown
+        onVisibleChanged: {
+            Chiaki.window.menuHandle = visible ? mapToItem(null, 0, 0, width, height) : Qt.rect(0, 0, 0, 0);
+            Chiaki.window.requestOverlayUpdate();
+        }
+        Component.onDestruction: Chiaki.window.menuHandle = Qt.rect(0, 0, 0, 0)
+        Text {
+            id: handleLabel
+            anchors.centerIn: parent
+            text: qsTr("Stream Menu")
+            font.pixelSize: Theme.fontCaption
+            font.weight: Font.DemiBold
+            color: Theme.text
+        }
+        Timer {
+            id: handleTimer
+            interval: 2500
+        }
+    }
+
     Component {
         id: menuContentComponent
 
@@ -404,9 +438,9 @@ Item {
             StreamQuestion {
                 title: qsTr("Leave the stream?")
                 text: qsTr("Your game keeps running on the console unless you put it in rest mode.")
-                choices: [{text: qsTr("Keep playing"), glyph: "▶"},
-                    {text: qsTr("Disconnect"), glyph: "×", destructive: true},
-                    {text: qsTr("Rest mode"), glyph: "☾", destructive: true}]
+                choices: [{text: qsTr("Keep playing"), icon: "play"},
+                    {text: qsTr("Disconnect"), icon: "close", destructive: true},
+                    {text: qsTr("Rest mode"), icon: "moon", destructive: true}]
                 onAnswered: (index) => {
                     sessionStopDialog.close();
                     if (index > 0)
@@ -419,12 +453,13 @@ Item {
     StreamDialogHost {
         id: sessionPinDialog
         name: "pin"
+        property bool incorrect: false
         streamView: view
         separate: useSeparateMenuWindow
         content: Component {
             StreamTextQuestion {
                 title: qsTr("Console login PIN")
-                text: qsTr("Enter the 4 digits your user on the console signs in with.")
+                text: sessionPinDialog.incorrect ? qsTr("That PIN wasn't right. Try again.") : qsTr("Enter the 4 digits your user on the console signs in with.")
                 digits: 4
                 secret: Chiaki.settings.streamerMode
                 onAnswered: (value) => {
@@ -452,6 +487,7 @@ Item {
         content: Component {
             StreamTextQuestion {
                 title: qsTr("Console text")
+                ownWindow: useSeparateMenuWindow
                 onEdited: (value) => { if (Chiaki.session) Chiaki.session.setConsoleKeyboardText(value) }
                 onAnswered: view.closeConsoleKeyboard(true)
                 onRejected: view.closeConsoleKeyboard(false)
@@ -470,7 +506,7 @@ Item {
             StreamQuestion {
                 title: qsTr("Reconnect now?")
                 text: qsTr("The stream stops for a few seconds and starts again with the new settings. Your game keeps running on the console, so pause it first if you need to.")
-                choices: [{text: qsTr("Not now"), glyph: "▶"}, {text: qsTr("Reconnect"), glyph: "↻"}]
+                choices: [{text: qsTr("Not now"), icon: "play"}, {text: qsTr("Reconnect"), icon: "refresh"}]
                 onAnswered: (index) => {
                     reconnectDialog.close();
                     if (index === 1)
@@ -507,7 +543,11 @@ Item {
         function onConsoleKeyboardOpened(text) {
             consoleKeyboardDialog.initialText = text;
             consoleKeyboardDialog.asking = true;
-            consoleKeyboardDialog.open();
+            // The console can go on to its next field without closing the keyboard in between
+            if (consoleKeyboardDialog.shown)
+                consoleKeyboardDialog.item.value = text;
+            else
+                consoleKeyboardDialog.open();
         }
 
         function onConsoleKeyboardTextChanged(text) {
@@ -551,7 +591,8 @@ Item {
             sessionLoading = false;
         }
 
-        function onSessionPinDialogRequested() {
+        function onSessionPinDialogRequested(incorrect) {
+            sessionPinDialog.incorrect = incorrect;
             sessionPinDialog.open();
         }
 
@@ -573,7 +614,13 @@ Item {
             }
         }
 
+        function onPointerAtTop() {
+            if (layers.top === null)
+                handleTimer.restart();
+        }
+
         function onMenuRequested() {
+            handleTimer.stop();
             view.toggleMenu();
             Chiaki.window.requestOverlayUpdate();
         }

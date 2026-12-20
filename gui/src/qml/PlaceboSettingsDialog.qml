@@ -32,6 +32,8 @@ DialogView {
         DialogTabs {
             id: bar
             dialog: dialog
+            anchors.leftMargin: dialog.side
+            anchors.rightMargin: dialog.side
             names: [qsTr("Config"), qsTr("Scaling"), qsTr("Deinterlace"), qsTr("Debanding"), qsTr("Sigmoidization"), qsTr("Color"), qsTr("Peak Detection"), qsTr("Color Mapping")]
         }
 

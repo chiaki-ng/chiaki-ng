@@ -5,7 +5,8 @@
 # usage: macos/build-deps.sh <folder>
 #   MACOS_TARGET  the oldest macOS (default 12.0)
 #   JOBS          parallel jobs (default: the processors, at most 8)
-#   WEBENGINE=0   leaves Qt WebEngine out
+#   WEBENGINE=1   adds Qt WebEngine, which is 500 MB. On a Mac the app signs in with a QR code or the
+#                 user's own browser and never opens it
 #
 # The folder then holds arm64/ and x86_64/ (headers and libraries of one processor), universal/ (the
 # shared libraries joined, for the bundle), libcxx/ and qt/ (both processors at once). A library that is
@@ -17,7 +18,7 @@ mkdir -p "$1"
 DEPS="$(cd "$1" && pwd)"
 SCRIPTS="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${MACOS_TARGET:-12.0}"
-WEBENGINE="${WEBENGINE:-1}"
+WEBENGINE="${WEBENGINE:-0}"
 cpus="$(sysctl -n hw.ncpu)"
 JOBS="${JOBS:-$((cpus < 8 ? cpus : 8))}"
 
@@ -374,11 +375,12 @@ recipe_moltenvk() {
 
 # run <name> <processor or both> <version>: skips what is built already
 run() {
-	local name="$1" arch="$2" stamp="$DEPS/stamps/$1-$2" key started=$SECONDS
+	local name="$1" arch="$2" version="$3" stamp="$DEPS/stamps/$1-$2" key started=$SECONDS
 	if [ "$arch" != both ]; then
 		for_arch "$arch"
 	fi
-	key="$( (echo "$3 $TARGET $WEBENGINE"; declare -f "recipe_$name" cmake_build for_arch gnu_host
+	[ "$name" != qt ] || version="$version $WEBENGINE"
+	key="$( (echo "$version $TARGET"; declare -f "recipe_$name" cmake_build for_arch gnu_host
 		[ "$name" != sdl3 ] || cat "$SCRIPTS"/flatpak/sdl3-dualsense-*.patch) | shasum -a 256)"
 	if [ "$(cat "$stamp" 2> /dev/null)" = "$key" ]; then
 		return

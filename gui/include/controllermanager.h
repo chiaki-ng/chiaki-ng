@@ -58,6 +58,8 @@ class ControllerManager : public QObject
 		static void SetButtonsByPos(bool enabled);
 		void SetAllowJoystickBackgroundEvents(bool enabled);
 		void SetIsAppActive(bool active);
+		// Whether what the controllers do counts now
+		bool IsListening() const { return joystick_allow_background_events || is_app_active; }
 		void SetDualSenseIntensity(uint8_t intensity) { dualsense_intensity = intensity; };
 		uint8_t GetDualSenseIntensity() { return dualsense_intensity; };
 		void creatingControllerMapping(bool creating_controller_mapping);
@@ -68,6 +70,8 @@ class ControllerManager : public QObject
 		void AvailableControllersUpdated();
 		void ControllerMoved();
 		void AudioOutputDeviceAdded(const QString &name);
+		void AudioInputDeviceAdded();
+		void AudioDeviceRemoved(quint32 device);
 };
 
 class Controller : public QObject

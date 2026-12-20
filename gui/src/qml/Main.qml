@@ -13,6 +13,11 @@ Item {
     property bool initialAsk: false
     // When a page or a question last closed: holding Circle repeats it, and must not run on into the next
     property double lastBack: 0
+    // Dialogs that are open, and whether a new sign-in waits for them
+    property int openQuestions: 0
+    property bool signInWaits: false
+    // What the message at the bottom of the window takes away from the pages
+    readonly property int messageHeight: errorPopup.visible && !errorPopup.overStream ? errorPopup.height + 16 : 0
     Material.theme: Material.Dark
     Material.accent: Theme.accent
     Material.background: Theme.base
@@ -54,6 +59,28 @@ Item {
        lastBack = Date.now();
     }
 
+    // Leaves one page. Another may have come over it since, which stays
+    function closePage(page) {
+        if (stack.currentItem === page)
+            closeDialog();
+    }
+
+    // What streamer mode lets others see: which kind of console it is, and no names in paths
+    function shownName(name, ps5) {
+        return name && !Chiaki.settings.streamerMode ? name : ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4");
+    }
+    function shownPath(path) {
+        return Chiaki.settings.streamerMode ? path.replace(/^([A-Za-z]:)?[\/\\](Users|home)[\/\\][^\/\\]+/, "~") : path;
+    }
+
+    // Back to the library, on the console that was just added there
+    function showNewConsole(isNew) {
+        const library = stack.get(0);
+        showMainView();
+        if (library && library.lookFor)
+            library.lookFor(isNew);
+    }
+
     function showMainView() {
         if (stack.depth > 1)
             stack.pop(stack.get(0));
@@ -84,16 +111,19 @@ Item {
             page.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    function showConfirmDialog(title, text, callback, rejectCallback = null, dismissCallback = null) {
-        confirmDialog.yesText = qsTr("Yes");
-        confirmDialog.noText = qsTr("No");
-        confirmDialog.title = title;
-        confirmDialog.text = text;
-        confirmDialog.callback = callback;
-        confirmDialog.rejectCallback = rejectCallback;
-        confirmDialog.dismissCallback = dismissCallback;
-        confirmDialog.restoreFocusItem = Window.window.activeFocusItem;
-        confirmDialog.open();
+    // Its buttons say what they do: { yes: "Delete", no: "Keep", destructive: true }. One asked while another
+    // is open comes after it.
+    function showConfirmDialog(title, text, callback, rejectCallback = null, dismissCallback = null, buttons = {}) {
+        confirmDialog.ask(() => {
+            confirmDialog.yesText = buttons.yes || qsTr("Yes");
+            confirmDialog.noText = buttons.no || qsTr("No");
+            confirmDialog.destructive = !!buttons.destructive;
+            confirmDialog.title = title;
+            confirmDialog.text = text;
+            confirmDialog.callback = callback;
+            confirmDialog.rejectCallback = rejectCallback;
+            confirmDialog.dismissCallback = dismissCallback;
+        });
     }
 
     // A link from outside: nothing starts until the user says so
@@ -101,17 +131,18 @@ Item {
         if (linkDialog.visible)
             return;
         linkDialog.title = qsTr("Start streaming?");
-        linkDialog.text = qsTr("A link asks chiaki-ng to stream from %1. Only start it if you opened the link yourself.").arg(name);
+        const host = Chiaki.hosts.find(other => other.mac === mac);
+        linkDialog.text = qsTr("A link asks chiaki-ng to stream from %1. Only start it if you opened the link yourself.").arg(shownName(name, !host || host.ps5));
         linkDialog.callback = () => Chiaki.streamConsole(mac, route);
         linkDialog.restoreFocusItem = Window.window.activeFocusItem;
         linkDialog.open();
     }
 
     function showInfoDialog(title, text) {
-        infoDialog.title = title;
-        infoDialog.text = text;
-        infoDialog.restoreFocusItem = Window.window.activeFocusItem;
-        infoDialog.open();
+        infoDialog.ask(() => {
+            infoDialog.title = title;
+            infoDialog.text = text;
+        });
     }
 
     function showRendererFallbackDialog(reason) {
@@ -120,14 +151,18 @@ Item {
     }
 
     function showRemindDialog(title, text, remotePlay, callback) {
-        remindDialog.title = title;
-        remindDialog.text = text;
-        remindDialog.remotePlay = remotePlay;
-        remindDialog.callback = callback;
-        remindDialog.restoreFocusItem = Window.window.activeFocusItem;
-        remindDialog.open();
+        remindDialog.ask(() => {
+            remindDialog.title = title;
+            remindDialog.text = text;
+            remindDialog.remotePlay = remotePlay;
+            remindDialog.callback = callback;
+        });
     }
 
+    // Asks a new user to sign in
+    function remindToSignIn() {
+        showRemindDialog(qsTr("Sign In to PlayStation?"), qsTr("It lets you play away from home and register consoles without a PIN. You can also do it later in the settings."), true, () => showSignIn(false));
+    }
 
     // Once the pages have stopped moving: the one that comes forward takes the focus from any dialog
     function askForPsn() {
@@ -138,7 +173,7 @@ Item {
         if (!Chiaki.settings.remotePlayAsk)
             return;
         if (!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-            showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, go to Remote in the settings.)"), true, () => showSignIn(false));
+            remindToSignIn();
         else
             Chiaki.settings.remotePlayAsk = false;
     }
@@ -153,6 +188,22 @@ Item {
                 Qt.callLater(root.askForPsn);
             }
         }
+    }
+
+    // Says each step to report, which answers whether it still shows them; if not, the result is shown here
+    function addToSteam(name, options, folder, report) {
+        Chiaki.createSteamShortcut(name, options, (message, ok, done) => {
+            let seen = false;
+            try {
+                seen = report(message, ok, done);
+            } catch (error) {
+                // The page was left
+            }
+            // "[I]" is only a step, though some say done
+            if (done && !seen && (ok || !message.startsWith("[I]")))
+                showInfoDialog(ok ? qsTr("Added to Steam") : qsTr("It wasn't added to Steam"),
+                               ok ? qsTr("Restart Steam to see %1 in your library.").arg(name) : message.replace(/^\[\w\] /, ""));
+        }, folder);
     }
 
     function showRegistDialog(host, ps5) {
@@ -191,8 +242,9 @@ Item {
         stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
     }
 
-    function showPSNTokenDialog(psnurl, expired) {
-        stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
+    // signedIn is called once a sign-in in the browser has worked
+    function showPSNTokenDialog(expired, signedIn) {
+        stack.push(psnTokenDialogComponent, {expired: !!expired, signedIn: signedIn || null});
     }
 
     // Edits a registered console from the library
@@ -225,9 +277,46 @@ Item {
         stack.push(accountConsolesComponent);
     }
 
-    // Signing in starts with a QR code; the web browser is offered from there
-    function showSignIn(expired) {
-        stack.push(signInComponent, {expired: !!expired});
+    // The same, after signing in where that is still needed
+    function registerThroughAccount() {
+        if (Chiaki.settings.psnRefreshToken && Chiaki.settings.psnAccountId)
+            showAccountConsoles();
+        else
+            showSignIn(false, showAccountConsoles);
+    }
+
+    // Signing in starts with a QR code; the web browser is offered from there. then is called once it worked.
+    function showSignIn(expired, then = null) {
+        const properties = {expired: !!expired, then: then};
+        // The account's page has nothing to show without it
+        if (expired && stack.currentItem && stack.currentItem.needsSignIn === true)
+            stack.replace(stack.currentItem, signInComponent, properties);
+        else
+            stack.push(signInComponent, properties);
+    }
+
+    // Comes up by itself, so not behind a question, whose answer may close the page it came from, and not
+    // over a stream or what is said about its end
+    readonly property bool signInBlocked: openQuestions > 0 || !!Chiaki.session || (!!stack.currentItem && stack.currentItem.keepsForNextSession !== undefined)
+    function signInAgain() {
+        if (stack.find(page => page.signsIn === true))
+            return;
+        if (signInBlocked)
+            signInWaits = true;
+        else
+            showSignIn(true);
+    }
+    onSignInBlockedChanged: Qt.callLater(signInNow)
+    // Also once the library has taken the stream's place, which would close a page opened before that
+    Connections {
+        target: stack
+        function onBusyChanged() { Qt.callLater(root.signInNow); }
+    }
+    function signInNow() {
+        if (!signInWaits || signInBlocked || stack.busy)
+            return;
+        signInWaits = false;
+        signInAgain();
     }
 
     function showControllerSettingsDialog(vidpid, model) {
@@ -276,26 +365,36 @@ Item {
         }
     }
 
-    Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
+    // Over every page and question, and never in the way of one: pages end above it
+    Popup {
+        id: errorPopup
+        readonly property bool overStream: !!stack.currentItem && stack.currentItem.messageTop !== undefined
+        // The library's rail stays free
+        readonly property int kept: stack.currentItem && stack.currentItem.messageMargin ? stack.currentItem.messageMargin : 0
+        parent: Overlay.overlay
+        modal: false
+        focus: false
+        closePolicy: Popup.NoAutoClose
+        z: 10
+        x: Math.round((root.width - kept - width) / 2)
         // A stream has its menu at the bottom and says where there is room
-        y: stack.currentItem && stack.currentItem.messageTop !== undefined ? stack.currentItem.messageTop : parent.height - height - 30
-        z: 1
-        color: Theme.sheet
-        border.width: 1
-        border.color: Theme.danger
-        width: errorLayout.width + 48
-        height: errorLayout.height + 32
-        radius: Theme.radiusMedium
-        visible: opacity > 0
-        opacity: errorHideTimer.running ? 1 : 0
+        y: overStream ? stack.currentItem.messageTop : root.height - height - 16
+        padding: 16
+        leftPadding: 24
+        rightPadding: 24
+        visible: errorHideTimer.running
+        background: Rectangle {
+            color: Theme.sheet
+            border.width: 1
+            border.color: Theme.danger
+            radius: Theme.radiusMedium
+        }
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motionFast } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.motion } }
 
-        Behavior on opacity { NumberAnimation { duration: 500 } }
-
-        ColumnLayout {
+        contentItem: ColumnLayout {
             id: errorLayout
-            readonly property int widest: Math.min(root.width - 120, 640)
-            anchors.centerIn: parent
+            readonly property int widest: Math.min(root.width - 120 - errorPopup.kept, 640)
             spacing: 6
 
             Label {
@@ -324,12 +423,11 @@ Item {
                 color: Theme.text
             }
         }
-
-        Timer {
-            id: errorHideTimer
-            // Time to notice it, and to read it
-            interval: 4000 + 60 * (errorTitleLabel.text.length + errorTextLabel.text.length)
-        }
+    }
+    Timer {
+        id: errorHideTimer
+        // Time to notice it, and to read it
+        interval: 4000 + 60 * (errorTitleLabel.text.length + errorTextLabel.text.length)
     }
 
     C.MessageDialog {
@@ -339,6 +437,8 @@ Item {
         C.GlassButton {
             id: infoButton
             prominent: true
+            implicitHeight: 48
+            implicitWidth: 120
             text: qsTr("OK")
             onClicked: infoDialog.close()
         }
@@ -374,7 +474,7 @@ Item {
 
         function onPsnCredsExpired() {
             Chiaki.signOut();
-            root.showSignIn(true);
+            root.signInAgain();
         }
 
         function onError(title, text) {
@@ -388,10 +488,9 @@ Item {
                 showRegistDialog(host, ps5);
             else
             {
-                if(ps5)
-                    root.showConfirmDialog(qsTr("Registration Type"), qsTr("Would you like to use automatic registration?"), () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5))
-                else
-                    root.showConfirmDialog(qsTr("Registration Type"), qsTr("Would you like to use automatic registration (must be main PS4 console registered to your PSN)?"), () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5))
+                root.showConfirmDialog(qsTr("Register Without a PIN?"), ps5 ? qsTr("Your PlayStation account can register this console for you.")
+                                                                          : qsTr("Your PlayStation account can register this console for you, if it is your primary PS4."),
+                                       () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5), null, {yes: qsTr("Register"), no: qsTr("Use a PIN")});
             }
         }
 

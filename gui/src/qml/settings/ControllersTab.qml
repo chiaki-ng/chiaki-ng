@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Controls.Material
 
 import org.streetpea.chiaking
 
@@ -40,14 +38,14 @@ SettingsTab {
             reset.result = qsTr("%1 already has the buttons it came with").arg(name);
             return;
         }
-        root.showConfirmDialog(qsTr("Reset Controller Mapping"), qsTr("Do you want every button of this controller to do what it did at first?\n%1").arg(name), () => {
+        root.showConfirmDialog(qsTr("Reset %1?").arg(name), qsTr("Every button does what it did at first."), () => {
             if (Chiaki.controllerMappingInProgress) {
                 Chiaki.controllerMappingReset();
                 reset.result = qsTr("%1 has the buttons it came with again").arg(name);
             } else {
                 reset.result = qsTr("The controller went away before it could be reset");
             }
-        }, () => Chiaki.controllerMappingQuit(), () => Chiaki.controllerMappingQuit());
+        }, () => Chiaki.controllerMappingQuit(), () => Chiaki.controllerMappingQuit(), {yes: qsTr("Reset"), destructive: true});
     }
 
     SettingsSection {
@@ -234,17 +232,15 @@ SettingsTab {
     CaptureDialog {
         id: chooser
         property bool resetting: false
-        // Whether a controller answered, so that closing doesn't end its mapping
-        property bool answered: false
-        title: resetting ? qsTr("Reset Controller Mapping") : qsTr("Controller Capture")
+        // answered: a controller was chosen, so that closing doesn't end its mapping
+        title: resetting ? qsTr("Reset Controller Mapping") : qsTr("Choose a Controller")
         seconds: 15
         message: resetting ? qsTr("Press any button on the controller that should get its first buttons back. You are asked before anything changes.")
-            : qsTr("Choose the controller by pressing any button on the controller")
+            : qsTr("Press any button on the controller you want to change.")
 
         function show(reset) {
             resetting = reset;
             tab.forgetResult();
-            answered = false;
             open();
         }
         onOpened: Chiaki.beginControllerMapping(resetting)
@@ -278,31 +274,18 @@ SettingsTab {
         }
     }
 
-    Dialog {
+    C.MessageDialog {
         id: steam
-        Material.background: "#18222f"
-        parent: Overlay.overlay
-        x: Math.round((root.width - width) / 2)
-        y: Math.round((root.height - height) / 2)
-        width: 620
-        title: qsTr("Controller Managed by Steam")
-        modal: true
-        standardButtons: Dialog.Close
-        closePolicy: Popup.NoAutoClose
-        Overlay.modal: Rectangle { color: Theme.dimHeavy }
-        onOpened: steamLabel.forceActiveFocus(Qt.TabFocusReason)
-        onClosed: {
-            steamLabel.focus = false;
-            (chooser.resetting ? reset : change).button.forceActiveFocus(Qt.TabFocusReason);
-        }
-
-        Label {
-            id: steamLabel
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: qsTr("This controller is managed by Steam.\nPlease use Steam to map controller or disable Steam Input for the controller before mapping here.")
-            Keys.onReturnPressed: steam.close()
-            Keys.onEscapePressed: steam.close()
+        title: qsTr("Steam Has This Controller")
+        text: qsTr("Change its buttons in Steam, or turn Steam Input off for it and try again.")
+        firstButton: steamButton
+        C.GlassButton {
+            id: steamButton
+            prominent: true
+            implicitHeight: 48
+            implicitWidth: 120
+            text: qsTr("OK")
+            onClicked: steam.close()
         }
     }
 
@@ -316,6 +299,7 @@ SettingsTab {
         function onControllerMappingSteamControllerSelected() {
             chooser.answered = true;
             chooser.close();
+            steam.restoreFocusItem = (chooser.resetting ? reset : change).button;
             steam.open();
         }
     }

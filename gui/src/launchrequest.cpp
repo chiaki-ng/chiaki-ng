@@ -64,9 +64,18 @@ std::optional<LaunchOptions> ParseLaunchOptions(bool fullscreen, bool zoom, bool
 	return options;
 }
 
-std::optional<RegisteredHost> ConsoleToLaunch(const QList<RegisteredHost> &registered, const QString &wanted, QString *problem)
+std::optional<RegisteredHost> ConsoleToLaunch(const QList<RegisteredHost> &registered, const QString &wanted, QString *problem, const QList<HostMAC> &at_address)
 {
-	const auto found = FindRegisteredConsoles(registered, wanted);
+	auto found = FindRegisteredConsoles(registered, wanted);
+	if(found.size() > 1)
+	{
+		QList<RegisteredHost> there;
+		for(const auto &host : std::as_const(found))
+			if(at_address.contains(host.GetServerMAC()))
+				there.append(host);
+		if(there.size() == 1)
+			return there.first();
+	}
 	if(found.size() == 1)
 		return found.first();
 	if(found.isEmpty())

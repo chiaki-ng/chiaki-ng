@@ -165,7 +165,6 @@ jobs:
 
       - name: Apply Patches
         run: |
-          git apply --ignore-whitespace --verbose --directory=third-party/gf-complete/ scripts/windows-vc/gf-complete.patch
           git apply --ignore-whitespace --verbose scripts/windows-vc/libplacebo-pc.patch
 
       - name: Configure chiaki-ng

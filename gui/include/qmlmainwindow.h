@@ -2,6 +2,7 @@
 
 #include "streamsession.h"
 #include "lightmeter.h"
+#include "menuhandle.h"
 #include "settings.h"
 
 #include <QMutex>
@@ -74,6 +75,8 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(bool measuresBrightness READ measuresBrightness CONSTANT)
     // The picture's brightness, or why there is none, as {name, value} rows
     Q_PROPERTY(QVariantList pictureLevels READ pictureLevels NOTIFY pictureLevelsChanged)
+    // Where the button for the stream menu shows, empty while it doesn't
+    Q_PROPERTY(QRectF menuHandle READ menuHandle WRITE setMenuHandle NOTIFY menuHandleChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -137,6 +140,8 @@ public:
     int pictureAnalysis() const { return picture_analysis.loadRelaxed(); }
     void setPictureAnalysis(int analysis);
     QVariantList pictureLevels() const { return picture_levels; }
+    QRectF menuHandle() const { return menu_handle.Area(); }
+    void setMenuHandle(const QRectF &area);
     // What the measured brightness says is wrong, or empty
     QString pictureNote() const { return picture_note; }
     // What drawing a frame costs, smoothed
@@ -199,6 +204,9 @@ signals:
     void zoomFactorChanged();
     void videoPresetChanged();
     void menuRequested();
+    // The pointer is where the button for the stream menu shows
+    void pointerAtTop();
+    void menuHandleChanged();
     void directStreamChanged();
     void queueDepthAverageChanged();
     void pendingFrameAgeChanged();
@@ -289,6 +297,7 @@ private:
     void refreshPendingFrameAge();
     void snapshotPendingFrame();
     bool handleShortcut(QKeyEvent *event);
+    bool handleMenuHandle(QMouseEvent *event);
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
     void updateQueueDepthAverage(int depth);
@@ -340,6 +349,7 @@ private:
     bool keep_video = false;
     RenderBackend render_backend = RenderBackend::Vulkan;
     int grab_input = 0;
+    MenuHandle menu_handle;
     int dropped_frames = 0;
     bool is_window_adjustable = false;
     bool is_stream_window_adjustable = false;

@@ -9,7 +9,7 @@ C.MessageDialog {
     id: dialog
     property var remotePlay
     property var callback
-    firstButton: yesButton
+    firstButton: noButton
 
     onRejected: {
         if (dialog.remotePlay)
@@ -21,28 +21,31 @@ C.MessageDialog {
         if (answered || remotePlay || !Chiaki.settings.remotePlayAsk)
             return;
         if (!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-            root.showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, go to Remote in the settings.)"), true, () => root.showSignIn(false));
+            root.remindToSignIn();
         else
             Chiaki.settings.remotePlayAsk = false;
     }
 
     C.GlassButton {
-        id: yesButton
+        id: noButton
+        implicitHeight: 48
+        text: qsTr("No")
+        onClicked: dialog.reject()
+    }
+    C.GlassButton {
+        implicitHeight: 48
+        text: qsTr("Later")
+        onClicked: dialog.close()
+    }
+    C.GlassButton {
         prominent: true
-        text: qsTr("Yes")
+        implicitHeight: 48
+        text: dialog.remotePlay ? qsTr("Sign In") : qsTr("Add to Steam")
         onClicked: {
             dialog.answered = true;
             dialog.close();
             dialog.restoreFocus();
             dialog.callback();
         }
-    }
-    C.GlassButton {
-        text: qsTr("No")
-        onClicked: dialog.reject()
-    }
-    C.GlassButton {
-        text: qsTr("Remind Me Later")
-        onClicked: dialog.close()
     }
 }

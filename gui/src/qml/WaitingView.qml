@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Layouts
 
 import org.streetpea.chiaking
 
@@ -16,6 +16,8 @@ FocusScope {
     property alias buttonText: button.text
     // Takes the focus for something shown in place of the button
     property var takeFocus: null
+    // A question is over it
+    property bool covered: false
     // The button is pressed, also with Circle, Escape and the right mouse button
     signal cancelled()
 
@@ -44,70 +46,76 @@ FocusScope {
 
     MouseArea {
         anchors.fill: parent
-        enabled: waiting.canCancel
+        enabled: waiting.canCancel && !waiting.covered
         acceptedButtons: Qt.RightButton
         onClicked: waiting.cancelled()
     }
 
-    Column {
+    // The same card as while the stream starts, which comes next
+    C.GlassPanel {
         anchors.centerIn: parent
-        width: Math.min(parent.width - 80, 640)
-        spacing: 26
+        visible: !waiting.covered
+        raised: true
+        radius: Theme.radiusModal
+        width: Math.min(620, parent.width - 80)
+        height: layout.implicitHeight + 64
 
-        Image {
-            anchors.horizontalCenter: parent.horizontalCenter
-            source: "qrc:/icons/chiaking-logo-white.svg"
-            sourceSize.height: 96
-        }
-        Item {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 56
-            height: 56
-            BusyIndicator {
-                anchors.fill: parent
-                padding: 0
-                running: !waiting.failed && waiting.visible
-                visible: running
-                Material.accent: Theme.accent
+        ColumnLayout {
+            id: layout
+            anchors {
+                left: parent.left
+                right: parent.right
+                verticalCenter: parent.verticalCenter
+                margins: 36
             }
+            spacing: 10
+
             C.Icon {
-                anchors.centerIn: parent
+                Layout.alignment: Qt.AlignHCenter
                 visible: waiting.failed
                 name: "warning"
-                size: 52
+                size: 44
                 color: Theme.danger
             }
-        }
-        Label {
-            width: parent.width
-            visible: text.length > 0
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            text: waiting.title
-            textFormat: Text.PlainText
-            font.pixelSize: Theme.fontHeadline
-            font.weight: Font.DemiBold
-            color: Theme.text
-        }
-        Label {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            text: waiting.text
-            textFormat: Text.PlainText
-            font.pixelSize: Theme.fontBody
-            color: Theme.secondaryText
-        }
-        C.GlassButton {
-            id: button
-            anchors.horizontalCenter: parent.horizontalCenter
-            implicitHeight: 48
-            // Keeps its place, so the text above doesn't jump
-            opacity: waiting.canCancel ? 1 : 0
-            enabled: waiting.canCancel
-            text: qsTr("Cancel")
-            onClicked: waiting.cancelled()
-            Behavior on opacity { NumberAnimation { duration: Theme.motionFast } }
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: waiting.title
+                textFormat: Text.PlainText
+                font.pixelSize: 28
+                font.weight: Font.DemiBold
+                color: Theme.text
+            }
+            LoadingBars {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 18
+                visible: !waiting.failed
+                running: waiting.visible
+            }
+            Text {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: waiting.text
+                textFormat: Text.PlainText
+                font.pixelSize: Theme.fontBody
+                color: waiting.failed ? Theme.secondaryText : Theme.text
+            }
+            C.GlassButton {
+                id: button
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 20
+                implicitHeight: 48
+                implicitWidth: Math.max(160, implicitContentWidth + 48)
+                // Keeps its place, so the text above doesn't jump
+                opacity: waiting.canCancel ? 1 : 0
+                enabled: waiting.canCancel && !waiting.covered
+                text: qsTr("Cancel")
+                onClicked: waiting.cancelled()
+                Behavior on opacity { NumberAnimation { duration: Theme.motionFast } }
+            }
         }
     }
 }

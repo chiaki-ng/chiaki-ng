@@ -16,7 +16,7 @@ DialogView {
     buttonText: qsTr("Save Report")
     onAccepted: {
         const path = logs.saveReport();
-        note = path ? qsTr("Saved as %1").arg(path) : qsTr("The report could not be saved");
+        note = path ? qsTr("Saved as %1").arg(root.shownPath(path)) : qsTr("The report could not be saved");
     }
     onNoteChanged: if (note) noteTimer.restart()
     Component.onCompleted: logs.live = true
@@ -31,7 +31,7 @@ DialogView {
 
         Row {
             id: bar
-            x: 28
+            x: dialog.side
             y: 4
             spacing: 12
 
@@ -83,9 +83,8 @@ DialogView {
             anchors {
                 fill: parent
                 topMargin: 60
-                leftMargin: 28
-                rightMargin: 28
-                bottomMargin: 28
+                leftMargin: dialog.side
+                rightMargin: dialog.side
             }
             radius: Theme.radiusMedium
             highlighted: list.activeFocus
@@ -114,7 +113,7 @@ DialogView {
                 boundsBehavior: Flickable.StopAtBounds
                 model: dialog.logs
                 spacing: 4
-                ScrollBar.vertical: ScrollBar { }
+                ScrollBar.vertical: C.ScrollBar {}
                 onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
                 onMovementStarted: follow = false
 
@@ -131,6 +130,8 @@ DialogView {
                         else
                             scroll(-120);
                     } else if (event.key === Qt.Key_Down) {
+                        if (atYEnd && dialog.focusAction())
+                            event.accepted = true;
                         scroll(120);
                     } else if (event.key === Qt.Key_PageUp) {
                         scroll(-height);

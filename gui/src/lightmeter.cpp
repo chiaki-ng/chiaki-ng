@@ -110,13 +110,13 @@ const pl_hook *LightMeter::Hook(pl_gpu gpu, const Request &next)
 void LightMeter::Reset()
 {
 	levels = {};
-	for(Slot &slot : slots)
+	for(Slot &slot : measured_slots)
 		slot.stale = slot.pending;
 }
 
 void LightMeter::Destroy(pl_gpu gpu)
 {
-	for(Slot &slot : slots)
+	for(Slot &slot : measured_slots)
 	{
 		pl_buf_destroy(gpu, &slot.buffer);
 		slot.pending = false;
@@ -125,7 +125,7 @@ void LightMeter::Destroy(pl_gpu gpu)
 
 void LightMeter::Collect(pl_gpu gpu)
 {
-	for(Slot &slot : slots)
+	for(Slot &slot : measured_slots)
 	{
 		if(!slot.pending || pl_buf_poll(gpu, slot.buffer, 0))
 			continue;
@@ -183,11 +183,11 @@ static pl_shader_desc PictureDescriptor(const pl_hook_params &params)
 
 void LightMeter::Measure(const pl_hook_params &params)
 {
-	const auto slot = std::ranges::find_if(slots, [&](const Slot &candidate) {
+	const auto slot = std::ranges::find_if(measured_slots, [&](const Slot &candidate) {
 		return !candidate.pending && (!candidate.buffer || !pl_buf_poll(params.gpu, candidate.buffer, 0));
 	});
 	// The GPU is behind, so this frame goes unmeasured
-	if(slot == slots.end())
+	if(slot == measured_slots.end())
 		return;
 	if(!slot->buffer)
 	{

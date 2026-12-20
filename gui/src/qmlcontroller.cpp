@@ -55,6 +55,13 @@ QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObje
         else if (state.left_y < -30000)
             buttons |= CHIAKI_CONTROLLER_BUTTON_DPAD_UP;
 
+        // Everything counts as let go of when the app stops listening, which is no shortcut
+        if (!ControllerManager::GetInstance()->IsListening()) {
+            repeat_timer->stop();
+            old_buttons = buttons;
+            return;
+        }
+
         for (auto &k : std::as_const(key_map)) {
             const bool pressed = buttons & k.first;
             const bool old_pressed = old_buttons & k.first;

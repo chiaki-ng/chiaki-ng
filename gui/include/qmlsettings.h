@@ -36,6 +36,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(int stickDeadZone READ stickDeadZone WRITE setStickDeadZone NOTIFY stickDeadZoneChanged)
     Q_PROPERTY(bool invertRightStick READ invertRightStick WRITE setInvertRightStick NOTIFY invertRightStickChanged)
     Q_PROPERTY(QmlLogs *logs READ logs CONSTANT)
+    Q_PROPERTY(bool steamKeyboard READ steamKeyboard CONSTANT)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
     Q_PROPERTY(QString playerOneController READ playerOneController WRITE setPlayerOneController NOTIFY controllerPreferencesChanged)
@@ -219,6 +220,10 @@ public:
     // The translations there are, each with its code and name. Empty while the app has only English.
     QVariantList languages() const;
     QmlLogs *logs() { return &qml_logs; }
+    // Whether text fields open the keyboard Steam has, which main.cpp chooses on a Steam Deck
+    bool steamKeyboard() const { return qgetenv("QT_IM_MODULE") == "sdinput"; }
+    // What is printed on a button of a controller, by the name SDL's mappings use for it
+    Q_INVOKABLE QString buttonName(const QString &vidpid, const QString &name, const QString &spot) const;
     QString playerOneController() const { return settings->GetPlayerOneController(); }
     void setPlayerOneController(const QString &vidpid);
     // The controllers with settings of their own, each with its vidpid

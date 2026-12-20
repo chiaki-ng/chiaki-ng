@@ -14,14 +14,14 @@ SettingsTab {
         }
         SettingButton {
             title: qsTr("Export settings")
-            detail: qsTr("The file holds your consoles' keys, so don't share it")
-            text: qsTr("Export settings to file")
+            detail: qsTr("The file holds your consoles' keys and your PlayStation sign-in, so don't share it")
+            text: qsTr("Export to File")
             onClicked: Chiaki.settings.exportSettings()
         }
         SettingButton {
             title: qsTr("Import settings")
             detail: qsTr("Replaces what is set here")
-            text: qsTr("Import settings from file")
+            text: qsTr("Import From File")
             onClicked: Chiaki.settings.importSettings()
         }
     }
@@ -40,7 +40,7 @@ SettingsTab {
             property string saved: ""
             property bool failed: false
             title: qsTr("Error report")
-            detail: saved ? qsTr("Saved as %1").arg(saved) : failed ? qsTr("It could not be saved")
+            detail: saved ? qsTr("Saved as %1").arg(root.shownPath(saved)) : failed ? qsTr("It could not be saved")
                 : qsTr("One file with the logs to attach to a bug report. Sign-in, ids, addresses and console names are taken out")
             text: qsTr("Save Report")
             onClicked: {
@@ -50,7 +50,7 @@ SettingsTab {
         }
         SettingButton {
             title: qsTr("Log folder")
-            detail: Chiaki.settings.logDirectory
+            detail: root.shownPath(Chiaki.settings.logDirectory)
             text: qsTr("Open")
             onClicked: Qt.openUrlExternally("file://" + Chiaki.settings.logDirectory)
         }

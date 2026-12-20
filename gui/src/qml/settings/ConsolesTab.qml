@@ -15,15 +15,15 @@ SettingsTab {
 
         SettingRow {
             title: qsTr("Register a console")
-            detail: qsTr("With a code from the console's settings, or through your PlayStation account")
+            detail: qsTr("With the PIN from the console's settings, or through your PlayStation account")
 
             RowButton {
                 text: qsTr("Register New")
                 onClicked: root.showRegistDialog("255.255.255.255", true)
             }
             RowButton {
-                text: qsTr("Register through PlayStation")
-                onClicked: root.showAccountConsoles()
+                text: qsTr("Register Through PlayStation")
+                onClicked: root.registerThroughAccount()
             }
         }
     }
@@ -43,7 +43,7 @@ SettingsTab {
                 id: consoleRow
                 required property string rowKey
                 readonly property var modelData: registered.entries[rowKey]
-                title: modelData.name
+                title: root.shownName(modelData.name, modelData.ps5)
                 detail: qsTr("%1 · %2").arg(modelData.ps5 ? "PS5" : "PS4").arg(tab.address(modelData.mac))
 
                 C.CheckBox {
@@ -51,8 +51,7 @@ SettingsTab {
                     anchors.verticalCenter: parent.verticalCenter
                     firstInFocusChain: true
                     lastInFocusChain: true
-                    text: qsTr("Auto-Connect")
-                    font.pixelSize: Theme.fontCallout
+                    text: qsTr("Connect at launch")
                     checked: Chiaki.settings.autoConnectMac == consoleRow.modelData.mac
                     onToggled: Chiaki.settings.autoConnectMac = checked ? consoleRow.modelData.mac : ""
                     Keys.onPressed: (event) => consoleRow.handleKey(autoConnect, event)
@@ -60,12 +59,12 @@ SettingsTab {
                 RowButton {
                     anchors.verticalCenter: parent.verticalCenter
                     destructive: true
-                    text: qsTr("Delete")
-                    onClicked: root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => {
+                    text: qsTr("Forget")
+                    onClicked: root.showConfirmDialog(qsTr("Forget %1?").arg(consoleRow.title), qsTr("You'll need to register it again to play on it."), () => {
                         const at = Chiaki.settings.registeredHosts.findIndex((host) => host.mac === consoleRow.rowKey);
                         if (at >= 0)
                             Chiaki.settings.deleteRegisteredHost(at);
-                    })
+                    }, null, null, {yes: qsTr("Forget"), destructive: true})
                 }
             }
         }
@@ -83,13 +82,13 @@ SettingsTab {
                 id: hiddenConsole
                 required property string rowKey
                 readonly property var modelData: hidden.entries[rowKey]
-                title: modelData.name
+                title: root.shownName(modelData.name, modelData.ps5 !== false)
                 detail: tab.address(modelData.mac)
 
                 RowButton {
-                    text: qsTr("Unhide")
-                    onClicked: root.showConfirmDialog(qsTr("Unhide Console"), qsTr("Are you sure you want to unhide this console?"),
-                        () => Chiaki.unhideHost(hiddenConsole.rowKey))
+                    text: qsTr("Show Again")
+                    onClicked: root.showConfirmDialog(qsTr("Show %1 again?").arg(hiddenConsole.title), qsTr("It comes back to the library when it is found."),
+                        () => Chiaki.unhideHost(hiddenConsole.rowKey), null, null, {yes: qsTr("Show")})
                 }
             }
         }

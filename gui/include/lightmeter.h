@@ -83,7 +83,7 @@ class LightMeter
 		LightLevels levels;
 		std::chrono::steady_clock::time_point first_measured;
 		// A frame's measurement is read once the GPU is done with it, so rendering never waits
-		std::array<Slot, 4> slots;
+		std::array<Slot, 4> measured_slots;
 };
 
 #endif // CHIAKI_LIGHTMETER_H

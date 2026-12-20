@@ -20,6 +20,11 @@ FocusScope {
     // Whether anything was pressed yet; until then focus goes to the first console as soon as one is found
     property bool touched: false
 
+    // What the rail covers, for messages at the bottom of the window
+    readonly property int messageMargin: rail.collapsedWidth + 32
+    // Both the cards and the rows of games go by it: the last game is in the one or the other
+    readonly property real cardWidth: (grid.width - (columns - 1) * grid.columnSpacing) / columns
+    readonly property bool cardsContinue: cardWidth >= 660
     readonly property int columns: grid.width >= 1100 && cardModel.count > 1 ? 2 : 1
     readonly property Item focusedCard: {
         for (let p = mover.focused; p; p = p.parent) {
@@ -68,6 +73,8 @@ FocusScope {
     function restoreFocus() {
         const entry = railStop;
         railStop = null;
+        if (seek())
+            return;
         if (entry && entry.visible) {
             entry.forceActiveFocus(Qt.TabFocusReason);
             return;
@@ -77,8 +84,29 @@ FocusScope {
             forceActiveFocus(Qt.TabFocusReason);
     }
 
+    // Goes to the first console this is true for, once it is here and unless something else is pressed first
+    property var wanted: null
+    function lookFor(isNew) {
+        railStop = null;
+        wanted = isNew;
+        seek();
+    }
+    function seek() {
+        if (!wanted || StackView.status !== StackView.Active)
+            return false;
+        for (let i = 0; i < cards.count; i++) {
+            const card = cards.itemAt(i);
+            if (!card || !card.host.id || !wanted(card.host) || !mover.isStop(card.focusEntry))
+                continue;
+            wanted = null;
+            railScope.focus = false;
+            return mover.take(card.focusEntry);
+        }
+        return false;
+    }
+
     function askToQuit() {
-        root.showConfirmDialog(qsTr("Quit"), qsTr("Are you sure you want to quit?"), () => Qt.quit());
+        root.showConfirmDialog(qsTr("Quit chiaki-ng?"), "", () => Qt.quit(), null, null, {yes: qsTr("Quit")});
     }
 
     function chooseRoute(key, internet) {
@@ -142,6 +170,8 @@ FocusScope {
         function onHostsChanged() {
             const before = cardModel.count;
             library.syncCards();
+            if (library.wanted)
+                Qt.callLater(library.seek);
             if (before === 0 && cardModel.count > 0 && !library.touched && library.activeFocus && !railScope.activeFocus)
                 Qt.callLater(() => mover.take(library.firstPlay()));
         }
@@ -160,10 +190,10 @@ FocusScope {
         if (!Chiaki.autoConnect && !root.initialAsk && !Chiaki.window.directStream) {
             root.initialAsk = true;
             if (Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
-                root.showRemindDialog(qsTr("Official Steam artwork + controller layout"), qsTr("Would you like to either create a new non-Steam game for chiaki-ng\nor update an existing non-Steam game with the official artwork and controller layout?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, click the button or press L3 from the main menu.)"), false, () => root.showSteamShortcutDialog(true));
+                root.showRemindDialog(qsTr("Add chiaki-ng to Steam?"), qsTr("It gets its artwork and a controller layout there. You can also do it later with Steam Shortcut in the library."), false, () => root.showSteamShortcutDialog(true));
             else if (Chiaki.settings.remotePlayAsk) {
                 if (!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                    root.showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, go to Remote in the settings.)"), true, () => root.showSignIn(false));
+                    root.remindToSignIn();
                 else
                     Chiaki.settings.remotePlayAsk = false;
             }
@@ -191,6 +221,7 @@ FocusScope {
     }
     Keys.onPressed: (event) => {
         touched = true;
+        wanted = null;
         if (event.modifiers & ~Qt.KeypadModifier)
             return;
         switch (event.key) {
@@ -222,6 +253,25 @@ FocusScope {
         }
     }
 
+    // What the controller's buttons do with the card that has the focus
+    component CardHints: Row {
+        spacing: 18
+        ControllerHint {
+            visible: Chiaki.controllers.length > 0 && !!library.focusedCard && library.focusedCard.canWake
+            button: "pyramid"
+            text: qsTr("Wake")
+        }
+        ControllerHint {
+            visible: Chiaki.controllers.length > 0 && !!library.focusedCard && library.focusedCard.canRemove
+            button: "box"
+            text: library.focusedCard && library.focusedCard.host.manual ? qsTr("Delete") : qsTr("Hide")
+        }
+        ControllerHint {
+            button: "options"
+            text: qsTr("Settings")
+        }
+    }
+
     AmbientBackground {
         anchors.fill: parent
         quiet: true
@@ -233,15 +283,16 @@ FocusScope {
         id: scroller
         anchors.fill: parent
         anchors.rightMargin: rail.collapsedWidth + 40
+        anchors.bottomMargin: root.messageHeight
         contentWidth: width
         contentHeight: column.height
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: C.ScrollBar {}
 
         ColumnLayout {
             id: column
-            width: Math.min(scroller.width - 56, 1440)
+            width: Math.min(scroller.width - 56, 1840)
             x: Math.max(28, (scroller.width - width) / 2)
             height: Math.max(implicitHeight, scroller.height)
             spacing: 24
@@ -251,31 +302,28 @@ FocusScope {
                 Layout.topMargin: 28
                 spacing: 18
                 Label {
+                    id: pageTitle
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: implicitWidth + 1
                     text: qsTr("Consoles")
                     font.pixelSize: Theme.fontTitle
                     font.weight: Font.DemiBold
                     color: Theme.text
+                    elide: Text.ElideRight
                 }
                 C.GlassButton {
+                    id: addButton
                     visible: cardModel.count > 0
                     iconName: "plus"
-                    text: qsTr("Add console")
+                    text: qsTr("Add Console")
                     onClicked: root.showAddConsole()
                 }
                 Item { Layout.fillWidth: true }
-                ControllerHint {
-                    visible: Chiaki.controllers.length > 0 && !!library.focusedCard && library.focusedCard.canWake
-                    button: "pyramid"
-                    text: qsTr("Wake")
-                }
-                ControllerHint {
-                    visible: Chiaki.controllers.length > 0 && !!library.focusedCard && library.focusedCard.canRemove
-                    button: "box"
-                    text: library.focusedCard && library.focusedCard.host.manual ? qsTr("Delete") : qsTr("Hide")
-                }
-                ControllerHint {
-                    button: "options"
-                    text: qsTr("Settings")
+                // At the bottom with the others where there is no room for them here
+                CardHints {
+                    id: topHints
+                    visible: fits
+                    readonly property bool fits: pageTitle.implicitWidth + addButton.implicitWidth + implicitWidth + 80 < column.width
                 }
             }
 
@@ -311,7 +359,7 @@ FocusScope {
                     }
                     C.GlassButton {
                         prominent: cardModel.count > 0
-                        text: qsTr("Sign in")
+                        text: qsTr("Sign In")
                         onClicked: root.showSignIn(false)
                     }
                 }
@@ -343,7 +391,7 @@ FocusScope {
                 model: cardModel
                 delegate: RecentShelf {
                     page: library
-                    skipFirst: grid.width / library.columns - 18 >= 660
+                    skipFirst: library.cardsContinue
                     Layout.fillWidth: true
                     Layout.topMargin: 8
                 }
@@ -374,7 +422,7 @@ FocusScope {
                 }
                 Label {
                     Layout.alignment: Qt.AlignHCenter
-                    Layout.maximumWidth: 560
+                    Layout.maximumWidth: Math.min(560, column.width)
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
                     text: qsTr("Turn on your PlayStation, or add it by its address or through your PlayStation account.")
@@ -409,7 +457,7 @@ FocusScope {
                     prominent: true
                     implicitHeight: 48
                     iconName: "plus"
-                    text: qsTr("Add console")
+                    text: qsTr("Add Console")
                     onClicked: root.showAddConsole()
                 }
             }
@@ -417,10 +465,11 @@ FocusScope {
             Item { Layout.fillHeight: true }
 
             // The app's mark and version, under everything else so it never covers a card
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 18
                 spacing: 22
+                CardHints { visible: !topHints.fits }
                 ControllerHint {
                     visible: Chiaki.controllers.length > 0 && !!library.focusedCard && !!library.focusedCard.host.registered && !!library.focusedCard.host.mac
                     button: "L1"
@@ -429,18 +478,17 @@ FocusScope {
                 ControllerHint {
                     visible: Chiaki.controllers.length > 0 && !!Chiaki.settings.psnAuthToken
                     button: "R1"
-                    text: qsTr("Refresh PSN consoles")
+                    text: qsTr("Refresh Consoles")
                 }
                 ControllerHint {
                     visible: Chiaki.controllers.length > 0 && typeof Chiaki.createSteamShortcut === "function"
                     button: "L3"
-                    text: qsTr("Steam shortcut")
+                    text: qsTr("Steam Shortcut")
                 }
                 ControllerHint {
                     button: "R3"
-                    text: qsTr("Add console")
+                    text: qsTr("Add Console")
                 }
-                Item { Layout.fillWidth: true }
                 Row {
                     spacing: 10
                     opacity: 0.6
@@ -523,6 +571,12 @@ FocusScope {
                 selected: true
                 iconName: "consoles"
                 text: qsTr("Consoles")
+                onClicked: {
+                    railScope.focus = false;
+                    mover.forget();
+                    scroller.contentY = 0;
+                    mover.take(library.firstPlay());
+                }
             }
             C.RailButton {
                 Layout.fillWidth: true
@@ -548,7 +602,7 @@ FocusScope {
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 iconName: "plus"
-                text: qsTr("Add console")
+                text: qsTr("Add Console")
                 onClicked: root.showAddConsole()
             }
             C.RailButton {
@@ -560,7 +614,7 @@ FocusScope {
                 Accessible.role: Accessible.CheckBox
                 Accessible.checked: on
                 iconName: on ? "radar" : "radar-off"
-                text: qsTr("Find consoles")
+                text: qsTr("Find Consoles")
                 onClicked: Chiaki.discoveryEnabled = !Chiaki.discoveryEnabled
             }
             C.RailButton {
@@ -569,7 +623,7 @@ FocusScope {
                 onLeave: library.restoreFocus()
                 visible: !!Chiaki.settings.psnAuthToken
                 iconName: "refresh"
-                text: qsTr("Refresh PSN consoles")
+                text: qsTr("Refresh Consoles")
                 onClicked: Chiaki.refreshPsnToken()
             }
             C.RailButton {
@@ -578,7 +632,7 @@ FocusScope {
                 onLeave: library.restoreFocus()
                 visible: typeof Chiaki.createSteamShortcut === "function"
                 iconName: "shortcut"
-                text: qsTr("Steam shortcut")
+                text: qsTr("Steam Shortcut")
                 onClicked: root.showSteamShortcutDialog(false)
             }
 
@@ -602,7 +656,7 @@ FocusScope {
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 iconName: "person"
-                text: library.signedIn ? (Chiaki.settings.streamerMode ? qsTr("PlayStation account") : Chiaki.settings.psnOnlineId || qsTr("PlayStation account")) : qsTr("Sign in")
+                text: library.signedIn ? (Chiaki.settings.streamerMode ? "" : Chiaki.settings.psnOnlineId) || qsTr("PlayStation Account") : qsTr("Sign In")
                 onClicked: library.signedIn ? root.showAccount() : root.showSignIn(false)
             }
             C.RailButton {

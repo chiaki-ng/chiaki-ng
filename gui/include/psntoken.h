@@ -13,7 +13,6 @@ class PSNToken : public QObject {
 
 public:
     PSNToken(Settings *settings, QObject* parent = nullptr);
-    void InitPsnToken(QString redirectCode);
     void RefreshPsnToken(QString refreshToken);
 
 signals:
@@ -23,7 +22,10 @@ signals:
     void Finished();
 
 private:
+    friend class SettingsTest;
+
     QString basicAuthHeader;
+    QString asked_with;
     Settings *settings = {};
 
 private slots:

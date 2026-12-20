@@ -15,6 +15,8 @@ FocusScope {
     // How many digits are asked for; 0 takes any text
     property int digits: 0
     property bool secret: false
+    // In a window of its own, which has to be large enough for the controller's keyboard too
+    property bool ownWindow: false
     property alias value: field.text
     readonly property bool editing: field.activeFocus
     readonly property bool acceptable: digits === 0 || (field.text.length === digits && /^[0-9]*$/.test(field.text))
@@ -23,13 +25,21 @@ FocusScope {
     signal rejected()
     signal edited(string value)
 
-    implicitWidth: 460
-    implicitHeight: layout.implicitHeight + 48
+    readonly property int keyboardRoom: ownWindow && field.keyboard ? field.keyboard.fullHeight + 16 : 0
+    implicitWidth: keyboardRoom ? 664 : 460
+    implicitHeight: layout.implicitHeight + 48 + keyboardRoom
 
     function focusInitialItem() {
         if (showsPad)
             pad.itemAt(0).forceActiveFocus(Qt.TabFocusReason);
         else
+            field.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    // The pad goes away with the controller, and what is typed then belongs to the field
+    onShowsPadChanged: Qt.callLater(keepFocus)
+    function keepFocus() {
+        if (activeFocus && !rows().some(row => row.some(item => item.activeFocus)))
             field.forceActiveFocus(Qt.TabFocusReason);
     }
 
@@ -73,7 +83,21 @@ FocusScope {
         focusInitialItem();
     }
 
+    // A digit, from the pad or typed while the pad has the focus
+    function add(digit) {
+        if (field.text.length < digits)
+            field.text += digit;
+        // The last digit leaves only OK to press
+        if (acceptable)
+            okButton.forceActiveFocus(Qt.TabFocusReason);
+    }
+
     Keys.onPressed: (event) => {
+        if (showsPad && /^[0-9]$/.test(event.text)) {
+            add(event.text);
+            event.accepted = true;
+            return;
+        }
         switch (event.key) {
         case Qt.Key_Up: move(0, -1); break;
         case Qt.Key_Down: move(0, 1); break;
@@ -118,19 +142,21 @@ FocusScope {
             wrapMode: Text.WordWrap
         }
 
-        TextField {
+        C.TextField {
             id: field
+            typesAtOnce: true
+            controllerKeyboard: !question.showsPad
+            implicitHeight: question.digits ? 52 : 44
             Layout.fillWidth: true
             Layout.topMargin: 12
-            font.pixelSize: question.digits ? 26 : Theme.fontBody
+            font.pixelSize: question.digits ? 26 : Theme.fontCallout
             font.letterSpacing: question.digits ? 8 : 0
             horizontalAlignment: question.digits ? TextInput.AlignHCenter : TextInput.AlignLeft
             echoMode: question.secret ? TextInput.Password : TextInput.Normal
             inputMethodHints: question.digits ? Qt.ImhDigitsOnly : Qt.ImhNone
             maximumLength: question.digits || 32767
             onTextEdited: question.edited(text)
-            Keys.onReturnPressed: question.accept()
-            Keys.onEnterPressed: question.accept()
+            onAccepted: question.accept()
         }
 
         GridLayout {
@@ -149,13 +175,7 @@ FocusScope {
                     fontSize: 20
                     implicitWidth: 64
                     implicitHeight: 48
-                    onClicked: {
-                        if (field.text.length < question.digits)
-                            field.text += modelData;
-                        // The last digit leaves only OK to press
-                        if (question.acceptable)
-                            okButton.forceActiveFocus(Qt.TabFocusReason);
-                    }
+                    onClicked: question.add(modelData)
                 }
             }
         }

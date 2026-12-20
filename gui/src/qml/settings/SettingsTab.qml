@@ -3,6 +3,8 @@ import QtQuick.Controls
 
 import org.streetpea.chiaking
 
+import "../controls" as C
+
 // One tab of the settings: sections under each other, scrolled so that the focused control is seen
 Flickable {
     id: tab
@@ -14,9 +16,7 @@ Flickable {
     contentHeight: column.height + 48
     flickableDirection: Flickable.VerticalFlick
     boundsBehavior: Flickable.StopAtBounds
-    ScrollBar.vertical: ScrollBar {
-        policy: tab.contentHeight > tab.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
-    }
+    ScrollBar.vertical: C.ScrollBar {}
 
     Behavior on contentY {
         enabled: !tab.moving
@@ -27,7 +27,7 @@ Flickable {
         id: column
         x: Math.round((parent.width - width) / 2)
         y: 8
-        width: Math.min(tab.width - 56, 1080)
+        width: Math.min(tab.width - 56, Theme.pageWidth)
         spacing: 26
     }
 
@@ -85,6 +85,14 @@ Flickable {
         best?.forceActiveFocus(Qt.TabFocusReason);
     }
 
+    // The main action of the dialog this is in
+    function toAction() {
+        for (let outer = parent; outer; outer = outer.parent) {
+            if (typeof outer.focusAction === "function")
+                return outer.focusAction();
+        }
+    }
+
     function stops() {
         const found = [];
         const walk = (item) => {
@@ -117,16 +125,20 @@ Flickable {
             owner = owner.parent;
         if (!item || !owner)
             return;
-        // The whole row, and some of what is around it
-        while (item.parent && !item.settingRow && item.parent !== column)
-            item = item.parent;
+        // The whole row, or only the control in one that is taller than the view, and some of what is around it
+        let shown = item;
+        while (shown.parent && !shown.settingRow && shown.parent !== column)
+            shown = shown.parent;
+        if (shown.height <= height - 32)
+            item = shown;
+        const around = Math.max(0, Math.min(64, (height - item.height) / 2));
         const list = stops();
         if (list.length && list[0].activeFocus) {
             contentY = 0;
             return;
         }
-        const top = item.mapToItem(contentItem, 0, 0).y - 64;
-        const bottom = top + item.height + 112;
+        const top = item.mapToItem(contentItem, 0, 0).y - around;
+        const bottom = top + item.height + 2 * around;
         if (top < contentY)
             contentY = limit(top);
         else if (bottom > contentY + height)
@@ -155,7 +167,10 @@ Flickable {
         }
         if (best)
             best.forceActiveFocus(Qt.TabFocusReason);
-        else if (dy)
+        else if (dy) {
             contentY = limit(dy > 0 ? contentHeight : 0);
+            if (dy > 0)
+                toAction();
+        }
     }
 }

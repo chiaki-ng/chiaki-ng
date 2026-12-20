@@ -31,6 +31,16 @@ static QList<QHostAddress> Broadcasts()
 	return addresses;
 }
 
+static bool Bind(QUdpSocket &socket)
+{
+	for(quint16 port = FIRST_PORT; port <= LAST_PORT; port++)
+	{
+		if(socket.bind(QHostAddress::AnyIPv4, port, QAbstractSocket::DontShareAddress))
+			return true;
+	}
+	return socket.bind(QHostAddress::AnyIPv4);
+}
+
 QString ConsoleInAnswer(const QByteArray &answer)
 {
 	if(!answer.startsWith("HTTP/1.1 "))
@@ -52,10 +62,7 @@ QHash<QString, QString> FindConsoleAddresses(const libchiaking::platform::StopTo
 {
 	QHash<QString, QString> found;
 	QUdpSocket socket;
-	bool bound = false;
-	for(quint16 port = FIRST_PORT; port <= LAST_PORT && !bound; port++)
-		bound = socket.bind(QHostAddress::AnyIPv4, port, QAbstractSocket::DontShareAddress);
-	if(!bound && !socket.bind(QHostAddress::AnyIPv4))
+	if(!Bind(socket))
 		return found;
 	const QList<QHostAddress> targets = search.targets.isEmpty() ? Broadcasts() : search.targets;
 	const auto ask = [&](const char *version, quint16 port) {
@@ -76,9 +83,14 @@ QHash<QString, QString> FindConsoleAddresses(const libchiaking::platform::StopTo
 		}
 		if(!socket.hasPendingDatagrams() && !socket.waitForReadyRead(STEP_MS))
 		{
-			// An error returns at once
+			// An error returns at once, and Qt closes the socket. Asking would open another one, from any port.
 			if(socket.error() != QAbstractSocket::SocketTimeoutError)
+			{
 				QThread::msleep(STEP_MS);
+				if(socket.state() != QAbstractSocket::BoundState && !Bind(socket))
+					return found;
+				next = timer.elapsed();
+			}
 			continue;
 		}
 		while(socket.hasPendingDatagrams())

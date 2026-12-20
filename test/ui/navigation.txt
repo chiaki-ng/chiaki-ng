@@ -2,12 +2,12 @@
 --session grabs:0 unfocused streammenu grabs:1 focus:Picture audit circle grabs:0 unfocused
 --opengl --session streammenu grabs:1 focus:Picture audit circle grabs:0 unfocused
 --session window:videoMode=2 streammenu up*4 focus:Zoom up focus:Size circle focus:Picture circle grabs:0
---session streammenu streammenu grabs:0 streammenu grabs:1 r1 focus:Colour r1 focus:Sound up focus:3D circle focus:Sound l1*2 focus:Picture
+--session streammenu streammenu grabs:0 streammenu grabs:1 r1 focus:Color r1 focus:Sound up focus:3D circle focus:Sound l1*2 focus:Picture
 --session streammenu up cross grabs:1 focus:ComboBox circle focus:Display grabs:1 circle circle grabs:0
 --opengl --session streammenu up cross grabs:1 circle focus:Display grabs:1 circle circle grabs:0
 --session streammenu up*2 focus:Custom cross grabs:1 circle focus:Custom circle circle grabs:0
 --session keyboard:hello grabs:1 focus:hello circle grabs:0 unfocused
-"emit:error|Rest mode|Your console didn't go into rest mode. It's still on." focus:Play down "focus:Wake and play"
+"emit:error|Rest mode|Your console didn't go into rest mode. It's still on." focus:Play down "focus:Wake and Play"
 --session emit:sessionStopDialogRequested grabs:1 "focus:Keep playing" audit circle grabs:0 unfocused
 --session emit:sessionStopDialogRequested right*2 "focus:Rest mode" cross called:stopSession grabs:0
 --opengl --session emit:sessionStopDialogRequested grabs:1 "focus:Keep playing" audit circle grabs:0 unfocused
@@ -24,7 +24,7 @@
 --session set:codecLocalPS5=1 streammenu r1*3 up*5 focus:Resolution left cross down*5 cross right focus:Reconnect cross called:restartSession wait:400 grabs:1 focus:Cancel window:loadingTransitionComplete=true grabs:0 unfocused
 --opengl --session set:codecLocalPS5=1 streammenu r1*3 up*5 left cross down*5 cross grabs:1 right focus:Reconnect cross called:restartSession wait:400 grabs:1 focus:Cancel
 --session "emit:sessionError|Couldn't start the stream|The console is busy." "focus:Try Again" left focus:Back right cross called:restartSession wait:400 grabs:1 focus:Cancel
---session set:videoPreset=0 window:videoPreset=0 streammenu r1 focus:Colour up cross focus:Colour up "focus:Reset colours" up focus:Gamma circle*2 grabs:0
+--session set:videoPreset=0 window:videoPreset=0 streammenu r1 focus:Color up cross focus:Color up "focus:Reset colors" up focus:Gamma circle*2 grabs:0
 --session set:placeboColorMappingPreset=0 streammenu up*2 cross r1*7 down*2 focus:Open cross grabs:1 focus:Perceptual circle focus:Open circle focus:Custom circle*2 grabs:0 unfocused
 --opengl --session set:placeboColorMappingPreset=0 streammenu up*2 cross r1*7 down*2 focus:Open cross grabs:1 circle focus:Open circle focus:Custom circle*2 grabs:0
 # Settings chosen for a reconnect are saved once a stream has connected with them, and can be taken back when it fails
@@ -68,51 +68,51 @@ open:showPlaceboSettingsDialog r1 focus:EwaLanczos cross r1 circle focus:EwaLanc
 right focus:Edit right focus:Wake left left focus:Play right*9 down*9 up*9 left*9
 up focus:Home right focus:Internet cross down left focus:Play cross "called:connectToHost(aabbccddee01,1)"
 emit:loseFirstConsole focus:Button circle focus:No circle focus:Button
-emit:firstConsoleRests "focus:Wake and play" circle focus:No circle "focus:Wake and play"
+emit:firstConsoleRests "focus:Wake and Play" circle focus:No circle "focus:Wake and Play"
 # Two of one name, several ways to one console, and a list that is made again while a question is open
 emit:makeAwkward right*2 focus:Wake emit:shuffleConsoles focus:Wake cross "called:connectToHost(aabbccddee02,0)"
-emit:makeAwkward right*2 focus:Wake square emit:shuffleConsoles left cross "called:deleteHost(aabbccddee02)"
+emit:makeAwkward right*2 focus:Wake square emit:shuffleConsoles right cross "called:deleteHost(aabbccddee02)"
 emit:makeAwkward right*2 focus:Wake l1 emit:shuffleConsoles cross type:1234 cross right cross "called:setConsolePin(aabbccddee02)"
 emit:makeAwkward right*2 triangle "called:wakeUpHost(aabbccddee02)" emit:shuffleConsoles "is:Chiaki.hosts.filter(h => h.name === 'Living Room PS5').length === 2"
 # Renaming and a new address change the list behind the page
-right cross focus:TextField emit:shuffleConsoles cross type:X cross "called:renameConsole(aabbccddee01,Living Room PS5X)" circle "is:Chiaki.hosts.some(h => h.name === 'Living Room PS5X')"
+right cross focus:TextField emit:shuffleConsoles cross type:X key:Return "called:renameConsole(aabbccddee01,Living Room PS5X)" circle "is:Chiaki.hosts.some(h => h.name === 'Living Room PS5X')"
 emit:makeAwkward audit
 emit:signInForTest open:showNotifications focus:Join emit:shuffleConsoles square "called:dismissInvitation(a)"
---empty "focus:Add console" audit
+--empty "focus:Add Console" audit
 audit
 --size 1920x1080 emit:signInForTest audit
 # A link from outside asks first
-emit:openStreamLink focus:Cancel circle focus:Play emit:openStreamLink left cross called:streamConsole
+emit:openStreamLink focus:Cancel circle focus:Play emit:openStreamLink right cross called:streamConsole
 # Trophies: filters, a game, its parts and back to the game
 emit:signInForTest open:showTrophies "focus:Sample Game" up focus:Games right*4 focus:SortGames right*3 focus:Reverse cross down focus:ListRow up focus:Games up focus:Back circle focus:Play
 emit:signInForTest open:showTrophies down*4 cross wait:300 "focus:Trophy 1" up focus:Trophies up focus:Groups down*2 focus:ListRow l1 focus:Groups square focus:Trophies circle "focus:Game 5" circle
 # A hidden trophy shows when it is pressed, and only that one
 emit:signInForTest open:showTrophies cross wait:300 down*3 "focus:Hidden trophy" cross "focus:Trophy 4" down*5 "focus:Hidden trophy"
-emit:failTrophies emit:signInForTest open:showTrophies wait:100 "focus:Try again" audit
+emit:failTrophies emit:signInForTest open:showTrophies wait:100 "focus:Try Again" audit
 # Notifications
 emit:signInForTest open:showNotifications focus:Join left focus:ComboBox right focus:Join cross called:joinInvitation audit
-emit:signInForTest open:showNotifications up "focus:Clear all" cross focus:No left cross called:dismissAllInvitations focus:Back
+emit:signInForTest open:showNotifications up "focus:Clear All" cross focus:No right cross called:dismissAllInvitations focus:Back
 emit:signInForTest open:showNotifications square called:dismissInvitation focus:Join square focus:Back
 # Account, adding and editing consoles
-emit:signInForTest open:showAccount focus:Refresh audit right*2 "focus:Sign out" cross focus:No circle "focus:Sign out"
-open:showAccountConsoles wait:200 focus:Generation down focus:Register r1 wait:200 focus:Generation down "focus:Try again" cross wait:200 "focus:Try again" up*2 focus:Back
-open:showAddConsole "focus:On this" cross focus:Field circle "focus:On this" audit
+emit:signInForTest open:showAccount focus:Refresh audit right*2 "focus:Sign Out" cross focus:No circle "focus:Sign Out"
+open:showAccountConsoles wait:200 focus:Generation down focus:Register r1 wait:200 focus:Generation down "focus:Try Again" cross wait:200 "focus:Try Again" up*2 focus:Back
+open:showAddConsole "focus:On This" cross focus:Field circle "focus:On This" audit
 open:showAddConsole cross audit
 # Registering: a failure goes back to what was entered, and success to the library
-emit:signInForTest open:showAddConsole cross focus:Field cross type:12345678 circle up*9 down "focus:PS5" right cross down*9 focus:Register cross "called:registerHost(1000)" focus:Cancel emit:failRegistration focus:Back cross focus:Register cross emit:finishRegistration focus:Done cross wait:300 "focus:On this"
-right cross focus:TextField audit down*9 "focus:Forget this" up*2 "focus:Change PIN" right "focus:Forget PIN" cross called:forgetConsolePin focus:PIN circle focus:Edit
+emit:signInForTest open:showAddConsole cross focus:Field cross type:12345678 circle up*9 down "focus:PS5" right cross down*9 focus:Register cross "called:registerHost(1000)" focus:Cancel emit:failRegistration focus:Back cross focus:Register cross emit:finishRegistration focus:Done cross wait:500 focus:Play "is:stack.depth === 1"
+right cross focus:TextField audit down*9 "focus:Forget Console" up*2 "focus:Change PIN" right "focus:Forget PIN" cross called:forgetConsolePin focus:PIN circle focus:Edit
 right cross down*3 "focus:Change PIN" cross focus:TextField circle "focus:Change PIN"
 open:showManualHostDialog audit
 # Looking up an account goes back to its button
-open:showAddConsole cross left down right*2 "focus:Look up" cross wait:300 circle down focus:Submit circle "focus:Look up"
+open:showAddConsole cross left down right*2 "focus:Look Up" cross wait:300 focus:TextField cross type:sample circle down "focus:Look Up" up focus:TextField circle wait:300 "focus:Look Up"
 # Signing in starts with the notice, and asks nothing of PlayStation before it is read
-emit:psnCredsExpired "focus:I understand" audit right focus:Back left cross called:startQrSignIn emit:showQrCode audit circle focus:Play
+emit:psnCredsExpired "focus:I Understand" audit right focus:Back left cross called:startQrSignIn emit:showQrCode audit circle focus:Play
 # While connecting
 emit:wakeupStartInitiated wait:1700 focus:Cancel circle wait:2300 called:stopAutoConnect focus:Play
 open:showPsnView wait:1700 focus:Cancel emit:failSession wait:100 "focus:Try Again" left focus:Back cross wait:300 focus:Play
-open:showPsnView wait:400 emit:sessionPinDialogRequested wait:300 focus:TextField circle down focus:Cancel circle called:stopSession
+open:showPsnView wait:1700 emit:sessionPinDialogRequested wait:300 grabs:1 focus:1 audit down*3 focus:Cancel cross called:stopSession grabs:0
 # Registering can be cancelled, which keeps what was entered, and through PlayStation the button keeps the focus
-emit:signInForTest open:showAddConsole cross cross type:12345678 circle options focus:Cancel circle called:stopRegistration focus:Cancel emit:failRegistration wait:300 "is:stack.currentItem.canRegister" circle "focus:On this"
+emit:signInForTest open:showAddConsole cross cross type:12345678 circle options focus:Cancel circle called:stopRegistration focus:Cancel emit:failRegistration wait:300 "is:stack.currentItem.canRegister" circle "focus:On This"
 open:showAccountConsoles wait:200 down focus:Register cross focus:Cancel right l1 focus:Cancel cross called:stopRegistration emit:failRegistration focus:OK cross focus:Register cross emit:finishRegistration focus:OK cross focus:Generation
 emit:signInForTest open:showNotifications focus:Join cross "js:Chiaki.invitationJoinProgress('a','joining','')" focus:Joining "js:Chiaki.invitationJoinProgress('a','failed','Nope')" focus:Join
 # A choice is made with Cross, not by going past it
@@ -120,26 +120,26 @@ emit:signInForTest open:showTrophies up right*2 focus:Completed "is:stack.curren
 emit:signInForTest open:showTrophies audit
 # A list keeps what was chosen with Cross, and follows what changes elsewhere
 emit:signInForTest open:showNotifications left focus:ComboBox cross down cross "focus:Bedroom" "js:stack.currentItem.targets = {}" "focus:Living Room" cross down cross "focus:Bedroom" right cross "called:joinInvitation(a,aabbccddee02)"
-emit:signInForTest open:showManualHostDialog cross type:10.0.0.7 cross down cross up cross down cross "called:addManualHost(aabbccddee02,10.0.0.7)" focus:Play
+emit:signInForTest open:showManualHostDialog cross type:10.0.0.7 key:Return down cross up cross down cross "called:addManualHost(aabbccddee02,10.0.0.7)" focus:Play
 right cross down*4 focus:ComboBox cross down cross wait:200 focus:9
 open:showProfileDialog focus:ComboBox cross down cross "focus:New profile" down focus:TextField
 # A question over a page that is still coming or going has the focus
 "js:root.showSignIn(false)" wait:500 emit:finishQrSignIn wait:400 focus:OK cross wait:300 focus:Play "is:!infoDialog.visible"
-"js:(root.showAddConsole(), root.showInfoDialog('A', 'B'))" wait:700 focus:OK circle wait:300 "focus:On this"
-"js:(root.showAddConsole(), Chiaki.openStreamLink())" wait:700 focus:Cancel circle wait:300 "focus:On this"
+"js:(root.showAddConsole(), root.showInfoDialog('A', 'B'))" wait:700 focus:OK circle wait:300 "focus:On This"
+"js:(root.showAddConsole(), Chiaki.openStreamLink())" wait:700 focus:Cancel circle wait:300 "focus:On This"
 open:showAddConsole "js:(root.closeDialog(), root.showInfoDialog('A', 'B'))" wait:700 focus:OK circle wait:300 focus:Play
 emit:wakeupStartInitiated "js:root.showInfoDialog('A', 'B')" wait:1700 focus:OK circle wait:300 focus:Cancel
---first-run wait:300 focus:Yes right focus:No right "focus:Remind Me" circle wait:300 focus:Yes
+--first-run wait:300 focus:No right focus:Later right "focus:Add to Steam" circle wait:300 focus:No right*2 "focus:Sign In" cross wait:300 "focus:I Understand"
 # The rail gets the focus back, and quitting asks
-emit:signInForTest right*9 down*3 "focus:Add console" cross wait:300 circle "focus:Add console" left focus:Edit
+emit:signInForTest right*9 down*3 "focus:Add Console" cross wait:300 circle "focus:Add Console" left focus:Edit
 right*9 down*9 focus:Quit cross focus:No circle focus:Quit
 open:showAddConsole quick:circle*12 "is:!confirmDialog.visible" wait:500 circle "is:confirmDialog.visible" quick:circle*12 "is:!confirmDialog.visible"
 # Text from outside is never a page
 emit:sendUglyError "is:errorTextLabel.textFormat === Text.PlainText && errorTextLabel.lineCount > 1"
 emit:shareName "js:root.showInfoDialog('<b>A</b>', '<b>B</b>')" focus:OK
 # Without a QR code sign-in
---empty "js:Chiaki.invitations = []" open:showNotifications "focus:Sign in"
-open:showSettingsDialog "focus:ComboBox \"Ask" r1 focus:Fullscreen r1 "focus:PS5" r1 focus:Auto r1 "focus:Register New" r1 "focus:Keyboard as controller" r1 "focus:Change Controller Mapping" r1 "focus:Login to PSN" r1 "focus:Manage Profiles" r1 "focus:Open GitHub" l1 "focus:Manage Profiles"
+--empty "js:Chiaki.invitations = []" open:showNotifications "focus:Sign In"
+open:showSettingsDialog "focus:ComboBox \"Ask" r1 focus:Fullscreen r1 "focus:PS5" r1 focus:Auto r1 "focus:Register New" r1 "focus:Keyboard as controller" r1 "focus:Change Controller Mapping" r1 "focus:Sign In" r1 "focus:Manage Profiles" r1 "focus:Open GitHub" l1 "focus:Manage Profiles"
 open:showSettingsDialog r1*5 "down*4" "focus:MappingChip \"Square" cross circle "focus:MappingChip \"Square" cross key:G "focus:MappingChip \"Square" key:Escape focus:Play
 open:showSettingsDialog r1*6 cross circle called:beginControllerMapping key:Escape "focus:Change Controller Mapping" down cross key:Escape "focus:Reset Controller Mapping"
 open:showSettingsDialog down*8 up*8 "focus:ComboBox \"Ask" cross down circle "focus:ComboBox \"Ask"
@@ -147,7 +147,7 @@ open:showSettingsDialog focus:ComboBox circle focus:Play
 open:showManualHostDialog circle focus:Play
 open:showProfileDialog focus:ComboBox cross down cross wait:200 down focus:TextField up focus:ComboBox circle focus:Play
 open:showSettingsDialog r1*6 down*4 "focus:Controller Settings" cross wait:200 focus:TextField down cross down*2 cross wait:200 "focus:ComboBox \"5%" down*3 left "focus:Slider" down*5 "focus:Clear These" cross wait:200 focus:TextField down "focus:ComboBox \"As all" circle "focus:Controller Settings"
-right*9 down*3 "focus:Steam shortcut" cross wait:200 "focus:TextField \"chiaki" down*2 "focus:Choose Folder" circle "focus:Steam shortcut"
+right*9 down*3 "focus:Steam Shortcut" cross wait:200 "focus:TextField \"chiaki" down*2 "focus:Choose Folder" circle "focus:Steam Shortcut"
 open:showControllerMappingDialog focus:L2 cross circle focus:L2 cross wait:200 press:b9 focus:L2 called:saveMapping down focus:Create square hold:b0 wait:1200 press:b9 focus:Create "js:Chiaki.controllerMappingQuit()" focus:Play
 open:showControllerMappingDialog triangle circle called:controllerMappingQuit focus:Play
 open:showSettingsDialog r1*2 right left wait:100 down "focus:ComboBox \"1080p" down "focus:ComboBox \"60 fps"
@@ -155,17 +155,17 @@ open:showSettingsDialog r1*8 down*3 "focus:Show Log" cross wait:400 focus:Pause 
 # The focused row goes away, and another one comes
 open:showSettingsDialog r1*6 down*4 "js:Chiaki.controllers=[{vidpid:'0x045e:0x0b13',name:'Xbox'}]" "focus:Controller Settings" "js:Chiaki.controllers=[]" "focus:Every controller" up "focus:Use controllers" l1 "focus:Keyboard as" circle focus:Play
 open:showSettingsDialog r1*6 down*4 cross wait:200 "js:Chiaki.controllers=[]" circle "focus:Every controller" circle focus:Play
-open:showSettingsDialog r1*4 down right focus:Delete cross focus:No left cross focus:Delete "is:Chiaki.settings.registeredHosts.length === 1" cross focus:No left cross "is:Chiaki.settings.registeredHosts.length === 0" focus:Unhide "is:Window.window.activeFocusItem.visualFocus" cross focus:No left cross focus:Unhide cross focus:No left cross "is:Chiaki.hiddenHosts.length === 0" "focus:Register" r1 "focus:Keyboard as" circle focus:Play
+open:showSettingsDialog r1*4 down right focus:Forget cross focus:No right cross focus:Forget "is:Chiaki.settings.registeredHosts.length === 1" cross focus:No right cross "is:Chiaki.settings.registeredHosts.length === 0" "focus:Show Again" "is:Window.window.activeFocusItem.visualFocus" cross focus:No right cross "focus:Show Again" cross focus:No right cross "is:Chiaki.hiddenHosts.length === 0" "focus:Register" r1 "focus:Keyboard as" circle focus:Play
 # After a new name the focus is on the same controller
 open:showSettingsDialog r1*6 down*4 "js:Chiaki.controllers=[{vidpid:'0x054c:0x0ce6',name:'DualSense'},{vidpid:'0x045e:0x0b13',name:'Xbox'}]" down "js:Chiaki.settings.setControllerPreference('0x054c:0x0ce6','nickname','B')" cross wait:200 "js:Chiaki.settings.setControllerPreference('0x045e:0x0b13','nickname','A')" circle "focus:Controller Settings" down "focus:Every controller"
 # Signing in hides the button that asked for it
-open:showSettingsDialog r1*7 "focus:Login to PSN" cross "js:Chiaki.settings.psnRefreshToken='a', Chiaki.settings.psnAuthToken='a', Chiaki.settings.psnAuthTokenExpiry='2030-01-01', Chiaki.settings.psnAccountId='AAAAAAAAAAA='" circle "focus:Clear PSN Token" cross circle "focus:Clear PSN Token" cross focus:No left cross called:signOut
+open:showSettingsDialog r1*7 "focus:Sign In" cross "js:Chiaki.settings.psnRefreshToken='a', Chiaki.settings.psnAuthToken='a', Chiaki.settings.psnAuthTokenExpiry='2030-01-01', Chiaki.settings.psnAccountId='AAAAAAAAAAA='" circle "focus:Sign Out" cross circle "focus:Sign Out" cross focus:No right cross called:signOut
 # L1 and R1 leave the tab alone while a list is open
 open:showSettingsDialog cross r1 "focus:ComboBox \"Ask" l1 circle "focus:ComboBox \"Ask" r1 focus:Fullscreen
 # A size that can't be is not taken
 open:showSettingsDialog r1 set:windowType=1 down focus:1920 "js:Window.window.activeFocusItem.text = '7abc', Window.window.activeFocusItem.editingFinished()" "is:Chiaki.settings.customResolutionWidth === 1920" "js:Window.window.activeFocusItem.text = '', Window.window.activeFocusItem.editingFinished()" "js:Window.window.activeFocusItem.text = '99999', Window.window.activeFocusItem.editingFinished()" "is:Chiaki.settings.customResolutionWidth === 1920" focus:1920 "js:Window.window.activeFocusItem.text = '2560', Window.window.activeFocusItem.editingFinished()" "is:Chiaki.settings.customResolutionWidth === 2560" focus:2560
 # Two buttons never share a key: they trade, and resetting them asks first
-open:showSettingsDialog r1*5 down*4 "focus:MappingChip \"Square" cross key:C "focus:MappingChip \"Square" "is:Window.window.activeFocusItem.visualFocus" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Square').keyName === 'C'" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Triangle').keyName === '\\\\'" down*20 "focus:Reset All Keys" cross circle "focus:Reset All Keys" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Square').keyName === 'C'" cross focus:No left cross "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Triangle').keyName === 'C'"
+open:showSettingsDialog r1*5 down*4 "focus:MappingChip \"Square" cross key:C "focus:MappingChip \"Square" "is:Window.window.activeFocusItem.visualFocus" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Square').keyName === 'C'" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Triangle').keyName === '\\\\'" down*20 "focus:Reset All Keys" cross circle "focus:Reset All Keys" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Square').keyName === 'C'" cross focus:No right cross "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Triangle').keyName === 'C'"
 # Profiles with names that can't be
 open:showProfileDialog cross down cross wait:200 down focus:TextField "js:Window.window.activeFocusItem.text = 'Default'" options focus:TextField "js:Window.window.activeFocusItem.text = 'Kids'" options focus:Play "is:Chiaki.settings.currentProfile === 'Kids'" open:showProfileDialog "js:Chiaki.settings.currentProfile = ''" cross down*3 cross down focus:TextField "js:Window.window.activeFocusItem.text = 'kids'" options focus:TextField
 # A held button moves a long slider faster
@@ -181,4 +181,139 @@ open:showControllerMappingDialog right down*3 focus:Triangle cross down left*3 "
 open:showControllerMappingDialog click:814,306 "is:Chiaki.controllerMapper.listening === 'a'" focus:Cross press:+a0 "is:Chiaki.controllerMapper.hint.length > 0" press:a4 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'a').inputs[0] === 'L2'" focus:Cross "is:Chiaki.controllerMapper.canUndo"
 open:showControllerMappingDialog cross wait:6600 focus:L2 "is:Chiaki.controllerMapper.listening === '' && Chiaki.controllerMapper.notice.includes('in time')"
 # Starting over asks, says what happened, and Circle leaves the buttons alone
-open:showControllerMappingDialog triangle wait:200 circle open:showSettingsDialog r1*6 down "focus:Reset Controller Mapping" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:confirmDialog.visible" circle "focus:Reset Controller Mapping" "is:!Chiaki.controllerMappingInProgress" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'lefttrigger').inputs.length === 0" focus:No left cross "focus:Reset Controller Mapping" called:controllerMappingReset cross pad:0x054c:0x0ce6,DualSense wait:500 "focus:Reset Controller Mapping" "is:!confirmDialog.visible && Chiaki.controllerMapper.isDefault"
+open:showControllerMappingDialog triangle wait:200 circle open:showSettingsDialog r1*6 down "focus:Reset Controller Mapping" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:confirmDialog.visible" circle "focus:Reset Controller Mapping" "is:!Chiaki.controllerMappingInProgress" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'lefttrigger').inputs.length === 0" focus:No right cross "focus:Reset Controller Mapping" called:controllerMappingReset cross pad:0x054c:0x0ce6,DualSense wait:500 "focus:Reset Controller Mapping" "is:!confirmDialog.visible && Chiaki.controllerMapper.isDefault"
+# A controller types with a keyboard of its own: the keys, the buttons for them, and nothing for the page behind
+--size 800x600 open:showManualHostDialog cross "is:(f => { const k = f.keyboard, y = f.mapToItem(null, 0, 0).y; return k && k.y >= 0 && k.x >= 0 && k.x + k.width <= root.width && k.y + k.height <= root.height && (k.y >= y + f.height || k.y + k.height <= y); })(Window.window.activeFocusItem)" cross r3 cross square cross l1 r3 right cross l3 cross "focus:TextField \"qwW1\"" r1 triangle square*2 "focus:TextField \"qwW\"" options "focus:TextField \"qwW\"" "is:Window.window.activeFocusItem.keyboard === null && Window.window.activeFocusItem.readOnly" "is:stack.depth === 2" down focus:ComboBox
+open:showManualHostDialog cross cross circle "focus:TextField \"q\"" "is:Window.window.activeFocusItem.readOnly && Window.window.activeFocusItem.visualFocus !== false" circle focus:Play
+open:showManualHostDialog cross left up cross right*12 cross down*2 cross down*5 right*9 left cross "focus:TextField \"qp\"" left cross "focus:TextField \"\"" "is:Window.window.activeFocusItem.keyboard !== null"
+# A click and a real keyboard don't bring it, and go on working while it is open and when the controller goes
+open:showManualHostDialog click:640,192 "is:!Window.window.activeFocusItem.readOnly && Window.window.activeFocusItem.keyboard === null" type:abc cross "is:Window.window.activeFocusItem.keyboard !== null" type:d cross "focus:TextField \"abcdq\"" key:Return "is:Window.window.activeFocusItem.keyboard === null && Window.window.activeFocusItem.readOnly"
+open:showManualHostDialog key:Return "is:!Window.window.activeFocusItem.readOnly && Window.window.activeFocusItem.keyboard === null" key:Escape cross key:Escape "is:Window.window.activeFocusItem.keyboard === null && Window.window.activeFocusItem.readOnly" focus:TextField
+open:showManualHostDialog cross cross "js:Chiaki.controllers=[]" "is:Window.window.activeFocusItem.keyboard === null && !Window.window.activeFocusItem.readOnly" type:wert "focus:TextField \"qwert\"" key:Return "is:Window.window.activeFocusItem.readOnly"
+# Fields for digits get a pad, which ends on Done once a PIN is complete, and takes no digit too many
+--size 800x600 open:showAddConsole cross "js:Chiaki.settings.streamerMode=true" cross "is:Window.window.activeFocusItem.keyboard.digits && Window.window.activeFocusItem.echoMode === TextInput.Password" "is:(f => { const k = f.keyboard, y = f.mapToItem(null, 0, 0).y; return k && k.y >= 0 && k.x >= 0 && k.x + k.width <= root.width && k.y + k.height <= root.height && (k.y >= y + f.height || k.y + k.height <= y); })(Window.window.activeFocusItem)" cross*8 "is:Window.window.activeFocusItem.text === '11111111'" "is:Window.window.activeFocusItem.keyboard.row === 2" up cross "is:Window.window.activeFocusItem.text === '11111111'" down*2 right cross "is:Window.window.activeFocusItem.keyboard === null" focus:Field
+--size 800x600 open:showAddConsole cross down*2 right cross "is:(f => { const k = f.keyboard, y = f.mapToItem(null, 0, 0).y; return k && k.y >= 0 && k.x >= 0 && k.x + k.width <= root.width && k.y + k.height <= root.height && (k.y >= y + f.height || k.y + k.height <= y); })(Window.window.activeFocusItem)" options circle "focus:On This"
+open:showPsnView wait:400 emit:sessionPinDialogRequested wait:300 cross*4 focus:OK cross called:enterPin grabs:0
+--size 640x480 --long-texts open:showPsnView wait:1800 emit:sessionPinDialogRequested wait:300 audit fits
+# Names of consoles and profiles, and a number in the settings
+right cross focus:TextField cross cross options "called:renameConsole(aabbccddee01,Living Room PS5q)"
+open:showProfileDialog cross down cross wait:200 down focus:TextField cross cross options "focus:TextField \"q\""
+open:showSettingsDialog r1 set:windowType=1 down focus:1920 cross "is:Window.window.activeFocusItem.keyboard.digits" square cross options "is:Chiaki.settings.customResolutionWidth === 1921"
+open:showSettingsDialog r1*6 down*4 "focus:Controller Settings" cross wait:200 focus:TextField cross cross circle focus:TextField "is:Window.window.activeFocusItem.text.endsWith('q') && Window.window.activeFocusItem.readOnly" down cross circle*2 "focus:Controller Settings"
+# Over a stream too, where Circle closes the keyboard before the question
+--session keyboard:hello cross cross focus:helloq square circle grabs:1 focus:hello circle grabs:0 unfocused
+--session --size 800x600 keyboard:hello cross cross "called:setConsoleKeyboardText(helloq)" focus:helloq options "called:finishConsoleKeyboard(helloq,1)" grabs:0
+--opengl --session keyboard:hello cross focus:hello cross focus:helloq circle grabs:1 focus:helloq circle grabs:0 unfocused
+--session keyboard:hello cross cross emit:sessionStopDialogRequested "focus:Keep playing" circle focus:helloq "is:Window.window.activeFocusItem.keyboard === null" cross "is:Window.window.activeFocusItem.keyboard !== null"
+# Digits typed on go to the field when the pad leaves with the controller
+--session emit:sessionPinDialogRequested cross "js:Chiaki.controllers=[]" type:234 focus:1234 key:Return called:enterPin grabs:0 unfocused
+# What doesn't fit: the names of the settings' tabs, and the stream menu's dock and choices
+--size 800x600 open:showSettingsDialog "is:(bar => [0,1,2,3,4,5,6,7,8,9].every(i => bar.itemAt(i).width >= bar.itemAt(i).implicitWidth))(stack.currentItem.mainItem.children[0])" r1*9 "is:(tab => tab.mapToItem(null, 0, 0).x >= 0 && tab.mapToItem(null, tab.width, 0).x <= stack.currentItem.mainItem.children[0].width - 10)(stack.currentItem.mainItem.children[0].itemAt(9))" l1*9 "is:stack.currentItem.mainItem.children[0].itemAt(0).mapToItem(null, 0, 0).x > 60"
+--session --size 800x600 streammenu left "focus:Home Screen" "is:Window.window.activeFocusItem.mapToItem(null, 0, 0).x > 0" left focus:Disconnect "is:Window.window.activeFocusItem.mapToItem(null, 0, 0).x > 0" right*9 focus:Statistics "is:Window.window.activeFocusItem.mapToItem(null, Window.window.activeFocusItem.width, 0).x < root.width"
+--session --size 640x480 streammenu up*3 "focus:ComboBox \"Custom" cross r1 up cross "is:Chiaki.window.videoPreset === 4" "focus:ComboBox \"High + Adv" down focus:Display
+--session --size 640x480 streammenu audit
+# L1 is called what the controller's maker calls it
+open:showSettingsDialog "is:stack.currentItem.mainItem.children[0].background.children[0].printed() === 'L1'" "js:Chiaki.controllers=[{vidpid:'0x045e:0x0b13',name:'Xbox'}]" "is:stack.currentItem.mainItem.children[0].background.children[0].printed() === 'LB'"
+# The browser sign-in: a failure goes back to the address, which stays, and success to where it was asked for
+"js:root.showPSNTokenDialog(false)" wait:700 "focus:Open in Browser" audit cross called:openPsnLink down focus:Address cross type:https://old key:Return "called:initPsnAuth(https://old)" focus:Cancel emit:failBrowserSignIn focus:Back "shows:too old" cross focus:Address cross key:Return emit:finishBrowserSignIn focus:Done cross wait:500 focus:Play setting:remotePlayAsk=false
+"js:root.showPSNTokenDialog(false)" wait:700 down cross type:https://old key:Return focus:Cancel circle focus:Address emit:finishBrowserSignIn wait:500 focus:Play
+"js:root.showSignIn(false)" wait:500 cross "focus:Web Browser" cross wait:500 "focus:Open in Browser" down cross type:https://new key:Return emit:finishBrowserSignIn focus:Done cross wait:900 focus:Play "is:stack.depth === 1"
+# Who said No to signing in isn't asked again for having looked at it
+set:remotePlayAsk=false "js:root.showPSNTokenDialog(false)" wait:700 circle wait:400 focus:Play setting:remotePlayAsk=false
+# An expired sign-in says so, comes after an open question, and comes once
+emit:psnCredsExpired "shows:sign-in expired" emit:psnCredsExpired "focus:I Understand" circle wait:400 focus:Play
+emit:signInForTest open:showAccount right*2 cross focus:No emit:psnCredsExpired focus:No right cross called:signOut wait:900 "focus:I Understand" "shows:sign-in expired" circle wait:400 focus:Play
+right cross down*9 "focus:Forget Console" cross focus:No emit:psnCredsExpired right cross wait:900 "focus:I Understand" circle wait:400 "is:stack.depth === 1"
+# A failed code goes to the button that makes another
+"js:root.showSignIn(false)" wait:500 cross emit:failQrSignIn "focus:New Code" right "focus:Web Browser" left down "focus:New Code" audit
+# What is typed in the editor is kept, and an address that can't be is said before it is given up
+right cross cross type:X circle circle wait:300 "called:renameConsole(aabbccddee01,Living Room PS5X)" focus:Edit
+right cross cross type:X key:Down "called:renameConsole(aabbccddee01,Living Room PS5X)"
+right cross down*2 focus:TextField cross type:10.0.0.8 circle circle wait:300 called:setConsoleAddress focus:Edit right left cross wait:300 "is:Chiaki.consoleAddress('aabbccddee01') === '10.0.0.8'"
+right cross down*2 cross "type:a b" circle circle "shows:can't be an address" focus:TextField circle wait:300 focus:Edit
+# Tiles are gone through as they are seen
+open:showAddConsole down "focus:On This" up focus:Back down "focus:On This" right "focus:By Address" right "focus:Through" down "focus:Through"
+# A small window shows everything: the first game is in the row below when the card has no room for it
+--size 800x600 emit:signInForTest hides:CONTINUE fits down*9 left*2 "focus:Sample Game" audit
+--size 800x600 emit:signInForTest open:showTrophies audit cross wait:300 "focus:Trophy 1" audit
+--size 800x600 "js:root.showSignIn(true)" wait:500 audit cross emit:showQrCode audit
+--size 800x600 "js:root.showPSNTokenDialog(true)" wait:700 audit
+--size 800x600 open:showAddConsole cross audit
+# Texts a third longer, as in other languages, stay in their place
+--long-texts emit:signInForTest emit:makeAwkward fits audit
+--long-texts emit:signInForTest open:showTrophies fits audit cross wait:300 fits audit
+--long-texts --size 800x600 emit:signInForTest emit:makeAwkward fits audit
+--long-texts --size 800x600 emit:signInForTest open:showTrophies fits audit
+--long-texts --size 800x600 open:showAddConsole fits cross fits audit
+--long-texts --size 800x600 right cross fits audit
+--long-texts --size 800x600 "js:root.showPSNTokenDialog(true)" wait:700 fits audit
+--long-texts --size 800x600 emit:makeAwkward right*2 square fits
+# A console that was just registered or added has the focus in the library
+emit:signInForTest open:showAddConsole cross focus:Field cross type:12345678 circle options focus:Cancel emit:registerNewConsole focus:Done cross wait:1500 focus:Play "is:stack.currentItem.focusedCard.host.name === 'Attic PS5'"
+open:showAddConsole right cross wait:300 cross type:10.0.0.7 circle options wait:700 "is:stack.currentItem.focusedCard.host.address === '10.0.0.7'"
+# Streamer mode shows no name of a console or a person
+set:streamerMode=true emit:signInForTest emit:namePrivately hides:Secret hides:sample_player right cross wait:200 hides:Secret down*9 cross hides:Secret circle*2 square hides:Secret
+set:streamerMode=true emit:namePrivately open:showSettingsDialog r1*4 wait:200 hides:Secret hides:aabbcc down*2 right cross hides:Secret circle*2 open:showManualHostDialog hides:Secret down cross hides:Secret circle*2 "js:Chiaki.streamLinkRequested('Secret', 'aabbccddee01', 'local')" shows:link hides:Secret
+set:streamerMode=true emit:signInForTest emit:namePrivately open:showNotifications hides:Secret
+set:streamerMode=true "is:root.shownPath('/Users/me/Library/Logs') === '~/Library/Logs' && root.shownPath('C:/Users/me/a') === '~/a'" set:streamerMode=false "is:root.shownPath('/Users/me/a') === '/Users/me/a'"
+# A question asked while another is open comes after it, and so does a message
+"js:(root.showConfirmDialog('First?', '', () => Chiaki.autoRegister()), root.showConfirmDialog('Second?', '', () => Chiaki.startQrSignIn()))" wait:300 shows:First focus:No right cross called:autoRegister wait:500 shows:Second focus:No right cross called:startQrSignIn wait:300 focus:Play
+"js:(root.showInfoDialog('One', ''), root.showInfoDialog('Two', ''))" wait:300 shows:One focus:OK cross wait:500 shows:Two focus:OK circle wait:300 focus:Play
+# A message covers neither the control with the focus nor the rail
+emit:sendUglyError down focus: down focus: down focus: "is:errorPopup.x + errorPopup.width < root.width - 80"
+emit:sendUglyError open:showSettingsDialog emit:sendUglyError down*6 focus:
+# The rail's Consoles goes to them, and a console to be deleted is named
+right*9 up*9 focus:Consoles cross focus:Play "is:stack.currentItem.focusedCard.host.name === 'Living Room PS5'"
+emit:makeAwkward right*2 square "shows:Delete Living Room PS5?" focus:No right focus:Delete
+# The main action of a dialog is past its last control
+"js:root.showSteamShortcutDialog(false)" wait:500 down*2 "focus:Choose Folder" down focus:Add up "focus:Choose Folder" options focus:OK "shows:Restart Steam" cross wait:500 focus:Play
+open:showSettingsDialog r1*6 cross emit:controllerMappingSteamControllerSelected focus:OK cross "focus:Change Controller Mapping"
+# A large screen shows the same, larger, and the mouse finds it there
+--size 3840x2160 "is:root.width === 1920 && root.height === 1080" emit:signInForTest audit
+--size 3840x2160 open:showSettingsDialog "js:root.showInfoDialog('A', 'B')" wait:300 focus:OK click:1920,1150 wait:300 focus:ComboBox
+--size 1000x1900 "is:root.width === 1000"
+
+# Rows taller than the window, wrong PINs, keys held into a dialog, and small windows
+--size 800x600 open:showSettingsDialog r1*5 down*11 wait:300 focus:MappingChip audit
+--size 640x480 open:showSettingsDialog r1*5 down*11 wait:300 focus:MappingChip audit
+open:showPsnView wait:400 emit:sessionPinDialogRequested "hides:wasn't right" type:1234 key:Return called:enterPin emit:refusePin "shows:wasn't right" circle called:stopSession
+--session emit:sessionPinDialogRequested "hides:wasn't right" type:1234 key:Return called:enterPin emit:refusePin "shows:wasn't right" circle called:stopSession
+open:showSettingsDialog r1*5 down*4 cross wait:300 release:Return "shows:Choose a Key" key:K "hides:Choose a Key" shows:K
+--empty open:showSettingsDialog r1*5 down*4 cross wait:300 "shows:wait or click Cancel" "hides:on the controller"
+--session emit:psnCredsExpired wait:600 grabs:0 unfocused hides:unofficial end wait:1200 shows:unofficial "focus:I Understand"
+--session emit:psnCredsExpired "emit:sessionError|Lost|Gone" wait:600 "focus:Try Again" hides:unofficial
+open:showSettingsDialog r1*4 right cross "focus:I Understand" cross emit:finishQrSignIn wait:900 "shows:Guest PS5"
+open:showAddConsole down right*2 cross "focus:I Understand" cross emit:finishQrSignIn wait:900 "shows:Guest PS5" circle focus:Through
+emit:signInForTest open:showAccount emit:psnCredsExpired wait:600 shows:unofficial circle focus:Play
+--size 640x480 open:showDisplaySettingsDialog audit fits "is:Window.window.activeFocusItem.width < 320"
+--size 640x480 "js:root.showSignIn(false)" wait:700 audit fits cross emit:showQrCode wait:400 audit fits
+--size 640x480 --long-texts "js:root.showSignIn(true)" wait:700 audit fits cross emit:showQrCode wait:400 audit fits
+--size 640x480 --empty fits
+--size 640x480 --long-texts open:showNotifications audit fits
+--size 640x480 open:showControllerMappingDialog audit fits "is:Window.window.activeFocusItem.height >= 28" down*3 focus:MappingChip
+--size 800x600 --long-texts open:showControllerMappingDialog audit fits "is:Window.window.activeFocusItem.height >= 28"
+--long-texts open:showControllerMappingDialog audit fits
+--size 800x600 --long-texts open:showSettingsDialog r1*9 fits
+--session "js:Chiaki.window.pointerAtTop()" wait:300 "shows:Stream Menu" "is:Chiaki.window.menuHandle.width > 50" grabs:0 unfocused "js:Chiaki.window.menuRequested()" wait:400 grabs:1 focus:Picture "is:Chiaki.window.menuHandle.width === 0" "js:Chiaki.window.pointerAtTop()" wait:200 "is:Chiaki.window.menuHandle.width === 0"
+--opengl --session "js:Chiaki.window.pointerAtTop()" wait:300 "is:Chiaki.window.menuHandle.width > 50" grabs:0 wait:2700 "is:Chiaki.window.menuHandle.width === 0"
+--session --connecting --empty "shows:top edge of the window"
+--session keyboard:hello keyboard:bye focus:bye hides:hello options "called:finishConsoleKeyboard(bye,1)" grabs:0
+set:windowType=1 open:showSettingsDialog r1 down*2 key:Return type:99 key:Return "shows:a number from 180 to 4320" focus:1080
+"js:root.showRegistDialog('255.255.255.255', true)" wait:700 "shows:Enter the 8 digits" audit
+emit:signInForTest open:showAccount cross called:refreshPsnToken "shows:Refreshing" "js:Chiaki.psnHostsRefreshed(true,2)" "shows:lists 2 PS5s" focus:Refresh cross "js:Chiaki.psnHostsRefreshed(false,0)" "shows:didn't answer" hides:Refreshing audit
+"js:root.showSteamShortcutDialog(false)" wait:700 emit:slowSteam options focus:Hide cross circle wait:500 emit:finishSteam "shows:Restart Steam" cross
+"js:root.showSteamShortcutDialog(false)" wait:700 emit:slowSteam options focus:Hide emit:finishSteam "shows:Restart Steam" cross wait:400 focus:Play
+--size 1920x1080 emit:signInForTest emit:showCovers wait:800 audit right*2 focus:Continue
+--size 1920x1080 "is:(f => { let i = f; while (i && i.wide === undefined) i = i.parent; return i.wide; })(Window.window.activeFocusItem)"
+--size 640x480 open:showSettingsDialog wait:300 "is:(f => f(f, root))((f, i) => i.showCurrent ? i.contentItem.contentX === 0 : Array.from(i.children).some(c => f(f, c)))"
+--size 640x480 open:showNotifications "is:(f => f(f, root))((f, i) => i.text === 'friend_one' ? !i.truncated : Array.from(i.children).some(c => f(f, c)))"
+--size 640x480 open:showNotifications "is:(f => f(f, root))((f, i) => i.text === 'Invited you to play Sample Game' ? !i.truncated : Array.from(i.children).some(c => f(f, c)))"
+--size 1920x1080 emit:signInForTest emit:showCovers wait:800 "is:(f => f(f, root))((f, i) => i.showsArt === true || Array.from(i.children).some(c => f(f, c)))" set:streamerMode=true "is:!(f => f(f, root))((f, i) => i.showsArt === true || Array.from(i.children).some(c => f(f, c)))"
+--size 640x480 --empty "is:(f => f(f, root))((f, i) => String(i.text).startsWith('Turn on your') ? i.mapToItem(root, i.width, 0).x < root.width - 104 : Array.from(i.children).some(c => f(f, c)))"
+--size 800x600 open:showSettingsDialog r1*5 down*10 wait:300 focus:MappingChip "is:(i => { const y = i.mapToItem(root, 0, 0).y; return y >= 170 && y + i.height <= root.height; })(Window.window.activeFocusItem)"
+--size 800x600 open:showSettingsDialog r1*5 down*11 wait:300 focus:MappingChip "is:(i => { const y = i.mapToItem(root, 0, 0).y; return y >= 170 && y + i.height <= root.height; })(Window.window.activeFocusItem)"
+# A sign-in that expires while connecting isn't closed by the failure behind it, and what is behind it is the library
+open:showPsnView "js:Chiaki.connectState=1" wait:400 emit:psnCredsExpired wait:600 "js:Chiaki.connectState=8" wait:2600 "focus:I Understand" circle wait:900 focus:Play "is:stack.depth === 1"
+# A PS4 has its PIN in another place than a PS5
+"js:root.showRegistDialog('192.168.1.22', false)" wait:700 "shows:Remote Play > Add Device" "hides:Link Device" audit
+"js:root.showRegistDialog('192.168.1.20', true)" wait:700 "shows:Remote Play > Link Device" "hides:Add Device" audit

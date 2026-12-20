@@ -10,7 +10,7 @@ SettingsTab {
             title: qsTr("When you disconnect")
             detail: qsTr("What happens to the console")
             defaultText: qsTr("Ask")
-            model: [qsTr("Do Nothing"), qsTr("Enter Sleep Mode"), qsTr("Ask")]
+            model: [qsTr("Do Nothing"), qsTr("Put in Rest Mode"), qsTr("Ask")]
             currentIndex: Chiaki.settings.disconnectAction
             onActivated: (index) => Chiaki.settings.disconnectAction = index
         }
@@ -18,7 +18,7 @@ SettingsTab {
             title: qsTr("When this device goes to sleep")
             detail: qsTr("What happens to the console")
             defaultText: qsTr("Do Nothing")
-            model: [qsTr("Do Nothing"), qsTr("Enter Sleep Mode")]
+            model: [qsTr("Do Nothing"), qsTr("Put in Rest Mode")]
             currentIndex: Chiaki.settings.suspendAction
             onActivated: (index) => Chiaki.settings.suspendAction = index
         }

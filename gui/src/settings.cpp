@@ -2,6 +2,7 @@
 
 #include <settings.h>
 #include "audiodevice.h"
+#include <QTemporaryDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
@@ -288,35 +289,45 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 }
 
 static constexpr const char *psn_app_keys[] = {
-	"settings/psn_app_account", "settings/psn_app_token", "settings/psn_app_token_expiry", "settings/psn_app_refresh_token"
+	"settings/psn_app_account", "settings/psn_app_token", "settings/psn_app_token_expiry", "settings/psn_app_refresh_token",
+	// Names this computer to PSN
+	"settings/psn_device_id"
 };
 
-void Settings::ExportSettings(QString filepath)
+bool Settings::ExportSettings(QString filepath)
 {
 	// append ini if not already added
 	QFileInfo info(filepath);
 	if(info.suffix().isEmpty())
 		filepath += ".ini";
 	QFile file(filepath);
-	file.open(QIODevice::ReadWrite);
+	if(!file.open(QIODevice::ReadWrite))
+		return false;
 	file.close();
+	// It holds the sign-in and the consoles' keys
+	file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 	QSettings settings_backup(filepath, QSettings::IniFormat);
-	SaveRegisteredHosts(&settings_backup);
-	SaveHomeUsers(&settings_backup);
-	SaveHiddenHosts(&settings_backup);
-	SaveManualHosts(&settings_backup);
-	SaveControllerMappings(&settings_backup);
+	settings_backup.clear();
     QStringList keys = settings.allKeys();
     for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
     {
         settings_backup.setValue( *i, settings.value( *i ) );
     }
+	// Without what an older version left behind of removed ones
+	SaveRegisteredHosts(&settings_backup);
+	SaveHomeUsers(&settings_backup);
+	SaveHiddenHosts(&settings_backup);
+	SaveManualHosts(&settings_backup);
+	SaveControllerMappings(&settings_backup);
 	// These reach more of the account than playing needs, so they stay on this computer
 	for(const char *key : psn_app_keys)
 		settings_backup.remove(key);
 	// set hw decoder to auto since it's recommended and a platform specific decoder could cause a crash if imported on another platform
 	settings_backup.setValue("settings/hw_decoder", "auto");
 	settings_backup.setValue("settings/this_profile", GetCurrentProfile());
+	settings_backup.sync();
+	file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+	return settings_backup.status() == QSettings::NoError;
 }
 
 
@@ -328,7 +339,8 @@ void Settings::ExportPlaceboSettings(QString filepath)
 		filepath += ".ini";
 	// create file if it doesn't exist
 	QFile file(filepath);
-	file.open(QIODevice::ReadWrite);
+	if(!file.open(QIODevice::ReadWrite))
+		return;
 	file.close();
 	QSettings settings_backup(filepath, QSettings::IniFormat);
     QStringList keys = placebo_settings.allKeys();
@@ -352,48 +364,51 @@ QMap<QString, QString> Settings::GetPlaceboValues()
 	return placeboMap;
 }
 
-void Settings::ImportSettings(QString filepath)
+bool Settings::ImportSettings(QString filepath)
 {
-	QSettings settings_backup(filepath, QSettings::IniFormat);
+	// An older version's export is brought up to date in a copy, so the user's file stays as it is
+	QTemporaryDir folder;
+	const QString copy = folder.filePath("import.ini");
+	if(!folder.isValid() || !QFile::copy(filepath, copy) || !QFile::setPermissions(copy, QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+		return false;
+	QSettings settings_backup(copy, QSettings::IniFormat);
+	// Every export says which profile it is of
+	if(settings_backup.status() != QSettings::NoError || !settings_backup.contains("settings/this_profile"))
+		return false;
+	MigrateSettings(&settings_backup);
+	MigrateVideoProfile(&settings_backup);
+	MigrateControllerMappings(&settings_backup);
 	LoadRegisteredHosts(&settings_backup);
 	LoadHomeUsers(&settings_backup);
 	LoadHiddenHosts(&settings_backup);
 	LoadManualHosts(&settings_backup);
 	LoadControllerMappings(&settings_backup);
 	QString profile = settings_backup.value("settings/this_profile").toString();
+	const auto fill = [this, &settings_backup](QSettings &target) {
+		target.clear();
+		for(const QString &key : settings_backup.allKeys())
+			target.setValue(key, settings_backup.value(key));
+		// Without what an older version left behind of removed ones
+		SaveRegisteredHosts(&target);
+		SaveHomeUsers(&target);
+		SaveHiddenHosts(&target);
+		SaveManualHosts(&target);
+		SaveControllerMappings(&target);
+		MigrateLegacyFrameMixerSetting(&target, &placebo_settings, nullptr, true);
+	};
 	if(profile.isEmpty())
 	{
-		settings.clear();
-		SaveRegisteredHosts();
-		SaveHomeUsers();
-		SaveHiddenHosts();
-		SaveManualHosts();
-		SaveControllerMappings();
-		QStringList keys = settings_backup.allKeys();
-		for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
-		{
-			settings.setValue( *i, settings_backup.value( *i ) );
-		}
-		MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, nullptr, true);
-		SetCurrentProfile(std::move(profile));
+		// The default profile also has the list of all, which are those on this computer
+		fill(default_settings);
+		SaveProfiles();
 	}
 	else
 	{
 		QSettings profile_settings(QSettings::defaultFormat(), QSettings::UserScope, QCoreApplication::organizationName(), QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile));
-		profile_settings.clear();
-		SaveRegisteredHosts(&profile_settings);
-		SaveHomeUsers(&profile_settings);
-		SaveHiddenHosts(&profile_settings);
-		SaveManualHosts(&profile_settings);
-		SaveControllerMappings(&profile_settings);
-		QStringList keys = settings_backup.allKeys();
-		for( QStringList::iterator i = keys.begin(); i != keys.end(); i++ )
-		{
-			profile_settings.setValue( *i, settings_backup.value( *i ) );
-		}
-		MigrateLegacyFrameMixerSetting(&profile_settings, &placebo_settings, nullptr, true);
-		SetCurrentProfile(std::move(profile));
+		fill(profile_settings);
 	}
+	SetCurrentProfile(std::move(profile));
+	return true;
 }
 
 void Settings::ImportPlaceboSettings(QString filepath)
@@ -2204,6 +2219,7 @@ void Settings::LoadProfiles()
 
 void Settings::SaveProfiles()
 {
+	default_settings.remove("profiles");
 	default_settings.beginWriteArray("profiles");
 	for(int i = 0; i<profiles.size(); i++)
 	{
@@ -2216,24 +2232,10 @@ void Settings::SaveProfiles()
 void Settings::DeleteProfile(QString profile)
 {
 	QSettings delete_profile(QSettings::defaultFormat(), QSettings::UserScope, QCoreApplication::organizationName(), QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile));
-	registered_hosts.clear();
-	home_users.clear();
-	manual_hosts.clear();
-	controller_mappings.clear();
-	SaveRegisteredHosts(&delete_profile);
-	SaveHomeUsers(&delete_profile);
-	SaveHiddenHosts(&delete_profile);
-	SaveManualHosts(&delete_profile);
-	SaveControllerMappings(&delete_profile);
-	delete_profile.remove("settings");
+	delete_profile.clear();
 	profiles.removeOne(profile);
 	SaveProfiles();
 	emit ProfilesUpdated();
-	LoadRegisteredHosts();
-	LoadHomeUsers();
-	LoadHiddenHosts();
-	LoadManualHosts();
-	LoadControllerMappings();
 }
 
 void Settings::LoadRegisteredHosts(QSettings *qsettings)
@@ -2262,6 +2264,7 @@ void Settings::SaveRegisteredHosts(QSettings *qsettings)
 {
 	if(!qsettings)
 		qsettings = &settings;
+	qsettings->remove("registered_hosts");
 	qsettings->beginWriteArray("registered_hosts");
 	int i=0;
 	for(const auto &host : registered_hosts)
@@ -2285,7 +2288,9 @@ void Settings::RemoveRegisteredHost(const HostMAC &mac)
 {
 	if(!registered_hosts.contains(mac))
 		return;
-	registered_hosts.remove(mac);
+	const QString nickname = registered_hosts.take(mac).GetServerNickname();
+	if(nickname_registered_hosts.value(nickname).GetServerMAC() == mac)
+		nickname_registered_hosts.remove(nickname);
 	// A console registered again later starts from the defaults
 	SetConsoleTakionVersion(mac, 0);
 	SetConsoleRenamed(mac, false);
@@ -2311,6 +2316,7 @@ void Settings::SaveHomeUsers(QSettings *qsettings)
 {
 	if(!qsettings)
 		qsettings = &settings;
+	qsettings->remove("home_users");
 	qsettings->beginWriteArray("home_users");
 	int i=0;
 	for(auto user = home_users.constBegin(); user != home_users.constEnd(); user++)
@@ -2354,6 +2360,7 @@ void Settings::SaveHiddenHosts(QSettings *qsettings)
 {
 	if(!qsettings)
 		qsettings = &settings;
+	qsettings->remove("hidden_hosts");
 	qsettings->beginWriteArray("hidden_hosts");
 	int i=0;
 	for(const auto &host : hidden_hosts)
@@ -2406,6 +2413,7 @@ void Settings::SaveManualHosts(QSettings *qsettings)
 {
 	if(!qsettings)
 		qsettings = &settings;
+	qsettings->remove("manual_hosts");
 	qsettings->beginWriteArray("manual_hosts");
 	int i=0;
 	for(const auto &host : manual_hosts)
@@ -2471,6 +2479,7 @@ void Settings::SaveControllerMappings(QSettings *qsettings)
 {
 	if(!qsettings)
 		qsettings = &settings;
+	qsettings->remove("controller_mappings");
 	qsettings->beginWriteArray("controller_mappings");
 	int i=0;
 	QMapIterator<QString, QString> j(controller_mappings);

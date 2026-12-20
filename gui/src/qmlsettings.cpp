@@ -1,4 +1,5 @@
 #include "qmlsettings.h"
+#include "controllerartwork.h"
 #include "language.h"
 #include "sessionlog.h"
 
@@ -9,6 +10,8 @@
 #include <QLoggingCategory>
 #include <QStandardPaths>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QProcess>
@@ -162,6 +165,11 @@ void QmlSettings::setLanguage(const QString &language)
 {
     settings->SetLanguage(language);
     emit languageChanged();
+}
+
+QString QmlSettings::buttonName(const QString &vidpid, const QString &name, const QString &spot) const
+{
+    return ControllerSpot::Name(spot, ControllerArtwork::For(vidpid, name).family);
 }
 
 QVariantList QmlSettings::languages() const
@@ -2264,7 +2272,14 @@ void QmlSettings::exportSettings()
                                                     QFileDialog::DontUseNativeDialog | QFileDialog::DontConfirmOverwrite);
     if(fileName.isEmpty())
         return;
-    settings->ExportSettings(std::move(fileName));
+    if(QFileInfo(fileName).suffix().isEmpty())
+        fileName += ".ini";
+    // The dialog can't ask, as it doesn't know of the suffix
+    if(QFileInfo::exists(fileName) && QMessageBox::question(QApplication::activeWindow(), tr("Replace File"),
+            tr("%1 already exists. Replace it?").arg(fileName), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    if(!settings->ExportSettings(fileName))
+        QMessageBox::warning(QApplication::activeWindow(), tr("Export Failed"), tr("%1 couldn't be written.").arg(fileName));
 }
 
 void QmlSettings::importSettings()
@@ -2276,7 +2291,11 @@ void QmlSettings::importSettings()
                                                     QFileDialog::DontUseNativeDialog);
     if(fileName.isEmpty())
         return;
-    settings->ImportSettings(std::move(fileName));
+    if(!settings->ImportSettings(fileName))
+    {
+        QMessageBox::warning(QApplication::activeWindow(), tr("Import Failed"), tr("%1 can't be read or isn't a file with exported settings. Nothing was changed.").arg(fileName));
+        return;
+    }
     refreshAllKeys();
 }
 

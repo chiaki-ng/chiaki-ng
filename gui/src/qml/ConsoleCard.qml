@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Shapes
 
 import org.streetpea.chiaking
@@ -16,13 +17,16 @@ C.GlassPanel {
     required property var page
     readonly property var entry: page.byKey[key] || ({ host: ({}) })
     readonly property var host: entry.host
+    // A console added by address only has the address for a name
+    readonly property string shownName: Chiaki.settings.streamerMode && host.manual && !host.registered ? qsTr("Console added by address")
+                                      : root.shownName(host.name, host.ps5)
     readonly property bool current: page.focusedCard === card
 
     // The arrows move within the card first, and come in on Play
     readonly property bool focusGroup: true
     readonly property Item focusEntry: playButton
 
-    readonly property bool wide: width >= 900
+    readonly property bool wide: width >= 860
     readonly property bool nearby: !!host.discovered
     readonly property bool resting: nearby && host.state === "standby"
     readonly property bool atHome: nearby || !!host.manual || (!!host.away && !!host.address)
@@ -39,7 +43,7 @@ C.GlassPanel {
 
     // The game last played on this PS5, offered to continue on cards wide enough for it
     readonly property var recent: page.recentOn(host)
-    readonly property bool showsContinue: recent.length > 0 && width >= 660
+    readonly property bool showsContinue: recent.length > 0 && page.cardsContinue
     readonly property var lastPlayed: showsContinue ? recent[0] : null
     readonly property string titleStep: lastPlayed ? page.titleStep(host.mac, lastPlayed.titleId) : ""
 
@@ -61,10 +65,10 @@ C.GlassPanel {
         // The card may be gone by the time the question is answered
         const id = key;
         if (host.manual)
-            root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => Chiaki.deleteHost(id));
+            root.showConfirmDialog(qsTr("Delete %1?").arg(shownName), qsTr("You can add it again by its address."), () => Chiaki.deleteHost(id), null, null, {yes: qsTr("Delete"), destructive: true});
         else if (needsPairing) {
             const mac = host.mac, name = host.name;
-            root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("You can show it again from Settings > Consoles > Hidden Consoles."), () => Chiaki.hideHost(mac, name));
+            root.showConfirmDialog(qsTr("Hide %1?").arg(shownName), qsTr("You can show it again from Settings > Consoles > Hidden Consoles."), () => Chiaki.hideHost(mac, name), null, null, {yes: qsTr("Hide")});
         }
     }
 
@@ -100,6 +104,55 @@ C.GlassPanel {
         onClicked: card.play()
     }
 
+    // The last game's picture fills the right side and fades into the card
+    readonly property bool showsArt: showsContinue && artPicture.status === Image.Ready
+    Item {
+        id: art
+        anchors {
+            right: parent.right
+            top: parent.top
+            bottom: parent.bottom
+            margins: 1
+        }
+        width: Math.min(parent.width * 0.62, height * 2.6)
+        opacity: card.showsArt ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.InOutQuad } }
+
+        Image {
+            id: artPicture
+            anchors.fill: parent
+            source: card.lastPlayed && !Chiaki.settings.streamerMode ? card.lastPlayed.cover : ""
+            sourceSize.width: 1024
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            visible: false
+            layer.enabled: card.showsContinue
+        }
+        // Nothing at the left, and round at the right as the card
+        Rectangle {
+            id: artShape
+            anchors.fill: parent
+            visible: false
+            layer.enabled: card.showsContinue
+            radius: card.radius - 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.08; color: "transparent" }
+                GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.35) }
+                GradientStop { position: 0.8; color: Qt.rgba(1, 1, 1, 0.9) }
+            }
+        }
+        MultiEffect {
+            anchors.fill: parent
+            source: artPicture
+            maskEnabled: true
+            maskSource: artShape
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1
+        }
+    }
+
     component RouteTag: AbstractButton {
         id: tag
         property string iconName
@@ -111,11 +164,14 @@ C.GlassPanel {
         hoverEnabled: selectable
         focusPolicy: selectable ? Qt.StrongFocus : Qt.NoFocus
         opacity: selected || !selectable ? 1 : 0.6
+        z: visualFocus ? 1 : 0
+        scale: visualFocus ? Theme.growth(width, height) : 1
+        Behavior on scale { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
         Accessible.role: selectable ? Accessible.RadioButton : Accessible.StaticText
         Keys.onReturnPressed: clicked()
         background: Rectangle {
             radius: 9
-            color: tag.selected && tag.selectable ? Qt.rgba(1, 1, 1, 0.16) : tag.hovered ? Theme.controlHover : Qt.rgba(1, 1, 1, 0.06)
+            color: tag.visualFocus ? Theme.controlFocus : tag.selected && tag.selectable ? Qt.rgba(1, 1, 1, 0.16) : tag.hovered ? Theme.controlHover : Qt.rgba(1, 1, 1, 0.06)
             border.width: tag.visualFocus ? 2 : 1
             border.color: tag.visualFocus ? Theme.accent : tag.selected && tag.selectable ? Qt.rgba(1, 1, 1, 0.28) : Theme.edge
         }
@@ -180,7 +236,7 @@ C.GlassPanel {
                 sourceSize.height: card.wide ? 380 : 292
                 asynchronous: true
                 mipmap: true
-                opacity: card.canPlay && !card.host.away ? 1 : 0.5
+                opacity: status !== Image.Ready ? 0 : card.canPlay && !card.host.away ? 1 : 0.5
                 Behavior on opacity { NumberAnimation { duration: Theme.motion } }
             }
         }
@@ -194,6 +250,9 @@ C.GlassPanel {
                 Layout.fillWidth: true
                 spacing: 10
                 Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: implicitWidth + 1
+                    elide: Text.ElideRight
                     text: card.host.ps5 ? qsTr("PLAYSTATION 5") : qsTr("PLAYSTATION 4")
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -241,15 +300,12 @@ C.GlassPanel {
                         }
                     }
                 }
-                Item { Layout.fillWidth: true }
             }
 
             Label {
                 Layout.fillWidth: true
-                // A console added by address only has the address for a name
                 textFormat: Text.PlainText
-                text: Chiaki.settings.streamerMode && card.host.manual && !card.host.registered ? qsTr("Console added by address")
-                    : card.host.name || (card.host.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
+                text: card.shownName
                 font.pixelSize: card.wide ? 34 : Theme.fontHeadline
                 font.weight: Font.DemiBold
                 color: Theme.text
@@ -273,7 +329,8 @@ C.GlassPanel {
             }
 
             // How it can be reached, and the choice where there is more than one way
-            Row {
+            Flow {
+                Layout.fillWidth: true
                 Layout.topMargin: 4
                 spacing: 8
                 visible: showsHome || showsInternet
@@ -299,7 +356,8 @@ C.GlassPanel {
                 }
             }
 
-            RowLayout {
+            Flow {
+                Layout.fillWidth: true
                 Layout.topMargin: 8
                 spacing: 10
                 C.GlassButton {
@@ -310,20 +368,20 @@ C.GlassPanel {
                     enabled: card.canPlay
                     iconName: card.needsPairing ? "plus" : "play"
                     text: card.needsPairing ? qsTr("Register")
-                        : card.resting && !card.overInternet ? qsTr("Wake and play")
+                        : card.resting && !card.overInternet ? qsTr("Wake and Play")
                         : qsTr("Play")
                     onClicked: card.play()
                 }
                 C.IconButton {
                     visible: card.canWake
                     iconName: "wake"
-                    name: qsTr("Wake without playing")
+                    name: qsTr("Wake Without Playing")
                     onClicked: card.wake()
                 }
                 C.IconButton {
                     visible: !!card.host.registered && !!card.host.mac
                     iconName: "edit"
-                    name: qsTr("Edit console")
+                    name: qsTr("Edit Console")
                     onClicked: card.edit()
                 }
                 C.IconButton {
@@ -341,22 +399,28 @@ C.GlassPanel {
             id: continueButton
             visible: card.showsContinue
             Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: card.wide ? 320 : 240
-            Layout.preferredHeight: card.wide ? 132 : 92
+            Layout.preferredWidth: card.showsArt ? (card.wide ? 280 : 210) : card.wide ? 320 : 240
+            Layout.preferredHeight: card.wide && !card.showsArt ? 132 : 92
             hoverEnabled: true
             focusPolicy: Qt.StrongFocus
+            scale: visualFocus ? Theme.growth(width, height) : 1
+            Behavior on scale { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
             text: qsTr("Continue %1").arg(card.lastPlayed ? card.lastPlayed.name : "")
             Keys.onReturnPressed: clicked()
             onClicked: card.page.startTitle(card.key, card.lastPlayed.titleId)
             background: C.GlassPanel {
                 radius: card.wide ? 18 : 14
                 raised: continueButton.hovered || continueButton.visualFocus
+                // Readable over any picture
+                color: card.showsArt ? (continueButton.visualFocus ? "#f0303a1c" : raised ? "#f01a2431" : "#d8101824")
+                     : continueButton.visualFocus ? Theme.controlFocus : raised ? Theme.panelRaised : Theme.panel
                 border.width: continueButton.visualFocus ? 2 : 1
                 border.color: continueButton.visualFocus ? Theme.accent : Theme.edge
             }
             contentItem: RowLayout {
                 spacing: 14
                 GameCover {
+                    visible: !card.showsArt
                     Layout.leftMargin: 14
                     Layout.preferredWidth: card.wide ? 96 : 60
                     Layout.preferredHeight: Layout.preferredWidth
@@ -364,6 +428,7 @@ C.GlassPanel {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.leftMargin: card.showsArt ? 18 : 0
                     Layout.rightMargin: 14
                     spacing: 3
                     Label {

@@ -7,8 +7,8 @@ import org.streetpea.chiaking
 
 import "controls" as C
 
-// Edits one registered console: its name, whether it connects at launch, its login PIN, the Takion version it
-// streams with, and forgetting it.
+// Edits one registered console: its name and address, whether it connects at launch, its login PIN, the protocol
+// it streams with, and forgetting it. Everything is saved as it is changed, what is typed when its field is left.
 PageScaffold {
     id: page
     // The console's entry of Chiaki.hosts as it was when the page opened
@@ -17,9 +17,8 @@ PageScaffold {
     readonly property var takion: Chiaki.takionVersions(host.ps5)
     // Follows renames made here, since host is the entry as it was when the page opened
     property string name: host.name || ""
-    title: name || (host.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
+    title: root.shownName(name, host.ps5)
     subtitle: qsTr("Console settings")
-    contentWidth: 860
 
     firstFocus: nameField
 
@@ -28,13 +27,46 @@ PageScaffold {
     readonly property bool pinSaved: !!live && !!live.pinSaved
     property string address: Chiaki.consoleAddress(mac)
 
+    function saveName() {
+        const typed = nameField.text.trim();
+        // A console always has a name
+        if (!typed)
+            nameField.text = name;
+        else if (typed !== name && Chiaki.renameConsole(mac, typed))
+            name = typed;
+    }
+
+    function saveAddress() {
+        const typed = addressField.text.trim();
+        if (typed === address)
+            return true;
+        if (!Chiaki.setConsoleAddress(mac, typed)) {
+            addressRow.problem = qsTr("This can't be an address. Enter an IP address or a host name.");
+            return false;
+        }
+        address = typed;
+        return true;
+    }
+
+    // An address that can't be is said once before it is given up
+    property bool warned: false
+    function goBack() {
+        saveName();
+        if (!saveAddress() && !warned) {
+            warned = true;
+            mover.take(addressField);
+            return;
+        }
+        root.closePage(page);
+    }
+
     Flickable {
         id: scroller
         anchors.fill: parent
         contentHeight: rows.height
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: C.ScrollBar {}
 
         ColumnLayout {
             id: rows
@@ -48,17 +80,9 @@ PageScaffold {
                     Layout.fillWidth: true
                     text: page.host.name || ""
                     navigate: page.mover.move
-                    onAccepted: if (renameButton.enabled) renameButton.clicked()
-                }
-                C.GlassButton {
-                    id: renameButton
-                    iconName: "check"
-                    text: qsTr("Rename")
-                    enabled: nameField.text.trim().length > 0 && nameField.text.trim() !== page.name
-                    onClicked: {
-                        if (Chiaki.renameConsole(page.mac, nameField.text))
-                            page.name = nameField.text.trim();
-                    }
+                    echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
+                    onEditingFinished: page.saveName()
+                    onActiveFocusChanged: if (!activeFocus) page.saveName()
                 }
             }
 
@@ -83,30 +107,22 @@ PageScaffold {
                     text: page.address
                     echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
                     navigate: page.mover.move
-                    onTextEdited: addressRow.problem = ""
-                    onAccepted: if (saveAddress.enabled) saveAddress.clicked()
-                }
-                C.GlassButton {
-                    id: saveAddress
-                    iconName: "check"
-                    text: addressField.text.trim().length === 0 && page.address.length > 0 ? qsTr("Remove") : qsTr("Save")
-                    enabled: addressField.text.trim() !== page.address
-                    onClicked: {
-                        if (Chiaki.setConsoleAddress(page.mac, addressField.text))
-                            page.address = addressField.text.trim();
-                        else
-                            addressRow.problem = qsTr("This can't be an address. Enter an IP address or a host name.");
+                    onTextEdited: {
+                        addressRow.problem = "";
+                        page.warned = false;
                     }
+                    onEditingFinished: page.saveAddress()
+                    onActiveFocusChanged: if (!activeFocus) page.saveAddress()
                 }
             }
 
             SettingRow {
                 title: qsTr("Login PIN")
-                note: page.pinSaved ? qsTr("Saved, and sent for you when the console asks for its login passcode.")
-                                    : qsTr("Not saved. Set it to have it sent for you when the console asks for its login passcode.")
+                note: page.pinSaved ? qsTr("Saved, and sent for you when the console asks for it.")
+                                    : qsTr("Not saved. Set it to have it sent for you when the console asks for it.")
                 C.GlassButton {
                     iconName: "lock"
-                    text: page.pinSaved ? qsTr("Change PIN") : qsTr("Set login PIN")
+                    text: page.pinSaved ? qsTr("Change PIN") : qsTr("Set PIN")
                     enabled: !!page.live
                     onClicked: root.showConsolePinDialog(page.host.id)
                 }
@@ -120,8 +136,8 @@ PageScaffold {
             }
 
             SettingRow {
-                title: qsTr("Takion version")
-                note: qsTr("The stream protocol version. Leave it on Automatic unless a newer firmware stops streams working.")
+                title: qsTr("Stream protocol")
+                note: qsTr("The version of Sony's protocol that streams use. Leave it on Automatic unless a newer firmware stops streams working.")
                 C.ComboBox {
                     id: takionBox
                     Layout.preferredWidth: 360
@@ -153,14 +169,14 @@ PageScaffold {
             }
 
             SettingRow {
-                title: qsTr("Forget")
+                title: qsTr("Forget console")
                 note: qsTr("Removes the registration. Register the console again to play on it.")
                 C.GlassButton {
                     id: forgetButton
                     destructive: true
                     iconName: "delete"
-                    text: qsTr("Forget this console")
-                    onClicked: root.showConfirmDialog(qsTr("Forget Console"), qsTr("Forget %1? You'll need to register it again to play on it.").arg(page.title), () => {
+                    text: qsTr("Forget Console")
+                    onClicked: root.showConfirmDialog(qsTr("Forget %1?").arg(page.title), qsTr("You'll need to register it again to play on it."), () => {
                         const registered = Chiaki.settings.registeredHosts;
                         for (let i = 0; i < registered.length; i++) {
                             if (registered[i].mac.toLowerCase() === page.mac.toLowerCase()) {
@@ -168,8 +184,8 @@ PageScaffold {
                                 break;
                             }
                         }
-                        root.closeDialog();
-                    })
+                        root.closePage(page);
+                    }, null, null, {yes: qsTr("Forget"), destructive: true})
                 }
             }
         }

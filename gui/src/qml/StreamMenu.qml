@@ -14,12 +14,15 @@ FocusScope {
     property int tab: 0
     readonly property var tabs: [
         {name: qsTr("Picture"), panel: picturePanel},
-        {name: qsTr("Colour"), panel: colourPanel},
+        {name: qsTr("Color"), panel: colourPanel},
         {name: qsTr("Sound"), panel: soundPanel},
         {name: qsTr("Stream"), panel: streamPanel},
         {name: qsTr("Statistics"), panel: statisticsPanel}
     ]
-    onTabChanged: panelView.contentY = 0
+    onTabChanged: {
+        panelView.contentY = 0;
+        tabStrip.show();
+    }
 
     signal closeRequested()
     signal displaySettingsRequested()
@@ -75,11 +78,19 @@ FocusScope {
 
     // The controls leave the keys they don't use to this
     Keys.onPressed: (event) => {
+        // An open list has the keys
+        if (panelControls().some(control => control.activeFocus && control.popup?.visible))
+            event.accepted = true;
+        else
+            event.accepted = handleKey(event.key);
+    }
+
+    function handleKey(key) {
         const controls = panelControls();
         const at = controls.findIndex(control => control.activeFocus);
         const dock = dockItems();
         const dockAt = dock.findIndex(item => item.activeFocus);
-        switch (event.key) {
+        switch (key) {
         case Qt.Key_Up:
             if (at > 0)
                 focusControl(controls[at - 1]);
@@ -117,22 +128,49 @@ FocusScope {
             closeRequested();
             break;
         default:
-            return;
+            return false;
         }
-        event.accepted = true;
+        return true;
     }
 
     // Shows what the app uses, also when it turns out not to take a choice
-    component Choice: C.SegmentedControl {
+    component Choice: Item {
         id: choice
+        property var model: []
         property int value: 0
+        // A list instead of buttons side by side when those would cover the name
+        readonly property bool fits: segments.implicitWidth <= (parent ? parent.room : 0)
+        readonly property Item stop: fits ? segments : list
         signal picked(int index)
-        onValueChanged: currentIndex = value
-        Component.onCompleted: currentIndex = value
-        opacity: enabled ? 1 : 0.45
-        onActivated: (index) => {
+        width: stop.width
+        height: stop.height
+        onValueChanged: follow()
+        Component.onCompleted: follow()
+        function follow() {
+            segments.currentIndex = value;
+            list.currentIndex = value;
+        }
+        function pick(index) {
             picked(index);
-            Qt.callLater(() => { choice.currentIndex = choice.value; });
+            Qt.callLater(follow);
+        }
+        C.SegmentedControl {
+            id: segments
+            visible: choice.fits
+            width: implicitWidth
+            height: implicitHeight
+            opacity: enabled ? 1 : 0.45
+            model: choice.model
+            onActivated: (index) => choice.pick(index)
+        }
+        C.ComboBox {
+            id: list
+            visible: !choice.fits
+            width: Math.min(implicitWidth, choice.parent ? choice.parent.room : implicitWidth)
+            model: choice.model
+            navigate: (key) => menu.handleKey(key)
+            onModelChanged: currentIndex = choice.value
+            onActivated: (index) => choice.pick(index)
         }
     }
 
@@ -166,7 +204,7 @@ FocusScope {
                 right: parent.right
                 verticalCenter: parent.verticalCenter
             }
-            width: 96
+            width: Math.max(96, implicitWidth + 12)
             horizontalAlignment: Text.AlignRight
             text: scope.valueText
             font.pixelSize: Theme.fontCallout
@@ -184,6 +222,17 @@ FocusScope {
             lastInFocusChain: true
             onMoved: scope.moved(value)
         }
+    }
+
+    component DockButton: C.IconButton {
+        property string label
+        readonly property font labelFont: Qt.font({pixelSize: fontSize, weight: Font.DemiBold})
+        implicitHeight: 44
+        implicitWidth: dock.compact ? 44 : Math.ceil(labelWidth) + 63
+        property real labelWidth: 0
+        text: dock.compact ? "" : label
+        name: dock.compact ? label : ""
+        Accessible.name: label
     }
 
     component DockTab: AbstractButton {
@@ -357,8 +406,14 @@ FocusScope {
             bottom: parent.bottom
             bottomMargin: 20
         }
+        readonly property int widest: menu.width - 32
+        // Without room for their names the two buttons show their icons, and the names while they have the focus
+        readonly property bool compact: disconnectText.advanceWidth + homeText.advanceWidth + 2 * 63 + tabRow.implicitWidth + ends > widest
+        readonly property real ends: 20 + 13 + (previousHint.visible ? previousHint.width + nextHint.width + 2 * dockRow.spacing + 6 : 0) + 3 * dockRow.spacing
         width: dockRow.implicitWidth + 20
         height: 60
+        TextMetrics { id: disconnectText; font: disconnectButton.labelFont; text: qsTr("Disconnect") }
+        TextMetrics { id: homeText; font: disconnectButton.labelFont; text: qsTr("Home Screen") }
         MouseArea { anchors.fill: parent }
 
         RowLayout {
@@ -366,10 +421,11 @@ FocusScope {
             anchors.centerIn: parent
             spacing: 6
 
-            C.GlassButton {
+            DockButton {
                 id: disconnectButton
-                glyph: "×"
-                text: qsTr("Disconnect")
+                iconName: "close"
+                label: disconnectText.text
+                labelWidth: disconnectText.advanceWidth
                 destructive: true
                 onClicked: {
                     if (Chiaki.session)
@@ -379,9 +435,11 @@ FocusScope {
                 }
             }
 
-            C.GlassButton {
+            DockButton {
                 id: homeButton
-                text: qsTr("Home Screen")
+                iconName: "home"
+                label: homeText.text
+                labelWidth: homeText.advanceWidth
                 onClicked: {
                     menu.closeRequested();
                     Chiaki.sessionGoHome();
@@ -396,23 +454,46 @@ FocusScope {
                 color: Theme.edge
             }
 
-            Image {
-                visible: Chiaki.controllers.length > 0
-                source: "qrc:/icons/l1.svg"
-                sourceSize: Qt.size(26, 26)
+            ControllerHint {
+                id: previousHint
+                button: "L1"
                 opacity: menu.tab > 0 ? 1 : 0.35
             }
 
-            Repeater {
-                id: tabRepeater
-                model: menu.tabs
-                delegate: DockTab { }
+            // Scrolls to the chosen tab when they don't all fit
+            Flickable {
+                id: tabStrip
+                Layout.preferredWidth: Math.min(tabRow.implicitWidth, dock.widest - dock.ends - disconnectButton.implicitWidth - homeButton.implicitWidth)
+                Layout.preferredHeight: 44
+                contentWidth: tabRow.implicitWidth
+                boundsBehavior: Flickable.StopAtBounds
+                clip: contentWidth > width
+                onWidthChanged: show()
+                onContentWidthChanged: show()
+                Behavior on contentX { NumberAnimation { duration: Theme.motionFast } }
+                function show() {
+                    const item = tabRepeater.itemAt(menu.tab);
+                    if (!item)
+                        return;
+                    // With a piece of the one beside it
+                    const left = item.x - 36, right = item.x + item.width + 36;
+                    const at = left < contentX ? left : right > contentX + width ? right - width : contentX;
+                    contentX = Math.max(0, Math.min(at, contentWidth - width));
+                }
+                Row {
+                    id: tabRow
+                    spacing: 6
+                    Repeater {
+                        id: tabRepeater
+                        model: menu.tabs
+                        delegate: DockTab { }
+                    }
+                }
             }
 
-            Image {
-                visible: Chiaki.controllers.length > 0
-                source: "qrc:/icons/r1.svg"
-                sourceSize: Qt.size(26, 26)
+            ControllerHint {
+                id: nextHint
+                button: "R1"
                 opacity: menu.tab < menu.tabs.length - 1 ? 1 : 0.35
                 Layout.rightMargin: 6
             }
@@ -464,7 +545,7 @@ FocusScope {
             StreamMenuRow {
                 width: parent.width
                 label: qsTr("Custom quality")
-                detail: qsTr("Scaling, debanding, colour and tone mapping")
+                detail: qsTr("Scaling, debanding, color and tone mapping")
                 visible: Chiaki.window.videoPreset === ChiakiWindow.VideoPreset.Custom
                 C.GlassButton {
                     text: qsTr("Open…")
@@ -474,7 +555,7 @@ FocusScope {
             StreamMenuRow {
                 width: parent.width
                 label: qsTr("Display")
-                detail: qsTr("What your screen can show: colours, peak brightness and contrast")
+                detail: qsTr("What your screen can show: colors, peak brightness and contrast")
                 C.GlassButton {
                     text: qsTr("Open…")
                     onClicked: menu.displaySettingsRequested()
@@ -511,7 +592,7 @@ FocusScope {
             StreamMenuRow {
                 width: parent.width
                 visible: !colours.usable
-                label: qsTr("Change the colours")
+                label: qsTr("Change the colors")
                 detail: qsTr("Works with the Custom quality only. Your other custom picture settings apply too.")
                 C.GlassButton {
                     text: qsTr("Use Custom Quality")
@@ -549,7 +630,7 @@ FocusScope {
             StreamMenuRow {
                 width: parent.width
                 visible: colours.usable
-                label: qsTr("Reset colours")
+                label: qsTr("Reset colors")
                 C.GlassButton {
                     text: qsTr("Reset")
                     onClicked: {
@@ -733,8 +814,8 @@ FocusScope {
             StreamMenuRow {
                 width: parent.width
                 label: qsTr("Brightness view")
-                detail: Chiaki.window.measuresBrightness ? qsTr("Shows the picture's brightness as colours")
-                    : qsTr("Colours only; measuring nits needs Vulkan")
+                detail: Chiaki.window.measuresBrightness ? qsTr("Shows the picture's brightness as colors")
+                    : qsTr("Colors only; measuring nits needs Vulkan")
                 Choice {
                     model: [qsTr("Off"), qsTr("Heatmap"), qsTr("Highlights")]
                     value: Chiaki.window.pictureAnalysis

@@ -9,12 +9,13 @@ CheckBox {
     property bool firstInFocusChain: false
     property bool lastInFocusChain: false
     property bool sendOutput: false
+    font.pixelSize: Theme.fontCallout
     leftInset: -2
     rightInset: -8
 
     background: Rectangle {
         radius: 10
-        color: parent.visualFocus ? Theme.control : "transparent"
+        color: parent.visualFocus ? Theme.controlFocus : "transparent"
         border.width: parent.visualFocus ? 2 : 0
         border.color: Theme.accent
     }

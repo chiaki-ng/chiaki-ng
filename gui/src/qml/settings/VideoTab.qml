@@ -81,7 +81,7 @@ SettingsTab {
         }
         SettingButton {
             title: qsTr("Display settings")
-            detail: qsTr("Brightness, contrast and the colours of your screen")
+            detail: qsTr("Brightness, contrast and the colors of your screen")
             text: qsTr("Open")
             onClicked: root.showDisplaySettingsDialog()
         }

@@ -252,6 +252,9 @@ class LibraryTest : public QObject
 			QVERIFY(!ConsoleToLaunch(registered, "Den", &problem));
 			QVERIFY(problem.contains(Mac(1).ToString()) && problem.contains(Mac(2).ToString()) && !problem.contains(Mac(3).ToString()));
 			QVERIFY(!ConsoleToLaunch(registered, "Cellar", &problem));
+			// An address decides between those that share the name, and only between them
+			QCOMPARE(ConsoleToLaunch(registered, "Den", &problem, {Mac(3), Mac(2)})->GetServerMAC(), Mac(2));
+			QVERIFY(!ConsoleToLaunch(registered, "Den", &problem, {Mac(3)}));
 		}
 
 		void LaunchOptionsAreChecked()

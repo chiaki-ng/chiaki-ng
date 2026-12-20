@@ -127,6 +127,12 @@ bool AudioDevice::Uses(const QString &name) const
 	return wanted == SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(stream));
 }
 
+bool AudioDevice::Is(SDL_AudioDeviceID id) const
+{
+	QMutexLocker locker(&mutex);
+	return id && stream && SDL_GetAudioStreamDevice(stream) == id;
+}
+
 void SDLCALL AudioDevice::StreamRecorded(void *userdata, SDL_AudioStream *stream, int additional, int total)
 {
 	(void)additional;

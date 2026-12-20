@@ -6,13 +6,14 @@ import org.streetpea.chiaking
 // Waits for a console that was asked to wake.
 WaitingView {
     id: view
-    text: qsTr("Waiting for console...")
+    title: failed ? qsTr("Couldn't wake the console") : qsTr("Waking your console")
+    text: qsTr("Waiting for it to answer")
     canCancel: false
     // The session that was waiting has ended while something lay over this
     property bool ended: false
     onCancelled: {
         canCancel = false;
-        text = qsTr("Cancelling connection...");
+        text = qsTr("Cancelling");
         failTimer.start();
     }
 

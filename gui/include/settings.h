@@ -230,8 +230,10 @@ class Settings : public QObject
 	public:
 		explicit Settings(const QString &conf, QObject *parent = nullptr);
 
-		void ExportSettings(QString filepath);
-		void ImportSettings(QString filepath);
+		// False when the file couldn't be written
+		bool ExportSettings(QString filepath);
+		// False, with everything left as it was, when the file can't be read or isn't an export
+		bool ImportSettings(QString filepath);
 
 		void ExportPlaceboSettings(QString filepath);
 		void ImportPlaceboSettings(QString filepath);

@@ -618,6 +618,198 @@ class StreamSessionTest : public QObject
 			}
 		}
 
+		// A finger lifted over a menu isn't seen, nor is a mouse button let go of there
+		void FingersAreLetGoOfWhenInputIsBlocked()
+		{
+			Fixture f;
+			f.info.mouse_touch_enabled = true;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			const std::unique_ptr<QPointingDevice> screen(QTest::createTouchDevice());
+			StreamSession session(f.info);
+			QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+			session.Start();
+			QVERIFY(connected.wait(wait_ms));
+			const auto touch = [&](QEventPoint::State state, QPointF at) {
+				const QEventPoint point(1, state, at, at);
+				QTouchEvent event(state == QEventPoint::Pressed ? QEvent::TouchBegin : QEvent::TouchUpdate, screen.get(), Qt::NoModifier, {point});
+				session.HandleTouchEvent(&event, 100, 100);
+			};
+			// At the edge it is a press of the touchpad, which would keep everything blocked
+			touch(QEventPoint::Pressed, {1, 50});
+			QVERIFY(session.touch_state.state().buttons);
+			session.BlockInput(true);
+			QVERIFY(session.touch_tracker.isEmpty());
+			QCOMPARE(session.touch_state.state().buttons, 0u);
+			session.BlockInput(false);
+			QCOMPARE(int(session.input_block), 0);
+
+			touch(QEventPoint::Pressed, {50, 50});
+			QCOMPARE(session.touch_tracker.size(), 1);
+			session.ReleaseTouches();
+			QVERIFY(session.touch_tracker.isEmpty());
+
+			const auto drag = [&](QPointF at) {
+				QMouseEvent event(QEvent::MouseMove, at, at, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+				session.HandleMouseMoveEvent(&event, 100, 100);
+			};
+			drag({40, 40});
+			QVERIFY(session.mouse_touch_id >= 0);
+			session.BlockInput(true);
+			QVERIFY(session.mouse_touch_id < 0);
+			session.BlockInput(false);
+			drag({50, 50});
+			QVERIFY(session.mouse_touch_id >= 0);
+			session.ReleaseKeys();
+			QVERIFY(session.mouse_touch_id < 0);
+		}
+
+		void SoundStartsWithTheFirstDeviceWhenThereWasNone()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+			session.Start();
+			QVERIFY(connected.wait(wait_ms));
+			// No device takes this rate
+			session.InitAudio(2, 0);
+			QVERIFY(!session.audio_out.IsOpen());
+			session.audio_out_options.spec.freq = 48000;
+			SDL_Event event = {};
+			event.type = SDL_EVENT_AUDIO_DEVICE_ADDED;
+			SDL_PushEvent(&event);
+			QTRY_VERIFY_WITH_TIMEOUT(session.audio_out.IsOpen(), wait_ms);
+			QVERIFY(!session.audio_out_ring_buf.isEmpty());
+		}
+
+		// A finger or a drag that leaves the window stays at the touchpad's edge
+		void TouchesStayOnTheTouchpad()
+		{
+			Fixture f;
+			f.info.mouse_touch_enabled = true;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			const std::unique_ptr<QPointingDevice> screen(QTest::createTouchDevice());
+			StreamSession session(f.info);
+			QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+			session.Start();
+			QVERIFY(connected.wait(wait_ms));
+			const auto drag = [&](QPointF at) {
+				QMouseEvent event(QEvent::MouseMove, at, at, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+				session.HandleMouseMoveEvent(&event, 100, 100);
+				const auto touch = session.keyboard_state.state().touches[0];
+				return QPoint(touch.x, touch.y);
+			};
+			const QPoint corner = drag({100, 100});
+			QVERIFY(corner.x() > 0 && corner.y() > 0);
+			QCOMPARE(drag({250, 300}), corner);
+			QCOMPARE(drag({-50, -50}), QPoint(0, 0));
+
+			const QPointF outside(250, 300);
+			QTouchEvent event(QEvent::TouchBegin, screen.get(), Qt::NoModifier, {QEventPoint(1, QEventPoint::Pressed, outside, outside)});
+			session.HandleTouchEvent(&event, 100, 100);
+			const auto touch = session.touch_state.state().touches[0];
+			QCOMPARE(QPoint(touch.x, touch.y), corner);
+		}
+
+		// The silent driver's one device stands in for the one chosen in the settings
+		void ADeviceThatLeavesIsReplacedAndComesBack()
+		{
+			Fixture f;
+			const QString speaker = AudioDevice::Names(false).value(0), mic = AudioDevice::Names(true).value(0);
+			QVERIFY(!speaker.isEmpty() && !mic.isEmpty());
+			f.info.audio_out_device = speaker;
+			f.info.audio_in_device = mic;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			StreamSession session(f.info);
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.audio_out.IsOpen(), wait_ms);
+			QCOMPARE(session.audio_out_options.name, speaker);
+			session.InitMic(2, 48000);
+			QVERIFY(session.audio_in.IsOpen());
+
+			const auto gone = [](const AudioDevice &device) {
+				SDL_Event event = {};
+				event.type = SDL_EVENT_AUDIO_DEVICE_REMOVED;
+				event.adevice.which = SDL_GetAudioStreamDevice(device.stream);
+				SDL_PushEvent(&event);
+			};
+			const auto came = [](bool recording) {
+				SDL_Event event = {};
+				event.type = SDL_EVENT_AUDIO_DEVICE_ADDED;
+				event.adevice.recording = recording;
+				SDL_PushEvent(&event);
+			};
+			// Still listed, so it is another name that is missing from here on
+			session.audio_out_options.name = session.audio_out_device_name = "Unplugged speaker";
+			session.audio_in_device_name = "Unplugged microphone";
+			gone(session.audio_out);
+			gone(session.audio_in);
+			QTRY_COMPARE(session.audio_out_options.name, QString());
+			QVERIFY(session.audio_out.IsOpen());
+			QTRY_COMPARE(session.audio_in_options.name, QString());
+			QVERIFY(session.audio_in.IsOpen());
+
+			// Another one is none of its business
+			came(false);
+			came(true);
+			QTest::qWait(50);
+			QCOMPARE(session.audio_out_options.name, QString());
+			QCOMPARE(session.audio_in_options.name, QString());
+			session.audio_out_device_name = speaker;
+			session.audio_in_device_name = mic;
+			came(false);
+			came(true);
+			QTRY_COMPARE(session.audio_out_options.name, speaker);
+			QTRY_COMPARE(session.audio_in_options.name, mic);
+			QVERIFY(session.audio_out.IsOpen() && session.audio_in.IsOpen());
+		}
+
+		void ADualSenseThatLeavesKeepsTheHapticsOfAnother()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			auto stays = std::make_unique<VirtualPad>(0x054c, 0x0ce6);
+			auto leaves = std::make_unique<VirtualPad>(0x054c, 0x0df2);
+			if(!stays->IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(stays->Id()) && manager->GetAvailableControllers().contains(leaves->Id()));
+			manager->SetDualSenseIntensity(0x33);
+			StreamSession session(f.info);
+			// The last session's
+			QCOMPARE(int(manager->GetDualSenseIntensity()), 0);
+			QCOMPARE(session.controllers.size(), 2);
+			AudioDevice::Options options;
+			options.spec = {SDL_AUDIO_S16, 2, 48000};
+			QVERIFY(session.haptics_output.Open(options));
+			session.haptics_name = "DualSense Wireless Controller";
+			session.StopWaveform();
+			leaves.reset();
+			QTRY_COMPARE(session.controllers.size(), 1);
+			QVERIFY(session.haptics_output.IsOpen());
+
+			// This time the one that leaves had them, and the other may open its own
+			leaves = std::make_unique<VirtualPad>(0x054c, 0x0df2);
+			QTRY_COMPARE(session.controllers.size(), 2);
+			stays.reset();
+			QTRY_COMPARE(session.controllers.size(), 1);
+			QCoreApplication::processEvents();
+			const auto tried = session.haptics_retry_generation;
+			SDL_Event event = {};
+			event.type = SDL_EVENT_AUDIO_DEVICE_REMOVED;
+			event.adevice.which = SDL_GetAudioStreamDevice(session.haptics_output.stream);
+			SDL_PushEvent(&event);
+			QTRY_VERIFY(!session.haptics_output.IsOpen());
+			QVERIFY(session.haptics_retry_generation > tried + 1);
+
+			// Without any left there is nothing to play them
+			QVERIFY(session.haptics_output.Open(options));
+			leaves.reset();
+			QTRY_VERIFY(!session.haptics_output.IsOpen());
+		}
+
 		void ATimeLimitIsExplainedWithoutBeingAnError()
 		{
 			using Reason = play::ConsoleQuit::Reason;
@@ -736,6 +928,27 @@ class StreamSessionTest : public QObject
 
 			MacMicRequestCb(DENIED, NewMacMicRequest(&*session));
 			QTRY_VERIFY_WITH_TIMEOUT(!session->GetMicProblem().isEmpty(), wait_ms);
+		}
+#endif
+
+#ifdef Q_OS_MACOS
+		void AskingTwiceForTheMicrophoneTurnsItOnOnce()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.describe(Description());
+			});
+			StreamSession session(f.info);
+			session.Start();
+			for(int i = 0; i < wait_ms / 10 && session.GetMuted(); i++)
+			{
+				QTest::qWait(10);
+				MacMicRequestCb(AUTHORIZED, NewMacMicRequest(&session));
+				MacMicRequestCb(AUTHORIZED, NewMacMicRequest(&session));
+				QCoreApplication::processEvents();
+			}
+			QVERIFY(!session.GetMuted());
 		}
 #endif
 
@@ -1010,6 +1223,31 @@ class StreamSessionTest : public QObject
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() != nullptr, wait_ms);
 
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac)->is_paired_with(*f.core->PsnUser()), wait_ms);
+		}
+
+		void TheFirstSignInIsKeptAndALateOneAfterSigningOutIsNot()
+		{
+			Fixture f;
+			libchiaking::users::SavedSignIn sign_in{AccountId{9}, "someone", libchiaking::users::Npsso{"n"}};
+			const libchiaking::users::SavedSignIn::Time expiry{std::chrono::milliseconds{4102444800000}};
+			sign_in.remote_play.emplace(libchiaking::users::BearerToken{"token"}, expiry);
+			sign_in.remote_play_refresh.emplace(libchiaking::users::RemotePlayRefreshToken{"refresh"});
+
+			f.core->SignInStarts();
+			QVERIFY(f.core->credential_store.save(sign_in));
+			QCOMPARE(f.settings->GetPsnRefreshToken(), QString("refresh"));
+			QCOMPARE(f.settings->GetPsnAuthToken(), QString("token"));
+			QCOMPARE(f.settings->GetPsnAccountId(), QString(QByteArray::fromHex("0900000000000000").toBase64()));
+			QCOMPARE(f.settings->GetPsnOnlineId(), QString("someone"));
+
+			f.core->SignOut();
+			QVERIFY(f.settings->GetPsnRefreshToken().isEmpty() && f.settings->GetPsnAccountId().isEmpty());
+			QVERIFY(f.core->credential_store.save(sign_in));
+			QVERIFY(f.settings->GetPsnRefreshToken().isEmpty() && f.settings->GetPsnAccountId().isEmpty());
+
+			f.core->SignInStarts();
+			QVERIFY(f.core->credential_store.save(sign_in));
+			QCOMPARE(f.settings->GetPsnRefreshToken(), QString("refresh"));
 		}
 
 		void OnlyPlayerOnePlaysWithItsOwnValues()

@@ -288,6 +288,11 @@ void ControllerManager::HandleEvents()
 					const char *name = SDL_GetAudioDeviceName(event.adevice.which);
 					emit AudioOutputDeviceAdded(name ? QString::fromUtf8(name) : QString());
 				}
+				else
+					emit AudioInputDeviceAdded();
+				break;
+			case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+				emit AudioDeviceRemoved(event.adevice.which);
 				break;
 			case SDL_EVENT_JOYSTICK_AXIS_MOTION:
 			case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
@@ -302,7 +307,7 @@ void ControllerManager::HandleEvents()
 			case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
 			case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
 #endif
-				if(joystick_allow_background_events || is_app_active)
+				if(IsListening())
 					ControllerEvent(event);
 				break;
 		}

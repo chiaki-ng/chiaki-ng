@@ -19,7 +19,7 @@ Slider {
         z: -1
         radius: 10
         visible: parent.visualFocus
-        color: Theme.control
+        color: Theme.controlFocus
         border.width: 2
         border.color: Theme.accent
     }

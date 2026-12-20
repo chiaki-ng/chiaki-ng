@@ -9,6 +9,8 @@ Item {
     property string title
     property string detail
     property string defaultText
+    // What is wrong with what was entered
+    property string problem
     // For controls too wide to sit beside the text
     property bool below: false
     default property alias control: holder.data
@@ -60,6 +62,15 @@ Item {
             wrapMode: Text.Wrap
             font.pixelSize: Theme.fontCaption
             color: Theme.secondaryText
+        }
+        Text {
+            textFormat: Text.PlainText
+            visible: text.length > 0
+            width: parent.width
+            text: row.problem
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.fontCaption
+            color: Theme.danger
         }
     }
 

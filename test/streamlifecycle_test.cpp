@@ -68,7 +68,10 @@ class StreamLifecycleTest : public QObject
 			// Awake again before the old session had ended
 			stream.Sleep(true);
 			QVERIFY(!stream.Wake(true));
-			QCOMPARE(stream.Ended(false, true, false), Next::Again);
+			QCOMPARE(stream.Ended(false, true, false), Next::Resume);
+			// Said again before the next stream exists
+			QVERIFY(!stream.Wake(false));
+			QVERIFY(stream.StartsNow());
 			stream.Started();
 
 			// Nothing ran, so nothing comes back
@@ -83,6 +86,44 @@ class StreamLifecycleTest : public QObject
 
 			stream.Stop();
 			QVERIFY(!stream.Wake(false));
+		}
+
+		void NothingStartsRightBeforeSleeping()
+		{
+			StreamLifecycle stream;
+			// The next stream is about to start when the computer goes to sleep
+			stream.Restart();
+			QCOMPARE(stream.Ended(true, false, false), Next::Again);
+			QVERIFY(stream.StartsNow());
+			stream.Sleep(false);
+			QVERIFY(!stream.StartsNow());
+			QVERIFY(stream.Wake(false));
+			QVERIFY(stream.StartsNow());
+
+			// And again while it waits for the network
+			stream.Sleep(false);
+			QVERIFY(!stream.StartsNow());
+			QVERIFY(stream.Wake(false));
+			stream.Started();
+			QVERIFY(!stream.StartsNow());
+		}
+
+		void LeavingWaitsForTheStreamButAsksNothing()
+		{
+			StreamLifecycle stream;
+			stream.Restart();
+			stream.Leave();
+			QVERIFY(!stream.StreamsAgain());
+			QVERIFY(!stream.Restart());
+			QCOMPARE(stream.CloseRequested(true, true, OnClose::Ask), Close::Stop);
+			// Even with a failure to read
+			QCOMPARE(stream.Ended(true, true, false), Next::Quit);
+			QCOMPARE(stream.CloseRequested(false, false, OnClose::Ask), Close::Window);
+
+			StreamLifecycle stuck;
+			stuck.Leave();
+			stuck.Leave(true);
+			QCOMPARE(stuck.CloseRequested(true, true, OnClose::Ask), Close::Window);
 		}
 
 		void TheAppQuitsOnlyWhenNothingIsLeftToRead()
@@ -154,6 +195,28 @@ class StreamLifecycleTest : public QObject
 			stream.Connected(&settings);
 			QCOMPARE(settings.property("codec").toInt(), 2);
 			QVERIFY(!stream.TriesNewSettings());
+		}
+
+		void WhatThePlayerEndedDoesNotComeBackAfterSleep()
+		{
+			for(const bool rest : {true, false})
+			{
+				StreamLifecycle stream;
+				stream.SetQuitsAfterStream(true);
+				stream.Started();
+				if(rest)
+					QVERIFY(stream.CloseRequested(true, true, StreamLifecycle::OnClose::Rest) == StreamLifecycle::Close::Rest);
+				else
+					stream.Stop();
+				stream.Sleep(true);
+				QVERIFY(!stream.StreamsAgain());
+				QVERIFY(stream.Ended(true, false, false) == StreamLifecycle::Next::Quit);
+				QVERIFY(!stream.Wake(false));
+				// The next one does
+				stream.Started();
+				stream.Sleep(true);
+				QVERIFY(stream.StreamsAgain());
+			}
 		}
 
 		void ThePreviousSettingsComeBackWhenAskedForOrGivenUp()

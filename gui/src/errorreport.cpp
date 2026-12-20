@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QStringDecoder>
 
 // A verbose log can grow without end, and its end is what matters
 static constexpr qint64 most_bytes = 2 * 1024 * 1024;
@@ -50,7 +51,12 @@ QString ErrorReport::Render(const Facts &facts, const QStringList &recent, const
 			file.readLine();
 			lines.append("(only the end)");
 		}
-		QString text = QString::fromUtf8(file.readAll());
+		const QByteArray bytes = file.readAll();
+		QStringDecoder utf8(QStringDecoder::Utf8);
+		QString text = utf8(bytes);
+		// Older versions wrote logs in the system's own encoding
+		if(utf8.hasError())
+			text = QString::fromLocal8Bit(bytes);
 		if(text.endsWith('\n'))
 			text.chop(1);
 		for(const QString &line : text.split('\n'))
