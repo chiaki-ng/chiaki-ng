@@ -68,3 +68,5 @@ Please submit general issues to the [chiaki-ng GitHub](https://github.com/chiaki
 * [Joni Bimbashi](https://github.com/jonibim){target="_blank" rel="noopener"}
 * [David Rosca](https://github.com/nowrep){target="_blank" rel="noopener"}
 * [Street Pea](https://github.com/streetpea){target="_blank" rel="noopener"}
+* [xlanor](https://github.com/xlanor){target="_blank" rel="noopener"}
+* [kyogre404](https://github.com/kyogre404){target="_blank" rel="noopener"}
