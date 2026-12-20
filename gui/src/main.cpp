@@ -19,6 +19,8 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <controllermanager.h>
 #include <discoverymanager.h>
 #include <qmlmainwindow.h>
+#include "language.h"
+#include "loghistory.h"
 #include <QApplication>
 #include <QtTypes>
 #include <SDL3/SDL_main.h>
@@ -134,6 +136,7 @@ int real_main(int argc, char *argv[])
 	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking.svg"));
 #endif
 
+	LogHistory::CaptureMessages();
 	// macOS hands links over as events, which can come before anything else does
 	LinkOpener links;
 	app.installEventFilter(&links);
@@ -204,6 +207,8 @@ int real_main(int argc, char *argv[])
 		active_settings->SetVulkanStartupPending(false);
 		active_settings->Sync();
 	}
+
+	Language::Load(active_settings->GetLanguage());
 
 	if(args.length() == 1 && IsAppLink(args[0]))
 	{

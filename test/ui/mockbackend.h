@@ -3,6 +3,7 @@
 #ifndef CHIAKI_TEST_MOCKBACKEND_H
 #define CHIAKI_TEST_MOCKBACKEND_H
 
+#include "controllermapper.h"
 #include "qmlsettings.h"
 
 #include <QDateTime>
@@ -113,6 +114,30 @@ class MockQrSignIn : public QObject
 		void signedIn(const QString &online_id, const QString &account_id);
 };
 
+// What would leave the harness: the app starting itself again, and the system's dialogs
+class MockSettings : public QmlSettings
+{
+	Q_OBJECT
+
+	public:
+		using QmlSettings::QmlSettings;
+		Q_INVOKABLE bool restartApplication() { Note("restartApplication"); return false; }
+		Q_INVOKABLE void exportSettings() { Note("exportSettings"); }
+		Q_INVOKABLE void importSettings() { Note("importSettings"); }
+		Q_INVOKABLE void exportPlaceboSettings() { Note("exportPlaceboSettings"); }
+		Q_INVOKABLE void importPlaceboSettings() { Note("importPlaceboSettings"); }
+		Q_INVOKABLE QString chooseSteamBasePath() { Note("chooseSteamBasePath"); return {}; }
+
+		QStringList *calls = nullptr;
+
+	private:
+		void Note(const QString &name)
+		{
+			if(calls)
+				calls->append(name);
+		}
+};
+
 class MockBackend : public QObject
 {
 	Q_OBJECT
@@ -125,7 +150,8 @@ class MockBackend : public QObject
 	Q_PROPERTY(QVariantList hiddenHosts MEMBER hidden_hosts NOTIFY hiddenHostsChanged)
 	Q_PROPERTY(bool autoConnect MEMBER auto_connect NOTIFY autoConnectChanged)
 	Q_PROPERTY(PsnConnectState connectState MEMBER connect_state NOTIFY connectStateChanged)
-	Q_PROPERTY(QVariantList currentControllerMapping MEMBER mapping NOTIFY currentControllerMappingChanged)
+	Q_PROPERTY(quint32 controllerScanCode MEMBER controller_scan_code CONSTANT)
+	Q_PROPERTY(ControllerMapper *controllerMapper READ Mapper CONSTANT)
 	Q_PROPERTY(QString currentControllerType MEMBER controller_type NOTIFY currentControllerTypeChanged)
 	Q_PROPERTY(bool controllerMappingDefaultMapping MEMBER mapping_default NOTIFY controllerMappingDefaultMappingChanged)
 	Q_PROPERTY(bool controllerMappingInProgress MEMBER mapping_running NOTIFY controllerMappingInProgressChanged)
@@ -159,6 +185,9 @@ class MockBackend : public QObject
 		QObject *windowObject() { return &window; }
 		QObject *sessionObject() { return session; }
 		QObject *qrObject() { return &qr; }
+		ControllerMapper *Mapper() { return &mapper; }
+		// As if this controller had been chosen for mapping
+		void ChooseController(const QString &vidpid, const QString &name);
 		// Fills in consoles, a controller, invitations and trophies that exist nowhere
 		void Populate();
 		void StartSession();
@@ -180,6 +209,9 @@ class MockBackend : public QObject
 		Q_INVOKABLE void failSession() { emit sessionError("Session ended", "The console closed the connection."); }
 		Q_INVOKABLE void failRegistration();
 		Q_INVOKABLE void finishRegistration();
+		// Registered consoles that exist nowhere
+		static void AddConsoles(Settings &settings);
+		Q_INVOKABLE void openUrl(const QUrl &) { calls << "openUrl"; }
 
 		QStringList calls;
 		QmlSettings *settings;
@@ -187,11 +219,17 @@ class MockBackend : public QObject
 		MockWindow window;
 		MockQrSignIn qr;
 		MockSession *session = nullptr;
-		QVariantList controllers, hosts, hidden_hosts, mapping, invitations;
+		QVariantList controllers, hosts, hidden_hosts, invitations;
 		QVariantMap recently_played, account_details, addresses;
 		QJSValue registration;
 		QString controller_type;
 		bool trophies_fail = false;
+		ControllerMapper mapper;
+		// What was saved for each controller
+		QHash<QString, ControllerInputs> saved_mappings;
+		QString mapped_controller;
+		// As in qmlcontroller.h
+		quint32 controller_scan_code = 0x7fff0000;
 		bool discovery = true, auto_connect = false, mapping_default = true, mapping_running = false, mapping_altered = false, stick_mapping = false, psn_pages = false;
 		int unread = 0;
 		PsnConnectState connect_state{};
@@ -201,7 +239,7 @@ class MockBackend : public QObject
 		Q_INVOKABLE void addManualHost(const QString &mac, const QString &address) { calls << QStringLiteral("addManualHost(%1,%2)").arg(mac, address) << "addManualHost"; }
 		Q_INVOKABLE void stopRegistration() { calls << "stopRegistration"; }
 		Q_INVOKABLE void hideHost(const QString &mac_string, const QString &host_nickname) { calls << "hideHost"; }
-		Q_INVOKABLE void unhideHost(const QString &mac_string) { calls << "unhideHost"; }
+		Q_INVOKABLE void unhideHost(const QString &mac_string) ;
 		Q_INVOKABLE bool registerHost(const QString &host, const QString &psn_id, const QString &pin, const QString &cpin, bool broadcast, int target, const QJSValue &callback) { calls << QStringLiteral("registerHost(%1)").arg(target) << "registerHost"; registration = callback; return true; }
 		Q_INVOKABLE void connectToHost(const QString &id, bool over_internet = false) { calls << QStringLiteral("connectToHost(%1,%2)").arg(id).arg(over_internet) << "connectToHost"; }
 		Q_INVOKABLE void streamConsole(const QString &mac, const QString &route = QString()) { calls << "streamConsole"; }
@@ -223,11 +261,8 @@ class MockBackend : public QObject
 		Q_INVOKABLE void refreshPsnToken() { calls << "refreshPsnToken"; }
 		Q_INVOKABLE void beginControllerMapping(bool reset_mapping) { calls << "beginControllerMapping"; }
 		Q_INVOKABLE void creatingControllerMapping(bool creating_controller_mapping) { calls << "creatingControllerMapping"; }
-		Q_INVOKABLE void updateButton(int chiaki_button, QString physical_button, int new_index) { calls << "updateButton"; }
-		Q_INVOKABLE void controllerMappingSelectButton() { calls << "controllerMappingSelectButton"; }
-		Q_INVOKABLE void controllerMappingReset() { calls << "controllerMappingReset"; }
-		Q_INVOKABLE void controllerMappingQuit() { calls << "controllerMappingQuit"; }
-		Q_INVOKABLE void controllerMappingButtonQuit() { calls << "controllerMappingButtonQuit"; }
+		Q_INVOKABLE void controllerMappingReset() ;
+		Q_INVOKABLE void controllerMappingQuit() ;
 		Q_INVOKABLE void controllerMappingApply() { calls << "controllerMappingApply"; }
 		Q_INVOKABLE void autoRegister() { calls << "autoRegister"; }
 		Q_INVOKABLE void startQrSignIn() { calls << "startQrSignIn"; }
@@ -249,7 +284,7 @@ class MockBackend : public QObject
 		Q_INVOKABLE void loadTitleTrophies(int index);
 		Q_INVOKABLE void listAccountConsoles(bool ps5);
 		Q_INVOKABLE bool registerAccountConsole(const QString &duid, const QString &name, bool ps5, const QJSValue &callback) { calls << "registerAccountConsole"; registration = callback; return true; }
-		Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir) { calls << "createSteamShortcut"; }
+		Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir) { calls << "createSteamShortcut"; callback.call({"Added", true, true}); }
 		Q_INVOKABLE void setWebEngineHints(QObject *profile) { calls << "setWebEngineHints"; }
 		Q_INVOKABLE void clearCookies(QObject *profile) { calls << "clearCookies"; }
 
@@ -258,11 +293,9 @@ class MockBackend : public QObject
 		void showPsnView();
 		void connectStateChanged();
 		void controllersChanged();
-		void currentControllerMappingChanged();
 		void currentControllerTypeChanged();
 		void controllerMappingInProgressChanged();
 		void controllerMappingDefaultMappingChanged();
-		void controllerMappingButtonSelected(QString button);
 		void controllerMappingAlteredChanged();
 		void controllerMappingSteamControllerSelected();
 		void enableAnalogStickMappingChanged();

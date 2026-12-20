@@ -19,6 +19,11 @@ find_package(Qt6 REQUIRED COMPONENTS Gui Quick)
 chiaki_test(chiaki-dualsensewave-test dualsensewave_test.cpp ../gui/src/dualsensewave.cpp)
 chiaki_test(chiaki-haptics-test haptics_test.cpp ../gui/src/hapticrumble.cpp)
 chiaki_test(chiaki-stickinput-test stickinput_test.cpp ../gui/src/stickinput.cpp ../gui/src/hidkeyboard.cpp ../gui/src/chiakitypes.cpp)
+chiaki_test(chiaki-controllermapper-test controllermapper_test.cpp ../gui/src/controllermapper.cpp ../gui/src/controllerartwork.cpp
+	../gui/src/chiakitypes.cpp ../gui/include/controllermapper.h)
+chiaki_test(chiaki-controllerpreferences-test controllerpreferences_test.cpp ../gui/src/controllerpreferences.cpp)
+chiaki_test(chiaki-logredactor-test logredactor_test.cpp ../gui/src/logredactor.cpp ../gui/src/loghistory.cpp ../gui/src/errorreport.cpp)
+chiaki_test(chiaki-hapticroute-test hapticroute_test.cpp ../gui/src/hapticroute.cpp)
 chiaki_test(chiaki-lightmeter-test lightmeter_test.cpp ../gui/src/lightmeter.cpp)
 target_link_libraries(chiaki-lightmeter-test PkgConfig::LIBPLACEBO)
 chiaki_test(chiaki-qrprovider-test qrprovider_test.cpp ../gui/src/qmlqrprovider.cpp)
@@ -36,6 +41,12 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/controllermanager.cpp
 	../gui/src/hapticrumble.cpp
 	../gui/src/audiodevice.cpp
+	../gui/src/controllerartwork.cpp
+	../gui/src/controllermapper.cpp
+	../gui/src/controllerpreferences.cpp
+	../gui/src/loghistory.cpp
+	../gui/src/logredactor.cpp
+	../gui/src/privatedetails.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/src/corelibrary.cpp
 	../gui/src/corestores.cpp
@@ -44,9 +55,11 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/settings.cpp
 	../gui/src/hidkeyboard.cpp
 	../gui/src/stickinput.cpp
+	../gui/src/hapticroute.cpp
 	../gui/src/streamsession.cpp
 	../gui/src/videodecoder.cpp
 	../gui/include/controllermanager.h
+	../gui/include/controllermapper.h
 	../gui/include/corelibrary.h
 	../gui/include/settings.h
 	../gui/include/streamsession.h)
@@ -68,6 +81,10 @@ chiaki_test(chiaki-sdl-test sdl_test.cpp
 	../gui/src/audiodevice.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp
+	../gui/src/controllermapper.cpp
+	../gui/include/controllermapper.h
+	../gui/src/controllerartwork.cpp
+	../gui/src/controllerpreferences.cpp
 	../gui/src/hapticrumble.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/include/controllermanager.h)
@@ -85,6 +102,7 @@ chiaki_test(chiaki-library-test library_test.cpp
 	../gui/src/host.cpp
 	../gui/src/launchrequest.cpp
 	../gui/src/linkserver.cpp
+	../gui/src/controllerpreferences.cpp
 	../gui/src/settings.cpp
 	../gui/include/consolewait.h
 	../gui/include/launchrequest.h
@@ -92,6 +110,20 @@ chiaki_test(chiaki-library-test library_test.cpp
 	../gui/include/settings.h)
 target_compile_definitions(chiaki-library-test PRIVATE TROPHY_ARRANGEMENT="${CMAKE_CURRENT_SOURCE_DIR}/../gui/src/qml/TrophyArrangement.js" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 target_link_libraries(chiaki-library-test Qt::Gui Qt::Network Qt::Qml FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3)
+
+# The app's controllers with ones that SDL makes up
+chiaki_test(chiaki-controller-test controller_test.cpp ../gui/src/chiakitypes.cpp ../gui/src/controllermanager.cpp
+	../gui/src/controllermapper.cpp ../gui/src/controllerartwork.cpp ../gui/src/controllerpreferences.cpp ../gui/src/dualsensewave.cpp ../gui/src/hapticrumble.cpp
+	../gui/include/controllermanager.h ../gui/include/controllermapper.h)
+target_link_libraries(chiaki-controller-test SDL3::SDL3)
+target_compile_definitions(chiaki-controller-test PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+
+chiaki_test(chiaki-qmllogs-test qmllogs_test.cpp ../gui/src/qmllogs.cpp ../gui/src/privatedetails.cpp ../gui/src/logredactor.cpp
+	../gui/src/loghistory.cpp ../gui/src/errorreport.cpp ../gui/src/sessionlog.cpp ../gui/src/settings.cpp ../gui/src/controllerpreferences.cpp
+	../gui/src/host.cpp ../gui/src/chiakitypes.cpp ../gui/src/corestores.cpp ../gui/include/qmllogs.h ../gui/include/settings.h)
+target_link_libraries(chiaki-qmllogs-test Qt::Gui SDL3::SDL3)
+target_compile_definitions(chiaki-qmllogs-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+set_tests_properties(chiaki-qmllogs-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # The app's real screens with a stand-in backend, driven with controller keys
 find_package(Qt6 REQUIRED COMPONENTS Concurrent Qml QuickControls2 Svg Widgets)
@@ -106,6 +138,15 @@ add_executable(chiaki-ui-harness
 	../gui/src/controllermanager.cpp
 	../gui/src/hapticrumble.cpp
 	../gui/src/audiodevice.cpp
+	../gui/src/controllerartwork.cpp
+	../gui/src/controllermapper.cpp
+	../gui/src/controllerpreferences.cpp
+	../gui/src/errorreport.cpp
+	../gui/src/language.cpp
+	../gui/src/loghistory.cpp
+	../gui/src/logredactor.cpp
+	../gui/src/privatedetails.cpp
+	../gui/src/qmllogs.cpp
 	../gui/src/dualsensewave.cpp
 	../gui/src/corelibrary.cpp
 	../gui/src/corestores.cpp
@@ -116,7 +157,9 @@ add_executable(chiaki-ui-harness
 	../gui/src/sessionlog.cpp
 	../gui/src/settings.cpp
 	../gui/include/controllermanager.h
+	../gui/include/controllermapper.h
 	../gui/include/corelibrary.h
+	../gui/include/qmllogs.h
 	../gui/include/qmlsettings.h
 	../gui/include/settings.h
 	../gui/src/qml/qml.qrc
@@ -131,3 +174,16 @@ target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Q
 add_test(NAME chiaki-ui-navigation COMMAND ${CMAKE_COMMAND} -DHARNESS=$<TARGET_FILE:chiaki-ui-harness>
 	-DPATHS=${CMAKE_CURRENT_SOURCE_DIR}/ui/navigation.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/ui/run_navigation.cmake)
 set_tests_properties(chiaki-ui-navigation PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no graphics")
+
+# A catalogue only this test uses, to see that one is built, found and loaded
+find_package(Qt6 QUIET COMPONENTS LinguistTools)
+if(Qt6LinguistTools_FOUND)
+	chiaki_test(chiaki-language-test language_test.cpp ../gui/src/language.cpp ../gui/src/chiakitypes.cpp ../gui/src/corestores.cpp
+		../gui/src/host.cpp ../gui/src/settings.cpp ../gui/src/controllerpreferences.cpp ../gui/include/settings.h)
+	target_link_libraries(chiaki-language-test Qt::Gui SDL3::SDL3)
+	target_compile_definitions(chiaki-language-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+	qt6_add_lrelease(TS_FILES translations/chiaki-ng_de.ts translations/chiaki-ng_pt_BR.ts QM_FILES_OUTPUT_VARIABLE language_test_files)
+	qt6_add_resources(chiaki-language-test language_test_files PREFIX "/test" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${language_test_files})
+	# So that the language setting has something to choose
+	qt6_add_resources(chiaki-ui-harness ui_languages PREFIX "/i18n" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${language_test_files})
+endif()

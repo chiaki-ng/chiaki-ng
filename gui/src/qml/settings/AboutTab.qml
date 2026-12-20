@@ -1,0 +1,108 @@
+import QtQuick
+
+import org.streetpea.chiaking
+
+SettingsTab {
+    Row {
+        spacing: 24
+        Image {
+            width: 110
+            height: 110
+            sourceSize: Qt.size(220, 220)
+            fillMode: Image.PreserveAspectFit
+            source: "qrc:/icons/chiaking-logo-white.svg"
+        }
+        Column {
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+            Text {
+                text: "chiaki-ng"
+                font.pixelSize: Theme.fontHeadline
+                font.weight: Font.DemiBold
+                color: Theme.text
+            }
+            Text {
+                text: qsTr("Version %1").arg(Qt.application.version)
+                font.pixelSize: Theme.fontBody
+                color: Theme.secondaryText
+            }
+            Text {
+                text: qsTr("by Street Pea and the contributors to chiaki-ng. Fork of Chiaki by Florian Märkl")
+                font.pixelSize: Theme.fontCallout
+                color: Theme.secondaryText
+            }
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("Help and News")
+
+        Repeater {
+            model: [
+                {title: qsTr("GitHub"), detail: qsTr("The chiaki-ng project"), text: qsTr("Open GitHub"), url: "https://github.com/chiaki-ng"},
+                {title: qsTr("Discord"), detail: qsTr("Help, testing builds and release news"), text: qsTr("Join the Discord"), url: "https://discord.gg/tAMbRuwXDH"},
+                {title: "Street Pea", detail: qsTr("The maintainer of chiaki-ng"), text: qsTr("Open Profile"), url: "https://github.com/streetpea"},
+                {title: qsTr("Contributors"), detail: qsTr("Everyone who wrote a part of chiaki-ng"), text: qsTr("Show on GitHub"), url: "https://github.com/chiaki-ng/chiaki-ng/graphs/contributors"},
+                {title: qsTr("Contact"), detail: qsTr("We prefer Discord"), text: qsTr("Send an email"), url: "mailto:streetpea@proton.me"}
+            ]
+            SettingButton {
+                required property var modelData
+                title: modelData.title
+                detail: modelData.detail
+                text: modelData.text
+                onClicked: Qt.openUrlExternally(modelData.url)
+            }
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("Thanks to the Following Affiliated Projects")
+        detail: qsTr("They collaborated on chiaki-ng, without whom this would not have been possible.")
+
+        Repeater {
+            model: [
+                {name: "Chiaki", author: "thestr4ng3r", url: "https://git.sr.ht/~thestr4ng3r/chiaki"},
+                {name: "Pylux", author: "Forward Technologies LLC", url: "https://github.com/ForWard-Technologies-LLC/Pylux"},
+                {name: "Pxplay", author: "grill2010", url: "https://streamingdv.github.io/pxplay/"},
+                {name: "akira", author: "xlanor", url: "https://github.com/chiaki-ng/akira"}
+            ]
+            SettingButton {
+                required property var modelData
+                title: modelData.name
+                detail: qsTr("by %1").arg(modelData.author)
+                text: qsTr("Open")
+                onClicked: Qt.openUrlExternally(modelData.url)
+            }
+        }
+        SettingRow {
+            title: "Chiaki-TV"
+            detail: qsTr("by %1").arg("TechAntoHere") + " " + qsTr("(to be released)")
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("Pictures")
+
+        SettingButton {
+            title: qsTr("Controller drawings by Zacksly")
+            detail: qsTr("Under CC BY 3.0, cropped and scaled for chiaki-ng")
+            text: qsTr("Open")
+            onClicked: Qt.openUrlExternally("https://zacksly.itch.io")
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("License and Privacy")
+
+        SettingButton {
+            title: qsTr("GNU Affero General Public License, version 3")
+            detail: qsTr("chiaki-ng is free and open source software developed by hobbyists and enthusiasts, with several exclusions to the license. It comes without any warranty. See GitHub for more.")
+            text: qsTr("Read")
+            onClicked: Qt.openUrlExternally("https://www.gnu.org/licenses/agpl-3.0.html")
+        }
+        SettingRow {
+            title: qsTr("Privacy")
+            detail: qsTr("chiaki-ng's developers collect nothing. Your account and consoles stay on this device and are sent only to PlayStation's servers and your own consoles.")
+        }
+    }
+}

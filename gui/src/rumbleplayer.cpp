@@ -80,13 +80,14 @@ bool RumblePlayer::PlayOn(const Target &target, int64_t now)
 		return output.hd_unsilenced;
 	}
 
-	const bool hd = target.haptics && !output.hd_refused && controller->HasHDRumble() && output.mix.Console(now, 1.0f).Off();
+	const bool hd = target.haptics && !output.hd_refused && controller->HasHDRumble() && output.mix.Console(now, target.rumble).Off();
 	RumbleSides sides;
 	bool haptics_playing = false;
 	if(target.haptics)
 	{
 		QMutexLocker locker(&haptics_mutex);
-		sides = hd ? haptics.Curved(now, scale) : haptics.Linear(now, scale);
+		const float own = scale * target.haptic_rumble;
+		sides = hd ? haptics.Curved(now, own) : haptics.Linear(now, own);
 		haptics_playing = haptics.Playing(now);
 	}
 	if(hd)
@@ -106,7 +107,7 @@ bool RumblePlayer::PlayOn(const Target &target, int64_t now)
 
 	const bool console_waiting = !output.mix.Console(now, 1.0f).Off();
 	RumbleLevel level;
-	if(output.mix.Next(now, scale, level))
+	if(output.mix.Next(now, scale * target.rumble, level))
 	{
 		if(!level.Off())
 			emit MotorsStarting(target.id);

@@ -36,6 +36,7 @@
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "dualsensewave.h"
+#include "hapticroute.h"
 #include "settings.h"
 
 #include <QObject>
@@ -90,6 +91,8 @@ class SdeckHapticsWorker;
 		QString audio_in_device;
 		uint32_t log_level_mask;
 		bool log_sanitize = true;
+		// Knows the names and keys in the settings
+		LogRedactor log_redactor = LogRedactor::Shared();
 		QString log_file;
 		ChiakiTarget target;
 		QString host;
@@ -115,6 +118,8 @@ class SdeckHapticsWorker;
 		bool console_text_here = false;
 		bool audio_3d = false;
 		StickOptions stick_options;
+		QMap<QString, ControllerPreferences> controller_preferences;
+		QString player_one_controller;
 		int light_bar_color = -1;
 		// Keys reach a PS5 as a keyboard's own
 		bool keyboard_types = false;
@@ -177,6 +182,7 @@ enum class PsnFailure { None, ConsoleUnreachable, NoRoute, Other };
 class StreamSession : public QObject, private libchiaking::media::MediaSink, private libchiaking::play::SessionEvents
 {
 	friend class StreamSessionPrivate;
+	friend class StreamSessionTest;
 
 	Q_OBJECT
 	Q_PROPERTY(QString host READ GetHost CONSTANT)
@@ -286,6 +292,12 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool keyboard_types = false;
 		HidKeyboard typed_keys;
 		bool audio_3d = false;
+		QMap<QString, ControllerPreferences> controller_preferences;
+		QString player_one_controller;
+		QMap<int, ControllerTuning> tunings;
+		QSet<int> playing;
+		// Read where the console's haptics arrive
+		std::atomic<float> haptic_gain = 1;
 		StickOptions stick_options;
 		int light_bar_color = -1;
 		QString connection_notice;
@@ -374,6 +386,14 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		// Every controller's input in one, with what their right sticks stand in for
 		ChiakiControllerState ControllersState();
 		void ApplyLightBar(Controller *controller);
+		// Each controller's settings and whether it plays, once the connected ones are known
+		void UpdateTunings();
+		// For the controller that plays the console's haptics itself
+		void UpdateHapticGain();
+		bool DualSensePlays() const;
+		// Every connected DualSense, to tell where the haptics go
+		QList<HapticRoute::Pad> HapticPads() const;
+		bool Plays(int controller_id) const { return playing.contains(controller_id); }
 		void SendTypedKeys();
 		void SetConnectionNotice(const QString &notice);
 		void UpdateConnectionDetails(const libchiaking::play::Statistics &statistics);

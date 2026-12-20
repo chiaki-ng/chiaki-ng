@@ -4,6 +4,7 @@
 #define CHIAKI_SESSIONLOG_H
 
 #include "chiakitypes.h"
+#include "logredactor.h"
 
 #include <QString>
 #include <QDir>
@@ -24,11 +25,13 @@ class SessionLog
 		QMutex file_mutex;
 		QAtomicInteger<bool> shutdown;
 		bool sanitize;
+		const LogRedactor redactor;
 
 		void Log(ChiakiLogLevel level, const char *msg);
 
 	public:
-		SessionLog(StreamSession *session, uint32_t level_mask, const QString &filename, bool sanitize);
+		SessionLog(StreamSession *session, uint32_t level_mask, const QString &filename, bool sanitize,
+			const LogRedactor &redactor = LogRedactor::Shared());
 		~SessionLog();
 
 		ChiakiLog *GetChiakiLog()	{ return &log; }

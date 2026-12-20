@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/">
     <file>qtquickcontrols2.conf</file>
+    <file>LogView.qml</file>
     <file>Main.qml</file>
     <file>MainView.qml</file>
     <file>StreamView.qml</file>
@@ -12,6 +13,30 @@
     <file>RegistDialog.qml</file>
     <file>SteamShortcutDialog.qml</file>
     <file>SettingsDialog.qml</file>
+    <file>settings/AboutTab.qml</file>
+    <file>settings/AudioTab.qml</file>
+    <file>settings/CaptureDialog.qml</file>
+    <file>settings/ConfigTab.qml</file>
+    <file>settings/ConsolesTab.qml</file>
+    <file>settings/ControllersTab.qml</file>
+    <file>settings/GeneralTab.qml</file>
+    <file>settings/KeysTab.qml</file>
+    <file>settings/RemoteTab.qml</file>
+    <file>settings/RowButton.qml</file>
+    <file>settings/SettingButton.qml</file>
+    <file>settings/SettingCheck.qml</file>
+    <file>settings/SettingCombo.qml</file>
+    <file>settings/KeptRows.qml</file>
+    <file>settings/SettingNumber.qml</file>
+    <file>settings/SettingRow.qml</file>
+    <file>settings/SettingSlider.qml</file>
+    <file>settings/SettingText.qml</file>
+    <file>settings/SettingsSection.qml</file>
+    <file>settings/SettingsTab.qml</file>
+    <file>settings/ShortcutRow.qml</file>
+    <file>settings/StreamSection.qml</file>
+    <file>settings/StreamTab.qml</file>
+    <file>settings/VideoTab.qml</file>
     <file>DisplaySettingsDialog.qml</file>
     <file>PlaceboSettingsDialog.qml</file>
     <file>PlaceboColorMappingDialog.qml</file>
@@ -20,6 +45,9 @@
     <file>PSNLoginDialog.qml</file>
     <file>PSNTokenDialog.qml</file>
     <file>ControllerMappingDialog.qml</file>
+    <file>ControllerSettingsDialog.qml</file>
+    <file>MappingChip.qml</file>
+    <file>ButtonGlyph.qml</file>
     <file>AutoConnectView.qml</file>
     <file>PsnView.qml</file>
     <file>Theme.qml</file>

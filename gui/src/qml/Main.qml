@@ -213,6 +213,32 @@ Item {
     }
 
 
+    // Once the pages have stopped moving: the one that comes forward takes the focus from any dialog
+    function askForPsn() {
+        if (stack.busy) {
+            psnQuestion.waiting = true;
+            return;
+        }
+        if (!Chiaki.settings.remotePlayAsk)
+            return;
+        if (!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
+            showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, go to Remote in the settings.)"), true, () => showSignIn(false));
+        else
+            Chiaki.settings.remotePlayAsk = false;
+    }
+
+    Connections {
+        id: psnQuestion
+        property bool waiting: false
+        target: stack
+        function onBusyChanged() {
+            if (waiting && !stack.busy) {
+                waiting = false;
+                Qt.callLater(root.askForPsn);
+            }
+        }
+    }
+
     function showRegistDialog(host, ps5) {
         stack.push(registDialogComponent, {host: host, ps5: ps5});
     }
@@ -251,6 +277,10 @@ Item {
         }
         else
             stack.push(placeboColorMappingDialogComponent);
+    }
+
+    function showLogView() {
+        stack.push(logViewComponent);
     }
 
     function showProfileDialog() {
@@ -302,6 +332,10 @@ Item {
     // Signing in starts with a QR code; the web browser is offered from there
     function showSignIn(expired) {
         stack.push(signInComponent, {expired: !!expired});
+    }
+
+    function showControllerSettingsDialog(vidpid, model) {
+        stack.push(controllerSettingsDialogComponent, {vidpid: vidpid, model: model});
     }
 
     function showControllerMappingDialog() {
@@ -658,6 +692,16 @@ Item {
     Component {
         id: profileDialogComponent
         ProfileDialog { }
+    }
+
+    Component {
+        id: logViewComponent
+        LogView { }
+    }
+
+    Component {
+        id: controllerSettingsDialogComponent
+        ControllerSettingsDialog { }
     }
 
     Component {

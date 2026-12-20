@@ -2,6 +2,7 @@
 
 #include "streamsession.h"
 #include "corelibrary.h"
+#include "controllermapper.h"
 #include <functional>
 #include <memory>
 #include <set>
@@ -91,7 +92,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(QVariantList hiddenHosts READ hiddenHosts NOTIFY hiddenHostsChanged)
     Q_PROPERTY(bool autoConnect READ autoConnect NOTIFY autoConnectChanged)
     Q_PROPERTY(PsnConnectState connectState READ connectState WRITE setConnectState NOTIFY connectStateChanged)
-    Q_PROPERTY(QVariantList currentControllerMapping READ currentControllerMapping NOTIFY currentControllerMappingChanged)
+    Q_PROPERTY(quint32 controllerScanCode READ controllerScanCode CONSTANT)
+    Q_PROPERTY(ControllerMapper* controllerMapper READ controllerMapper CONSTANT)
     Q_PROPERTY(QString currentControllerType READ currentControllerType NOTIFY currentControllerTypeChanged)
     Q_PROPERTY(bool controllerMappingDefaultMapping READ controllerMappingDefaultMapping NOTIFY controllerMappingDefaultMappingChanged)
     Q_PROPERTY(bool controllerMappingInProgress READ controllerMappingInProgress NOTIFY controllerMappingInProgressChanged)
@@ -149,11 +151,15 @@ public:
 
     QVariantList hiddenHosts() const;
 
-    QVariantList currentControllerMapping() const;
+    quint32 controllerScanCode() const { return controller_scan_code; }
+    ControllerMapper *controllerMapper() { return &controller_mapper; }
 
     QString currentControllerType() const { return controller_mapping_controller_type; }
 
     void controllerMappingChangeButton(QString button);
+    void controllerMappingEdited();
+    void controllerMappingSave();
+    void restoreOriginalControllerMapping();
 
     void controllerMappingUpdate(Controller *controller);
 
@@ -237,11 +243,8 @@ public:
     Q_INVOKABLE void refreshPsnToken();
     Q_INVOKABLE void beginControllerMapping(bool reset_mapping);
     Q_INVOKABLE void creatingControllerMapping(bool creating_controller_mapping);
-    Q_INVOKABLE void updateButton(int chiaki_button, QString physical_button, int new_index);
-    Q_INVOKABLE void controllerMappingSelectButton();
     Q_INVOKABLE void controllerMappingReset();
     Q_INVOKABLE void controllerMappingQuit();
-    Q_INVOKABLE void controllerMappingButtonQuit();
     Q_INVOKABLE void controllerMappingApply();
     Q_INVOKABLE void autoRegister();
     // Starts signing in to PSN with a QR code, shown through qrSignIn
@@ -291,11 +294,9 @@ signals:
     void showPsnView();
     void connectStateChanged();
     void controllersChanged();
-    void currentControllerMappingChanged();
     void currentControllerTypeChanged();
     void controllerMappingInProgressChanged();
     void controllerMappingDefaultMappingChanged();
-    void controllerMappingButtonSelected(QString button);
     void controllerMappingAlteredChanged();
     void controllerMappingSteamControllerSelected();
     void enableAnalogStickMappingChanged();
@@ -477,8 +478,9 @@ private:
     QString controller_mapping_controller_vid_pid = "";
     QString controller_mapping_controller_type = "";
     QMap<QString, QStringList> controller_mapping_controller_mappings = {};
+    bool controller_mapping_swapped = false;
     QMap<QString, QStringList> controller_mapping_applied_controller_mappings = {};
-    QMap<QString, QString> controller_mapping_physical_button_mappings = {};
+    ControllerMapper controller_mapper;
     QMap<QString, QString> controller_mapping_original_controller_mappings = {};
     bool controller_mapping_reset_requested = false;
     bool controller_mapping_in_progress = false;

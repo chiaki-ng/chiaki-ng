@@ -1,6 +1,7 @@
 #pragma once
 
 #include "settings.h"
+#include "qmllogs.h"
 
 class QmlSettings : public QObject
 {
@@ -34,6 +35,11 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool audio3d READ audio3d WRITE setAudio3d NOTIFY audio3dChanged)
     Q_PROPERTY(int stickDeadZone READ stickDeadZone WRITE setStickDeadZone NOTIFY stickDeadZoneChanged)
     Q_PROPERTY(bool invertRightStick READ invertRightStick WRITE setInvertRightStick NOTIFY invertRightStickChanged)
+    Q_PROPERTY(QmlLogs *logs READ logs CONSTANT)
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
+    Q_PROPERTY(QVariantList languages READ languages CONSTANT)
+    Q_PROPERTY(QString playerOneController READ playerOneController WRITE setPlayerOneController NOTIFY controllerPreferencesChanged)
+    Q_PROPERTY(QVariantList savedControllers READ savedControllers NOTIFY controllerPreferencesChanged)
     Q_PROPERTY(bool swapSticks READ swapSticks WRITE setSwapSticks NOTIFY swapSticksChanged)
     Q_PROPERTY(int lightBarColor READ lightBarColor WRITE setLightBarColor NOTIFY lightBarColorChanged)
     Q_PROPERTY(bool reconnectAfterDrop READ reconnectAfterDrop WRITE setReconnectAfterDrop NOTIFY reconnectAfterDropChanged)
@@ -207,6 +213,20 @@ public:
 
     bool invertRightStick() const;
     void setInvertRightStick(bool value);
+
+    QString language() const { return settings->GetLanguage(); }
+    void setLanguage(const QString &language);
+    // The translations there are, each with its code and name. Empty while the app has only English.
+    QVariantList languages() const;
+    QmlLogs *logs() { return &qml_logs; }
+    QString playerOneController() const { return settings->GetPlayerOneController(); }
+    void setPlayerOneController(const QString &vidpid);
+    // The controllers with settings of their own, each with its vidpid
+    QVariantList savedControllers() const;
+    // What is set for one controller; what is missing goes by the setting for all of them
+    Q_INVOKABLE QVariantMap controllerPreferences(const QString &vidpid) const { return settings->GetControllerPreferences(vidpid); }
+    Q_INVOKABLE void setControllerPreference(const QString &vidpid, const QString &key, const QVariant &value);
+    Q_INVOKABLE void clearControllerPreferences(const QString &vidpid);
 
     bool swapSticks() const;
     void setSwapSticks(bool value);
@@ -702,6 +722,8 @@ signals:
     void stickDeadZoneChanged();
     void invertRightStickChanged();
     void swapSticksChanged();
+    void controllerPreferencesChanged();
+    void languageChanged();
     void lightBarColorChanged();
     void reconnectAfterDropChanged();
     void detailedStreamStatsChanged();
@@ -840,6 +862,7 @@ signals:
 
 private:
     Settings *settings = {};
+    QmlLogs qml_logs;
     QStringList audio_in_devices;
     QStringList audio_out_devices;
 };

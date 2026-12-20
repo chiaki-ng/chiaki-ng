@@ -7,7 +7,8 @@ import org.streetpea.chiaking
 
 import "controls" as C
 
-Item {
+// A scope of its own, so that its keys still work when the focused control goes away
+FocusScope {
     id: dialog
     property alias header: headerLabel.text
     property alias title: titleLabel.text
@@ -15,6 +16,9 @@ Item {
     property alias buttonEnabled: okButton.enabled
     property alias buttonVisible: okButton.visible
     property Item restoreFocusItem
+    property bool entered: false
+    // Finds a place for the focus when the control that had it is gone
+    property var recover: null
     default property Item mainItem: null
 
     signal accepted()
@@ -36,7 +40,12 @@ Item {
     }
 
     StackView.onActivated: {
-        if (!restoreFocusItem) {
+        const again = entered;
+        entered = true;
+        if (!restoreFocusItem && again && recover) {
+            dialog.forceActiveFocus(Qt.TabFocusReason);
+            recover();
+        } else if (!restoreFocusItem) {
             // The chain goes on into the page behind when nothing here shows yet
             let item = mainItem.nextItemInFocusChain();
             let inside = item;
@@ -96,8 +105,8 @@ Item {
                 Layout.fillWidth: true
                 spacing: 2
                 Label {
-                    id: titleLabel
                     textFormat: Text.PlainText
+                    id: titleLabel
                     Layout.fillWidth: true
                     font.pixelSize: 30
                     font.weight: Font.DemiBold
@@ -105,8 +114,8 @@ Item {
                     elide: Text.ElideRight
                 }
                 Label {
-                    id: headerLabel
                     textFormat: Text.PlainText
+                    id: headerLabel
                     Layout.fillWidth: true
                     visible: text.length > 0
                     font.pixelSize: Theme.fontCallout

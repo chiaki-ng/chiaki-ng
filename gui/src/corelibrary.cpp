@@ -338,35 +338,35 @@ static QString WakeRefusalString(consoles::WakeRefusal refusal)
 	switch(refusal)
 	{
 		case consoles::WakeRefusal::not_paired:
-			return "The console is not paired with this account";
+			return QCoreApplication::translate("Wake", "The console is not paired with this account");
 		case consoles::WakeRefusal::no_address:
-			return "The console's address is not known";
+			return QCoreApplication::translate("Wake", "The console's address is not known");
 		case consoles::WakeRefusal::network:
-			return "The network refused the packet";
+			return QCoreApplication::translate("Wake", "The network refused the packet");
 		case consoles::WakeRefusal::not_found:
-			return "The console could not be found";
+			return QCoreApplication::translate("Wake", "The console could not be found");
 		case consoles::WakeRefusal::still_in_rest_mode:
-			return "The console stayed in rest mode";
+			return QCoreApplication::translate("Wake", "The console stayed in rest mode");
 		case consoles::WakeRefusal::cancelled:
-			return "Cancelled";
+			return QCoreApplication::translate("Wake", "Cancelled");
 		case consoles::WakeRefusal::forgotten:
-			return "The console has been deleted";
+			return QCoreApplication::translate("Wake", "The console has been deleted");
 	}
-	return "Unknown error";
+	return QCoreApplication::translate("Wake", "Unknown error");
 }
 
 QString CoreLibrary::Wake(consoles::Console &console, const QString &host)
 {
 	const auto user = PlayerOf(console);
 	if(!user)
-		return "The console is not registered";
+		return QCoreApplication::translate("Wake", "The console is not registered");
 	auto address = consoles::Host::create(host.toStdString(), console.generation());
 	if(!address)
-		return "Invalid address";
+		return QCoreApplication::translate("Wake", "Invalid address");
 	if(console.last_address() != address.value() && !console.moved_to(std::move(address.value())))
-		return "Could not save the console's address";
+		return QCoreApplication::translate("Wake", "Could not save the console's address");
 	const auto woken = console.wake(*user);
-	return woken ? QString() : QString("Failed to send Packet: %1").arg(WakeRefusalString(woken.error()));
+	return woken ? QString() : QCoreApplication::translate("Wake", "Failed to send Packet: %1").arg(WakeRefusalString(woken.error()));
 }
 
 std::shared_ptr<consoles::Console> CoreLibrary::ConsoleWithKeys(const QByteArray &regist_key, const QByteArray &morning,

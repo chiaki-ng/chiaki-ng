@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "privatedetails.h"
+#include "settings.h"
+
+LogRedactor RedactorFor(const Settings &settings)
+{
+	LogRedactor result = LogRedactor::Shared();
+	for(const auto &host : settings.GetRegisteredHosts())
+	{
+		result.AddKnown("console", host.GetServerNickname());
+		result.AddKnown("mac", host.GetServerMAC().ToString());
+		result.AddKnown("secret", QString::fromLatin1(host.GetRPRegistKey().toHex()));
+		result.AddKnown("secret", QString::fromLatin1(host.GetRPKey().toHex()));
+		result.AddKnown("secret", QString::fromLatin1(host.GetRPRegistKey().split('\0').first()));
+	}
+	for(const auto &host : settings.GetHiddenHosts())
+		result.AddKnown("console", host.GetNickname());
+	for(const auto &host : settings.GetManualHosts())
+		result.AddKnown("address", host.GetHost());
+	for(const QString &profile : settings.GetProfiles())
+		result.AddKnownName("profile", profile);
+	result.AddKnownName("profile", settings.GetCurrentProfile());
+	for(const ControllerPreferences &controller : settings.GetAllControllerPreferences())
+		result.AddKnownName("controller", controller.nickname);
+	result.AddKnownName("online-id", settings.GetPsnOnlineId());
+	result.AddKnown("account", settings.GetPsnAccountId());
+	result.AddKnown("account", QString::fromLatin1(QByteArray::fromBase64(settings.GetPsnAccountId().toUtf8()).toHex()));
+	result.AddKnown("secret", settings.GetPsnAuthToken());
+	result.AddKnown("secret", settings.GetPsnRefreshToken());
+	return result;
+}

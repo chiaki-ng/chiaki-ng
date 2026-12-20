@@ -1,87 +1,74 @@
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Controls.Material
 
 import org.streetpea.chiaking
 
-import "controls" as C
+import "settings" as S
 
+// Sets of settings and consoles that are kept apart
 DialogView {
+    id: dialog
+    readonly property var names: Chiaki.settings.profiles
+    readonly property string current: Chiaki.settings.currentProfile
+    readonly property string chosen: names[choice.currentIndex] ?? "default"
+    readonly property bool creating: chosen === "create new profile"
+    readonly property bool deletable: !creating && chosen !== "default" && chosen !== current
+    readonly property bool deleting: deletable && deleteBox.checked
+    readonly property string newName: nameRow.text.trim()
+    // Why the new name can't be used. Files are named after it, which not every system tells apart by upper case
+    readonly property string refusal: {
+        const name = newName.toLowerCase();
+        if (name === "default" || name === "create new profile")
+            return qsTr("This name is taken by the app");
+        if (names.some((known) => known.toLowerCase() === name))
+            return qsTr("There is already a profile with this name");
+        if (/[\/\\:]/.test(name))
+            return qsTr("A name can't have / \\ or : in it");
+        return "";
+    }
 
-    buttonText: {
-        if(deleteBox.visible && deleteBox.checked)
-            qsTr("Delete Profile")
-        else if(profileName.visible)
-            qsTr("Create Profile")
-        else
-            qsTr("Switch Profile")
-    }
-    buttonEnabled: {
-        if(deleteBox.visible && deleteBox.checked)
-            true
-        else if(profileName.visible)
-            profileName.text.trim();
-        else
-            !(profileComboBox.model[profileComboBox.currentIndex] == "default" && Chiaki.settings.currentProfile == "") && profileComboBox.model[profileComboBox.currentIndex] != Chiaki.settings.currentProfile
-    }
+    title: qsTr("Profiles")
+    header: qsTr("Each profile has its own settings, consoles and PSN account")
+    buttonText: deleting ? qsTr("Delete Profile") : creating ? qsTr("Create Profile") : qsTr("Switch Profile")
+    buttonEnabled: deleting || (creating ? newName.length > 0 && !refusal : chosen !== (current || "default"))
     onAccepted: {
-        if(deleteBox.visible && deleteBox.checked)
-            Chiaki.settings.deleteProfile(profileComboBox.model[profileComboBox.currentIndex])
-        else if(profileName.visible)
-            Chiaki.settings.currentProfile = profileName.text.trim()
+        if (deleting)
+            Chiaki.settings.deleteProfile(chosen);
+        else if (creating)
+            Chiaki.settings.currentProfile = newName;
         else
-            Chiaki.settings.currentProfile = profileComboBox.model[profileComboBox.currentIndex] == "default" ? "" : profileComboBox.model[profileComboBox.currentIndex]
-        stack.pop()
-        
+            Chiaki.settings.currentProfile = chosen === "default" ? "" : chosen;
+        stack.pop();
     }
 
     Item {
-        GridLayout {
-            anchors {
-                top: parent.top
-                horizontalCenter: parent.horizontalCenter
-                topMargin: 50
-            }
-            columns: 2
-            rowSpacing: 10
-            columnSpacing: 20
+        S.SettingsTab {
+            anchors.fill: parent
 
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("User Profile:")
-            }
-
-            C.ComboBox {
-                id: profileComboBox
-                Layout.preferredWidth: 400
-                firstInFocusChain: true
-                model: Chiaki.settings.profiles
-                currentIndex: Math.max(0, model.indexOf(Chiaki.settings.currentProfile))
-                lastInFocusChain: model[currentIndex] == "default" || model[currentIndex] == Chiaki.settings.currentProfile
-            }
-
-            Label {
-                text: qsTr("New Profile Name")
-                visible: profileComboBox.currentIndex == profileComboBox.model.indexOf("create new profile")
-            }
-
-            C.TextField {
-                id: profileName
-                visible: profileComboBox.currentIndex == profileComboBox.model.indexOf("create new profile")
-                Layout.preferredWidth: 400
-                lastInFocusChain: true
-            }
-
-            Label {
-                text: qsTr("Delete selected profile")
-                visible: profileComboBox.model[profileComboBox.currentIndex] != "default" && profileComboBox.model[profileComboBox.currentIndex] != "create new profile" && profileComboBox.model[profileComboBox.currentIndex] != Chiaki.settings.currentProfile
-            }
-
-            C.CheckBox {
-                id: deleteBox
-                visible: profileComboBox.model[profileComboBox.currentIndex] != "default" && profileComboBox.model[profileComboBox.currentIndex] != "create new profile" && profileComboBox.model[profileComboBox.currentIndex] != Chiaki.settings.currentProfile
-                lastInFocusChain: true
+            S.SettingsSection {
+                S.SettingCombo {
+                    id: choice
+                    title: qsTr("Profile")
+                    detail: qsTr("In use now: %1").arg(dialog.current || qsTr("Default"))
+                    model: dialog.names.map((name) => name === "default" ? qsTr("Default") : name === "create new profile" ? qsTr("New profile…") : name)
+                    currentIndex: Math.max(0, dialog.names.indexOf(dialog.current || "default"))
+                    onActivated: (index) => {
+                        currentIndex = index;
+                        deleteBox.checked = false;
+                    }
+                }
+                S.SettingText {
+                    id: nameRow
+                    visible: dialog.creating
+                    title: qsTr("Name of the new profile")
+                    detail: dialog.refusal
+                }
+                S.SettingCheck {
+                    id: deleteBox
+                    visible: dialog.deletable
+                    title: qsTr("Delete this profile")
+                    detail: qsTr("Its settings and registered consoles are gone for good")
+                }
             }
         }
     }

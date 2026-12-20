@@ -4,6 +4,7 @@
 #define CHIAKI_CONTROLLERMANAGER_H
 
 #include "chiakitypes.h"
+#include "controllerpreferences.h"
 #include "hapticrumble.h"
 
 #include <QObject>
@@ -54,7 +55,7 @@ class ControllerManager : public QObject
 
 		ControllerManager(QObject *parent = nullptr);
 		~ControllerManager();
-		void SetButtonsByPos();
+		static void SetButtonsByPos(bool enabled);
 		void SetAllowJoystickBackgroundEvents(bool enabled);
 		void SetIsAppActive(bool active);
 		void SetDualSenseIntensity(uint8_t intensity) { dualsense_intensity = intensity; };
@@ -89,13 +90,16 @@ class Controller : public QObject
 		bool HandleTouchpadEvent(SDL_GamepadTouchpadEvent event);
 #endif
 
+		void TakeMappingInput(const QString &input);
+
 		int ref;
 		ControllerManager *manager;
 		int id;
 		libchiaking::controllers::OrientationTracker orientation_tracker;
 		ChiakiControllerState state;
 		bool updating_mapping_button;
-		bool enable_analog_stick_mapping;
+		QHash<int, int> mapping_axis_rest;
+		TriggerStrength trigger_strength = TriggerStrength::Strong;
 		bool is_dualsense;
 		bool is_handheld;
 		bool is_steam_virtual;
@@ -142,9 +146,13 @@ class Controller : public QObject
 		// waveform reports on or off, false when this SDL or controller can't; then sends one report
 		bool SetWaveformMode(bool enabled);
 		bool SendWaveform(const uint8_t *report, size_t size);
+		void SetTriggerStrength(TriggerStrength strength) { trigger_strength = strength; }
 		void StartUpdatingMapping();
 		void IsUpdatingMappingButton(bool is_updating_mapping_button);
-		void EnableAnalogStickMapping(bool enabled);
+		// Whether one of the inputs NewButtonMapping reported is still held
+		bool IsInputHeld(const QString &input);
+		// Whether the face buttons count by their labels though the mapping has them by where they are
+		bool SwapsFaceButtons();
 		void ChangeLEDColor(const uint8_t *led_color);
 		void ChangePlayerIndex(const uint8_t player_index);
 		bool IsDualSense();

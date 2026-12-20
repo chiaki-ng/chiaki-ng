@@ -2,6 +2,8 @@
 
 #include "chiakitypes.h"
 
+#include <QtGlobal>
+
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -60,35 +62,35 @@ const char *chiaki_quit_reason_string(ChiakiQuitReason reason)
 	switch(reason)
 	{
 		case CHIAKI_QUIT_REASON_STOPPED:
-			return "Stopped";
+			return QT_TRANSLATE_NOOP("QuitReason", "Stopped");
 		case CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN:
-			return "Unknown Session Request Error";
+			return QT_TRANSLATE_NOOP("QuitReason", "Unknown Session Request Error");
 		case CHIAKI_QUIT_REASON_SESSION_REQUEST_CONNECTION_REFUSED:
-			return "Connection Refused in Session Request";
+			return QT_TRANSLATE_NOOP("QuitReason", "Connection Refused in Session Request");
 		case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE:
-			return "Remote Play on Console is already in use";
+			return QT_TRANSLATE_NOOP("QuitReason", "Remote Play on Console is already in use");
 		case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_CRASH:
-			return "Remote Play on Console has crashed";
+			return QT_TRANSLATE_NOOP("QuitReason", "Remote Play on Console has crashed");
 		case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_VERSION_MISMATCH:
-			return "RP-Version mismatch";
+			return QT_TRANSLATE_NOOP("QuitReason", "RP-Version mismatch");
 		case CHIAKI_QUIT_REASON_CTRL_UNKNOWN:
-			return "Unknown Ctrl Error";
+			return QT_TRANSLATE_NOOP("QuitReason", "Unknown Ctrl Error");
 		case CHIAKI_QUIT_REASON_CTRL_CONNECTION_REFUSED:
-			return "Connection Refused in Ctrl";
+			return QT_TRANSLATE_NOOP("QuitReason", "Connection Refused in Ctrl");
 		case CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED:
-			return "Ctrl failed to connect";
+			return QT_TRANSLATE_NOOP("QuitReason", "Ctrl failed to connect");
 		case CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN:
-			return "Unknown Error in Stream Connection";
+			return QT_TRANSLATE_NOOP("QuitReason", "Unknown Error in Stream Connection");
 		case CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED:
-			return "Remote has disconnected from Stream Connection";
+			return QT_TRANSLATE_NOOP("QuitReason", "Remote has disconnected from Stream Connection");
 		case CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN:
-			return "Remote has disconnected from Stream Connection the because Server shut down";
+			return QT_TRANSLATE_NOOP("QuitReason", "Remote has disconnected from Stream Connection the because Server shut down");
 		case CHIAKI_QUIT_REASON_PSN_REGIST_FAILED:
-			return "The Console Registration using PSN has failed";
+			return QT_TRANSLATE_NOOP("QuitReason", "The Console Registration using PSN has failed");
 		case CHIAKI_QUIT_REASON_NONE:
 			break;
 	}
-	return "Unknown";
+	return QT_TRANSLATE_NOOP("QuitReason", "Unknown");
 }
 
 uint64_t chiaki_time_now_monotonic_us()

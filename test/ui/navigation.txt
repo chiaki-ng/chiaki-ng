@@ -1,8 +1,4 @@
 # Paths chiaki-ui-harness has to walk without a failure, one per line: options, then steps.
-open:showSettingsDialog r1 r1 r1 r1 "focus:Register New" r1 "focus:Reset All Keys" l1 "focus:Register New"
-open:showSettingsDialog focus:ComboBox circle focus:Play
-open:showManualHostDialog circle focus:Play
-open:showProfileDialog circle focus:Play
 # The library: every control of a card, the route, and focus kept while consoles come and go
 right focus:Edit right focus:Wake left left focus:Play right*9 down*9 up*9 left*9
 up focus:Home right focus:Internet cross down left focus:Play cross "called:connectToHost(aabbccddee01,1)"
@@ -61,7 +57,7 @@ emit:signInForTest open:showTrophies audit
 emit:signInForTest open:showNotifications left focus:ComboBox cross down cross "focus:Bedroom" "js:stack.currentItem.targets = {}" "focus:Living Room" cross down cross "focus:Bedroom" right cross "called:joinInvitation(a,aabbccddee02)"
 emit:signInForTest open:showManualHostDialog cross type:10.0.0.7 cross down cross up cross down cross "called:addManualHost(aabbccddee02,10.0.0.7)" focus:Play
 right cross down*4 focus:ComboBox cross down cross focus:9
-open:showProfileDialog focus:ComboBox cross down cross "focus:create new profile" down focus:TextField
+open:showProfileDialog focus:ComboBox cross down cross "focus:New profile" down focus:TextField
 # A question over a page that is still coming or going has the focus
 "js:root.showSignIn(false)" wait:500 emit:finishQrSignIn wait:400 focus:OK cross wait:300 focus:Play "is:!infoDialog.visible"
 "js:(root.showAddConsole(), root.showInfoDialog('A', 'B'))" wait:700 focus:OK circle wait:300 "focus:On this"
@@ -78,3 +74,46 @@ emit:sendUglyError "is:errorTextLabel.textFormat === Text.PlainText && errorText
 emit:shareName "js:root.showInfoDialog('<b>A</b>', '<b>B</b>')" focus:OK
 # Without a QR code sign-in
 --empty "js:Chiaki.invitations = []" open:showNotifications "focus:Sign in"
+open:showSettingsDialog "focus:ComboBox \"Ask" r1 focus:Fullscreen r1 "focus:PS5" r1 focus:Auto r1 "focus:Register New" r1 "focus:Keyboard as controller" r1 "focus:Change Controller Mapping" r1 "focus:Login to PSN" r1 "focus:Manage Profiles" r1 "focus:Open GitHub" l1 "focus:Manage Profiles"
+open:showSettingsDialog r1*5 "down*4" "focus:MappingChip \"Square" cross circle "focus:MappingChip \"Square" cross key:G "focus:MappingChip \"Square" key:Escape focus:Play
+open:showSettingsDialog r1*6 cross circle called:beginControllerMapping key:Escape "focus:Change Controller Mapping" down cross key:Escape "focus:Reset Controller Mapping"
+open:showSettingsDialog down*8 up*8 "focus:ComboBox \"Ask" cross down circle "focus:ComboBox \"Ask"
+open:showSettingsDialog focus:ComboBox circle focus:Play
+open:showManualHostDialog circle focus:Play
+open:showProfileDialog focus:ComboBox cross down cross wait:200 down focus:TextField up focus:ComboBox circle focus:Play
+open:showSettingsDialog r1*6 down*4 "focus:Controller Settings" cross wait:200 focus:TextField down cross down*2 cross wait:200 "focus:ComboBox \"5%" down*3 left "focus:Slider" down*5 "focus:Clear These" cross wait:200 focus:TextField down "focus:ComboBox \"As all" circle "focus:Controller Settings"
+right*9 down*3 "focus:Steam shortcut" cross wait:200 "focus:TextField \"chiaki" down*2 "focus:Choose Folder" circle "focus:Steam shortcut"
+open:showControllerMappingDialog focus:L2 cross circle focus:L2 cross wait:200 press:b9 focus:L2 called:saveMapping down focus:Create square hold:b0 wait:1200 press:b9 focus:Create "js:Chiaki.controllerMappingQuit()" focus:Play
+open:showControllerMappingDialog triangle circle called:controllerMappingQuit focus:Play
+open:showSettingsDialog r1*2 right left wait:100 down "focus:ComboBox \"1080p" down "focus:ComboBox \"60 fps"
+open:showSettingsDialog r1*8 down*3 "focus:Show Log" cross wait:400 focus:Pause right "focus:Copy All" right "focus:Stop Following" cross focus:Follow left*2 cross focus:Resume down "focus:Log" up focus:Resume options circle "focus:Show Log" down "focus:Save Report" cross "focus:Save Report"
+# The focused row goes away, and another one comes
+open:showSettingsDialog r1*6 down*4 "js:Chiaki.controllers=[{vidpid:'0x045e:0x0b13',name:'Xbox'}]" "focus:Controller Settings" "js:Chiaki.controllers=[]" "focus:Every controller" up "focus:Use controllers" l1 "focus:Keyboard as" circle focus:Play
+open:showSettingsDialog r1*6 down*4 cross wait:200 "js:Chiaki.controllers=[]" circle "focus:Every controller" circle focus:Play
+open:showSettingsDialog r1*4 down right focus:Delete cross focus:No left cross focus:Delete "is:Chiaki.settings.registeredHosts.length === 1" cross focus:No left cross "is:Chiaki.settings.registeredHosts.length === 0" focus:Unhide "is:Window.window.activeFocusItem.visualFocus" cross focus:No left cross focus:Unhide cross focus:No left cross "is:Chiaki.hiddenHosts.length === 0" "focus:Register" r1 "focus:Keyboard as" circle focus:Play
+# After a new name the focus is on the same controller
+open:showSettingsDialog r1*6 down*4 "js:Chiaki.controllers=[{vidpid:'0x054c:0x0ce6',name:'DualSense'},{vidpid:'0x045e:0x0b13',name:'Xbox'}]" down "js:Chiaki.settings.setControllerPreference('0x054c:0x0ce6','nickname','B')" cross wait:200 "js:Chiaki.settings.setControllerPreference('0x045e:0x0b13','nickname','A')" circle "focus:Controller Settings" down "focus:Every controller"
+# Signing in hides the button that asked for it
+open:showSettingsDialog r1*7 "focus:Login to PSN" cross "js:Chiaki.settings.psnRefreshToken='a', Chiaki.settings.psnAuthToken='a', Chiaki.settings.psnAuthTokenExpiry='2030-01-01', Chiaki.settings.psnAccountId='AAAAAAAAAAA='" circle "focus:Clear PSN Token" cross circle "focus:Clear PSN Token" cross focus:No left cross called:signOut
+# L1 and R1 leave the tab alone while a list is open
+open:showSettingsDialog cross r1 "focus:ComboBox \"Ask" l1 circle "focus:ComboBox \"Ask" r1 focus:Fullscreen
+# A size that can't be is not taken
+open:showSettingsDialog r1 set:windowType=1 down focus:1920 "js:Window.window.activeFocusItem.text = '7abc', Window.window.activeFocusItem.editingFinished()" "is:Chiaki.settings.customResolutionWidth === 1920" "js:Window.window.activeFocusItem.text = '', Window.window.activeFocusItem.editingFinished()" "js:Window.window.activeFocusItem.text = '99999', Window.window.activeFocusItem.editingFinished()" "is:Chiaki.settings.customResolutionWidth === 1920" focus:1920 "js:Window.window.activeFocusItem.text = '2560', Window.window.activeFocusItem.editingFinished()" "is:Chiaki.settings.customResolutionWidth === 2560" focus:2560
+# Two buttons never share a key: they trade, and resetting them asks first
+open:showSettingsDialog r1*5 down*4 "focus:MappingChip \"Square" cross key:C "focus:MappingChip \"Square" "is:Window.window.activeFocusItem.visualFocus" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Square').keyName === 'C'" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Triangle').keyName === '\\\\'" down*20 "focus:Reset All Keys" cross circle "focus:Reset All Keys" "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Square').keyName === 'C'" cross focus:No left cross "is:Chiaki.settings.controllerMapping.find((e) => e.buttonName === 'Triangle').keyName === 'C'"
+# Profiles with names that can't be
+open:showProfileDialog cross down cross wait:200 down focus:TextField "js:Window.window.activeFocusItem.text = 'Default'" options focus:TextField "js:Window.window.activeFocusItem.text = 'Kids'" options focus:Play "is:Chiaki.settings.currentProfile === 'Kids'" open:showProfileDialog "js:Chiaki.settings.currentProfile = ''" cross down*3 cross down focus:TextField "js:Window.window.activeFocusItem.text = 'kids'" options focus:TextField
+# A held button moves a long slider faster
+open:showSettingsDialog r1*7 down*2 "js:Chiaki.settings.portGuessingEnabled = true" down*2 focus:Slider right "is:Chiaki.settings.portGuessSocketCount === 260" quick:right*20 "is:Chiaki.settings.portGuessSocketCount > 460"
+# A change is kept when Circle or the controller going away ends it
+open:showControllerMappingDialog triangle wait:200 circle focus:Play pad:0x054c:0x0ce6,DualSense open:showControllerMappingDialog "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'lefttrigger').inputs.length === 0"
+open:showControllerMappingDialog down triangle "js:Chiaki.controllerMappingQuit()" focus:Play pad:0x054c:0x0ce6,DualSense "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'leftshoulder').inputs.length === 0"
+# Taking the last button from Cross asks first, and the safe answer has the focus
+open:showControllerMappingDialog down focus:L1 square wait:200 press:b0 focus:Undo "is:Chiaki.controllerMapper.question.includes('Cross')" up focus:Undo circle focus:L1 "is:Chiaki.controllerMapper.isDefault" square wait:200 press:b0 cross focus:L1 "is:Chiaki.controllerMapper.isDefault" square wait:200 press:b0 right "focus:Save Anyway" cross focus:L1 called:saveMapping "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'a').inputs.length === 0" circle focus:Play
+# While it listens there are Clear and Cancel, which act on the control that listens
+open:showControllerMappingDialog right down*3 focus:Triangle cross down left*3 "focus:As 2nd" right focus:Clear cross focus:Triangle "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'y').inputs.length === 0" cross down right*3 focus:Cancel cross focus:Triangle "is:Chiaki.controllerMapper.listening === ''"
+# Clicking a button on the picture listens for it, a stick says why it is not taken, and time runs out with a word
+open:showControllerMappingDialog click:814,306 "is:Chiaki.controllerMapper.listening === 'a'" focus:Cross press:+a0 "is:Chiaki.controllerMapper.hint.length > 0" press:a4 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'a').inputs[0] === 'L2'" focus:Cross "is:Chiaki.controllerMapper.canUndo"
+open:showControllerMappingDialog cross wait:6600 focus:L2 "is:Chiaki.controllerMapper.listening === '' && Chiaki.controllerMapper.notice.includes('in time')"
+# Starting over asks, says what happened, and Circle leaves the buttons alone
+open:showControllerMappingDialog triangle wait:200 circle open:showSettingsDialog r1*6 down "focus:Reset Controller Mapping" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:confirmDialog.visible" circle "focus:Reset Controller Mapping" cross pad:0x054c:0x0ce6,DualSense wait:500 "is:Chiaki.controllerMapper.controls.find((c) => c.key === 'lefttrigger').inputs.length === 0" focus:No left cross "focus:Reset Controller Mapping" called:controllerMappingReset cross pad:0x054c:0x0ce6,DualSense wait:500 "focus:Reset Controller Mapping" "is:!confirmDialog.visible && Chiaki.controllerMapper.isDefault"

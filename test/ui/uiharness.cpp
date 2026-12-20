@@ -7,13 +7,16 @@
 #include "qmlqrprovider.h"
 #include "qmlsvgprovider.h"
 
+#include <QAccessible>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDesktopServices>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QKeyEvent>
 #include <QMetaProperty>
+#include <QMouseEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlExpression>
@@ -24,8 +27,10 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSet>
+#include "loghistory.h"
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTranslator>
 #include <QTextStream>
 #include <rhi/qrhi.h>
 
@@ -87,6 +92,8 @@ class Harness
 			control.invalidate();
 		}
 
+		bool broken = false;
+
 		bool Load(QQmlEngine &engine)
 		{
 			if(!control.initialize())
@@ -111,7 +118,9 @@ class Harness
 			root = qobject_cast<QQuickItem *>(component.createWithInitialProperties({{"parent", QVariant::fromValue(window.contentItem())}}));
 			if(!root)
 			{
-				out << component.errorString() << "\n";
+				// A screen that doesn't load is a failure and never a reason to skip
+				out << "FAIL " << component.errorString() << "\n";
+				broken = true;
 				return false;
 			}
 			root->setSize(size);
@@ -150,12 +159,23 @@ class Harness
 			return false;
 		}
 
-		void Press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+		void Press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier, quint32 scan_code = 0x7fff0000)
 		{
-			QKeyEvent press(QEvent::KeyPress, key, modifiers);
-			QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+			QKeyEvent press(QEvent::KeyPress, key, modifiers, scan_code, 0, 0);
+			QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, scan_code, 0, 0);
 			QCoreApplication::sendEvent(&window, &press);
 			QCoreApplication::sendEvent(&window, &release);
+		}
+
+		void Click(QPointF at)
+		{
+			for(const auto type : {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
+			{
+				QMouseEvent event(type, at, at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+					type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+				QCoreApplication::sendEvent(&window, &event);
+			}
+			Settle(350);
 		}
 
 		QImage Grab()
@@ -223,8 +243,8 @@ class Harness
 				if(label.isEmpty())
 					label = item->property(property).toString().simplified().left(50);
 			if(label.isEmpty())
-				if(const QObject *accessible = qmlAttachedPropertiesObject<QQuickItem>(item, false))
-					label = accessible->property("name").toString();
+				if(QAccessibleInterface *accessible = QAccessible::queryAccessibleInterface(const_cast<QQuickItem *>(item)))
+					label = accessible->text(QAccessible::Name);
 			const QRectF area = Area(item);
 			return QStringLiteral("%1 \"%2\"%3 @%4,%5 %6x%7").arg(type, label, item->objectName().isEmpty() ? "" : " #" + item->objectName())
 				.arg(qRound(area.x())).arg(qRound(area.y())).arg(qRound(area.width())).arg(qRound(area.height()));
@@ -353,6 +373,11 @@ int main(int argc, char **argv)
 		"  open:<function>  calls a function of Main.qml, such as open:showSettingsDialog\n"
 		"  emit:<signal>    calls a signal or function of the backend that takes no arguments\n"
 		"  set:<name>=<v>   changes one of the app's settings\n"
+		"  pad:<id>,<name>  maps this controller instead, such as pad:0x045e:0x02fd,Xbox\n"
+		"  key:<key>        presses a key on a keyboard, such as key:G or key:Escape\n"
+		"  press:<input>    presses a button of it by its number, such as press:b4, and lets go\n"
+		"  hold:<input>     presses it and keeps it down\n"
+		"  click:<x>,<y>    clicks there with the mouse\n"
 		"  wait:<ms>        lets time pass\n"
 		"  shot:<file>      saves a picture\n"
 		"  audit            walks every direction from every control and lists what can't be reached\n"
@@ -370,9 +395,18 @@ int main(int argc, char **argv)
 	QCommandLineOption session_option("session", "While a stream runs");
 	QCommandLineOption first_option("first-run", "With the questions a new user is asked");
 	QCommandLineOption quiet_option("quiet", "Says only what is wrong");
-	parser.addOptions({size_option, empty_option, session_option, first_option, quiet_option});
+	QCommandLineOption catalogue_option("catalogue", "With the texts of this .qm file", "file");
+	parser.addOptions({catalogue_option, size_option, empty_option, session_option, first_option, quiet_option});
 	parser.addPositionalArgument("steps", "What to do", "[steps...]");
 	parser.process(app);
+
+	QTranslator translator;
+	if(parser.isSet(catalogue_option))
+	{
+		if(!translator.load(parser.value(catalogue_option)))
+			return 2;
+		QCoreApplication::installTranslator(&translator);
+	}
 
 	Settings settings{QString()};
 	if(!parser.isSet(first_option))
@@ -380,8 +414,15 @@ int main(int argc, char **argv)
 		settings.SetRemotePlayAsk(false);
 		settings.SetAddSteamShortcutAsk(false);
 	}
-	QmlSettings qml_settings(&settings);
+	if(!parser.isSet(empty_option))
+		MockBackend::AddConsoles(settings);
+	MockSettings qml_settings(&settings);
+	qml_settings.logs()->SetReportFolder(folder.filePath("reports"));
+	LogHistory::Shared().Add("[2026-12-18 10:11:12:000123] [I] Console at 192.168.1.20");
 	MockBackend backend(&qml_settings, &settings);
+	qml_settings.calls = &backend.calls;
+	for(const char *scheme : {"file", "http", "https"})
+		QDesktopServices::setUrlHandler(scheme, &backend, "openUrl");
 	const QStringList size = parser.value(size_option).split('x');
 
 	const char *uri = "org.streetpea.chiaking";
@@ -403,7 +444,7 @@ int main(int argc, char **argv)
 			backend.StartSession();
 		Harness harness(QSize(size.value(0).toInt(), size.value(1).toInt()));
 		if(!harness.Load(engine))
-			return no_graphics;
+			return harness.broken ? 1 : no_graphics;
 		const auto fail = [&](const QString &text) { out << "FAIL " << text << "\n"; failures++; };
 		const bool quiet = parser.isSet(quiet_option);
 		for(const QString &step : parser.positionalArguments())
@@ -437,6 +478,31 @@ int main(int argc, char **argv)
 				}
 				harness.Settle(50);
 			}
+			else if(name == "key")
+			{
+				harness.Press(QKeySequence(value)[0].key(), Qt::NoModifier, 0);
+				harness.Settle(350);
+			}
+			else if(name == "pad")
+				backend.ChooseController(value.section(',', 0, 0), value.section(',', 1));
+			else if(name == "press" || name == "hold")
+			{
+				QStringList held;
+				const ControllerInputs &inputs = backend.Mapper()->Inputs();
+				for(auto it = inputs.cbegin(); it != inputs.cend(); ++it)
+					if(it.value().contains(value))
+						held.append(it.key());
+				backend.Mapper()->SetHeld(held.isEmpty() ? QStringList{"none"} : held);
+				backend.Mapper()->InputPressed(value);
+				harness.Settle(150);
+				if(name == "press")
+				{
+					backend.Mapper()->SetHeld({});
+					harness.Settle(400);
+				}
+			}
+			else if(name == "click")
+				harness.Click({value.section(',', 0, 0).toDouble(), value.section(',', 1).toDouble()});
 			else if(name == "wait")
 				harness.Settle(value.toInt());
 			else if(name == "shot")

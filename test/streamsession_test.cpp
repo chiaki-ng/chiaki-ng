@@ -3,6 +3,7 @@
 #include "corelibrary.h"
 #include "settings.h"
 #include "streamsession.h"
+#include "virtualpad.h"
 
 #include <libchiaking/testing/play/scripted_link.hpp>
 
@@ -101,6 +102,7 @@ class StreamSessionTest : public QObject
 		{
 			QSettings::setDefaultFormat(QSettings::IniFormat);
 			QStandardPaths::setTestModeEnabled(true);
+			VirtualPad::KeepRealOnesOut();
 			QVERIFY(SDL_Init(SDL_INIT_AUDIO));
 		}
 
@@ -591,6 +593,72 @@ class StreamSessionTest : public QObject
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() != nullptr, wait_ms);
 
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac)->is_paired_with(*f.core->PsnUser()), wait_ms);
+		}
+
+		void OnlyPlayerOnePlaysWithItsOwnValues()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad dualsense(0x054c, 0x0ce6), edge(0x054c, 0x0df2), xbox(0x045e, 0x0b13);
+			if(!dualsense.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(xbox.Id()));
+			QVERIFY(manager->GetAvailableControllers().contains(dualsense.Id()) && manager->GetAvailableControllers().contains(edge.Id()));
+
+			f.settings->SetPlayerOneController("0x045e:0x0b13");
+			f.settings->SetControllerPreference("0x045e:0x0b13", "rumble_strength", 50);
+			f.info.player_one_controller = f.settings->GetPlayerOneController();
+			f.info.controller_preferences = f.settings->GetAllControllerPreferences();
+			{
+				StreamSession session(f.info);
+				session.UpdateGamepads();
+				QCOMPARE(session.controllers.size(), 3);
+				QCOMPARE(session.playing, QSet<int>{xbox.Id()});
+				QCOMPARE(session.tunings[xbox.Id()].rumble, 0.5f);
+				QCOMPARE(session.tunings[edge.Id()].rumble, 1.0f);
+				// Neither DualSense plays, so the audio device of one isn't for the haptics
+				QVERIFY(!session.DualSensePlays());
+				QCOMPARE(session.HapticPads().size(), 2);
+				QVERIFY(!HapticRoute::OverUsb(session.HapticPads()));
+
+				dualsense.effects = xbox.rumble = 0;
+				session.rumble_player->SetConsoleRumble(200, 200);
+				QTRY_COMPARE(xbox.rumble, 200 * 257 / 2);
+				QCOMPARE(dualsense.effects, 0);
+
+				// What the others press doesn't reach the console
+				dualsense.SetButton(0, true);
+				QTRY_VERIFY(session.controllers[dualsense.Id()]->GetState().state().buttons);
+				QCOMPARE(session.ControllersState().state().buttons, 0u);
+				xbox.SetButton(0, true);
+				QTRY_VERIFY(session.ControllersState().state().buttons);
+			}
+			{
+				f.info.player_one_controller = "0x054c:0x0ce6";
+				f.settings->SetControllerPreference("0x054c:0x0ce6", "rumble_strength", 0);
+				f.info.controller_preferences = f.settings->GetAllControllerPreferences();
+				f.link->then([](ScriptedLink &link) { link.connect(); });
+				StreamSession session(f.info);
+				QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+				session.Start();
+				QVERIFY(connected.wait(wait_ms));
+				QVERIFY(session.DualSensePlays());
+				// With its rumble off, nothing is sent that could disturb its haptics
+				dualsense.effects = 0;
+				session.rumble_player->SetConsoleRumble(200, 200);
+				QTest::qWait(100);
+				session.rumble_player->SetConsoleRumble(0, 0);
+				QTest::qWait(100);
+				QCOMPARE(dualsense.effects, 0);
+
+				// Only its own Mute button counts
+				session.allow_unmute = session.mic_connected = true;
+				const bool muted = session.GetMuted();
+				emit session.controllers[edge.Id()]->MicButtonPush();
+				QCOMPARE(session.GetMuted(), muted);
+				emit session.controllers[dualsense.Id()]->MicButtonPush();
+				QCOMPARE(session.GetMuted(), !muted);
+			}
 		}
 };
 

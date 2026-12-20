@@ -5,7 +5,9 @@
 #include <controllermanager.h>
 
 #include <corelibrary.h>
+#include "privatedetails.h"
 
+#include <QCoreApplication>
 #include <QKeyEvent>
 #include <QMutexLocker>
 #include <QtMath>
@@ -296,6 +298,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	audio_in_device = settings->GetAudioInDevice();
 	log_level_mask = settings->GetLogLevelMask();
 	log_sanitize = settings->GetLogSanitize();
+	log_redactor = RedactorFor(*settings);
 	audio_volume = settings->GetAudioVolume();
 	log_file = CreateLogFilename();
 	// local connection
@@ -340,6 +343,8 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->stick_options.invert_right_y = settings->GetInvertRightStick();
 	this->stick_options.swap = settings->GetSwapSticks();
 	this->light_bar_color = settings->GetLightBarColor();
+	this->controller_preferences = settings->GetAllControllerPreferences();
+	this->player_one_controller = settings->GetPlayerOneController();
 	const auto button_of = [](uint index) { return index > 0 && index <= 16 ? 1u << (index - 1) : 0u; };
 	this->stick_gyro_mode = settings->GetStickGyroMode();
 	this->stick_gyro_button = button_of(settings->GetStickGyroButton());
@@ -565,7 +570,7 @@ static QString QuitTextOf(const play::StartRefusal &refusal)
 
 StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObject *parent)
 	: QObject(parent),
-		log(this, connect_info.log_level_mask, connect_info.log_file, connect_info.log_sanitize),
+		log(this, connect_info.log_level_mask, connect_info.log_file, connect_info.log_sanitize, connect_info.log_redactor),
 	core(connect_info.core),
 	starter(connect_info.starter),
 	preferences(PreferencesOf(connect_info)),
@@ -647,6 +652,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	audio_3d = connect_info.audio_3d;
 	stick_options = connect_info.stick_options;
 	light_bar_color = connect_info.light_bar_color;
+	controller_preferences = connect_info.controller_preferences;
+	player_one_controller = connect_info.player_one_controller;
 	stick_gyro_mode = connect_info.stick_gyro_mode;
 	stick_gyro_button = connect_info.stick_gyro_button;
 	stick_touch_button = connect_info.stick_touch_button;
@@ -665,6 +672,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	dpad_touch_shortcut3 = connect_info.dpad_touch_shortcut3;
 	dpad_touch_shortcut4 = connect_info.dpad_touch_shortcut4;
 	haptic_override = connect_info.haptic_override;
+	haptic_gain = haptic_override;
 	if(connect_info.duid.isEmpty())
 	{
 		if(connect_info.regist_key.size() != consoles::PairingKeys::registration_key_size)
@@ -727,8 +735,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		}
 	});
 	connect(this, &StreamSession::DualSenseIntensityChanged, ControllerManager::GetInstance(), &ControllerManager::SetDualSenseIntensity);
-	if(connect_info.buttons_by_pos)
-		ControllerManager::GetInstance()->SetButtonsByPos();
+	ControllerManager::SetButtonsByPos(connect_info.buttons_by_pos);
 #endif
 #if CHIAKI_GUI_ENABLE_SETSU
 	setsu_motion_device = nullptr;
@@ -1149,13 +1156,96 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 
 void StreamSession::ApplyLightBar(Controller *controller)
 {
-	if(light_bar_color < 0)
+	const int own_color = tunings.value(controllers.key(controller)).light_bar;
+	if(own_color < 0)
 	{
 		controller->ChangeLEDColor(led_color);
 		return;
 	}
-	const uint8_t color[3] = {static_cast<uint8_t>(light_bar_color >> 16), static_cast<uint8_t>(light_bar_color >> 8), static_cast<uint8_t>(light_bar_color)};
+	const uint8_t color[3] = {static_cast<uint8_t>(own_color >> 16), static_cast<uint8_t>(own_color >> 8), static_cast<uint8_t>(own_color)};
 	controller->ChangeLEDColor(color);
+}
+
+void StreamSession::UpdateTunings()
+{
+	const ControllerTuning every = {
+		.sticks = stick_options,
+		.light_bar = light_bar_color,
+		.haptics = haptic_override,
+	};
+	tunings.clear();
+	QSet<int> chosen;
+	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+	{
+		const QString vidpid = it.value()->GetVIDPIDString();
+		tunings[it.key()] = controller_preferences.value(vidpid).Over(every);
+		it.value()->SetTriggerStrength(tunings[it.key()].triggers);
+		if(!player_one_controller.isEmpty() && vidpid == player_one_controller)
+			chosen.insert(it.key());
+	}
+	const QSet<int> before = playing;
+	// Without the chosen controller, everyone that is here plays
+	playing = chosen.isEmpty() ? QSet<int>(controllers.keyBegin(), controllers.keyEnd()) : chosen;
+	for(int id : before - playing)
+	{
+		auto controller = controllers.value(id);
+		if(!controller)
+			continue;
+		const uint8_t clear_effect[10] = {0};
+		controller->SetTriggerEffects(trigger_released, clear_effect, trigger_released, clear_effect);
+		rumble_player->Quiet({id, controller});
+	}
+	if(waveform_controller >= 0 && !Plays(waveform_controller))
+		StopWaveform();
+	UpdateHapticGain();
+	if(player_one_controller.isEmpty() || before == playing)
+		return;
+	// The haptics follow whoever plays now
+	if(haptics_output.IsOpen())
+		DisconnectHaptics();
+	if(DualSensePlays())
+	{
+		QMetaObject::invokeMethod(this, &StreamSession::TryWaveform, Qt::QueuedConnection);
+		QTimer::singleShot(1000, this, &StreamSession::WaitHaptics);
+	}
+}
+
+bool StreamSession::DualSensePlays() const
+{
+	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+		if(Plays(it.key()) && (it.value()->IsDualSense() || it.value()->IsDualSenseEdge()))
+			return true;
+	return false;
+}
+
+QList<HapticRoute::Pad> StreamSession::HapticPads() const
+{
+	QList<HapticRoute::Pad> pads;
+	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+	{
+		// Only a DualSense over Bluetooth takes the waveform
+		if(it.value()->IsDualSense() || it.value()->IsDualSenseEdge())
+			pads.append({Plays(it.key()), it.key() != waveform_controller && !it.value()->IsWireless(), it.value()->IsDualSenseEdge()});
+	}
+	return pads;
+}
+
+void StreamSession::UpdateHapticGain()
+{
+	float gain = haptic_override;
+	if(waveform_controller >= 0)
+		gain = tunings.value(waveform_controller, {.haptics = gain}).haptics;
+	else
+	{
+		for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+		{
+			if(!Plays(it.key()) || it.value()->IsWireless() || !(it.value()->IsDualSense() || it.value()->IsDualSenseEdge()))
+				continue;
+			gain = tunings.value(it.key(), {.haptics = gain}).haptics;
+			break;
+		}
+	}
+	haptic_gain = gain;
 }
 
 void StreamSession::SendTypedKeys()
@@ -1475,6 +1565,8 @@ void StreamSession::UpdateGamepads()
 		}
 	}
 
+	UpdateTunings();
+
 	const auto available_controllers = ControllerManager::GetInstance()->GetAvailableControllers();
 	for(auto controller_id : available_controllers)
 	{
@@ -1488,9 +1580,13 @@ void StreamSession::UpdateGamepads()
 			}
 			CHIAKI_LOGI(log.GetChiakiLog(), "Controller %d opened: \"%s\"", controller_id, controller->GetName().toLocal8Bit().constData());
 			connect(controller, &Controller::StateChanged, this, &StreamSession::SendFeedbackState);
-			connect(controller, &Controller::MicButtonPush, this, &StreamSession::ToggleMute);
+			connect(controller, &Controller::MicButtonPush, this, [this, controller_id] {
+				if(Plays(controller_id))
+					ToggleMute();
+			});
 			controllers[controller_id] = controller;
-			if(light_bar_color >= 0)
+			UpdateTunings();
+			if(tunings[controller_id].light_bar >= 0)
 				ApplyLightBar(controller);
 			bool has_motion = controller->HasMotionSensors();
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
@@ -1536,7 +1632,7 @@ void StreamSession::UpdateGamepads()
 				controller->SetDualsenseMic(muted);
 				if(haptics_output.IsOpen())
 					continue;
-				if(waveform_controller < 0)
+				if(waveform_controller < 0 && Plays(controller_id))
 					StartWaveform(controller_id);
 				// Connect haptics audio device with a delay to give the sound system time to set up
 				QTimer::singleShot(1000, this, &StreamSession::WaitHaptics);
@@ -1555,7 +1651,7 @@ void StreamSession::WaitHaptics()
 
 void StreamSession::RetryHaptics(quint64 generation)
 {
-	if(generation != haptics_retry_generation || stopped.load())
+	if(generation != haptics_retry_generation || stopped.load() || !DualSensePlays())
 		return;
 	ConnectHaptics();
 	if(haptics_output.IsOpen())
@@ -1566,17 +1662,11 @@ void StreamSession::RetryHaptics(quint64 generation)
 	// The audio device can take a moment to open after it appears, so keep trying with a growing
 	// delay; one that appears later still is picked up when SDL reports it. A DualSense on battery
 	// has no audio device to wait for, but may not take haptics over Bluetooth right away either
-	bool possible = false;
-	for(auto controller : controllers)
-	{
-		if(!controller->IsDualSense() && !controller->IsDualSenseEdge())
-			continue;
 #ifdef CHIAKI_DUALSENSE_BT_HAPTICS
-		possible = true;
+	const bool possible = true;
 #else
-		possible |= !controller->IsWireless();
+	const bool possible = HapticRoute::OverUsb(HapticPads());
 #endif
-	}
 	static const int retry_delays_ms[] = { 500, 1000, 1000, 2000, 2000, 4000, 4000 };
 	if(!possible || haptics_retry_attempt >= std::size(retry_delays_ms))
 		return;
@@ -1591,9 +1681,11 @@ ChiakiControllerState StreamSession::ControllersState()
 	bool tick = false;
 	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
 	{
+		if(!Plays(it.key()))
+			continue;
 		StickInput &stick = stick_inputs[it.key()];
 		ChiakiControllerState state = it.value()->GetState();
-		AdjustSticks(state, stick_options);
+		AdjustSticks(state, tunings[it.key()].sticks);
 		merged = merged.merged(stick.Apply(state, now));
 		tick = tick || stick.NeedsTick();
 	}
@@ -2051,7 +2143,7 @@ void StreamSession::TryWaveform()
 	for(auto id : controllers.keys())
 	{
 		auto controller = controllers.value(id);
-		if(controller && (controller->IsDualSense() || controller->IsDualSenseEdge()))
+		if(controller && Plays(id) && (controller->IsDualSense() || controller->IsDualSenseEdge()))
 		{
 			StartWaveform(id);
 			if(waveform_controller >= 0)
@@ -2071,6 +2163,7 @@ void StreamSession::StartWaveform(int controller_id)
 	}
 	waveform_outgoing.reset();
 	waveform_controller = controller_id;
+	UpdateHapticGain();
 	waveform_on.store(true);
 	if(!waveform_timer)
 	{
@@ -2094,6 +2187,7 @@ void StreamSession::StopWaveform()
 		controller->SetWaveformMode(false);
 	waveform_paused = false;
 	waveform_controller = -1;
+	UpdateHapticGain();
 	waveform_outgoing.reset();
 	QMutexLocker locker(&waveform_mutex);
 	waveform.Reset();
@@ -2148,13 +2242,20 @@ QList<RumblePlayer::Target> StreamSession::RumbleTargets()
 	QList<RumblePlayer::Target> targets;
 	for(auto [id, controller] : controllers.asKeyValueRange())
 	{
+		if(!Plays(id))
+			continue;
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 		if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
 #else
 		if(haptics_handheld < 1 && controller->IsHandheld())
 #endif
 			continue;
-		targets.append({id, controller, haptics});
+		const ControllerTuning own = tunings.value(id);
+		const bool stands_in = haptics && own.haptic_rumble > 0;
+		// With its rumble off nothing is sent at all, as even a zero could disturb its haptics
+		if(own.rumble <= 0 && !stands_in)
+			continue;
+		targets.append({id, controller, stands_in, own.rumble, own.haptic_rumble});
 	}
 	return targets;
 }
@@ -2228,6 +2329,9 @@ void StreamSession::ConnectHaptics()
 	}
 	if(!haptics_wanted)
 		return;
+	const QList<HapticRoute::Pad> pads = HapticPads();
+	if(!HapticRoute::OverUsb(pads))
+		return;
 #ifdef Q_OS_MACOS
 	CHIAKI_LOGW(this->log.GetChiakiLog(), "If haptics aren't working, please configure your DualSense audio device as quadrophonic in Applications/Utitilities/Audio Midi Setup on your Mac");
 #endif
@@ -2240,14 +2344,14 @@ void StreamSession::ConnectHaptics()
 	bool found = false;
 	for(const QString &name : AudioDevice::Names(false))
 	{
-		if(!name.contains(DUALSENSE_AUDIO_DEVICE_NEEDLE))
+		if(!HapticRoute::TakesDevice(pads, name))
 			continue;
 		found = true;
 		options.name = name;
 		// Opening can take long, and the motors would hold what they were last told all that time
 		for(auto [id, controller] : controllers.asKeyValueRange())
 		{
-			if(controller->IsDualSense() || controller->IsDualSenseEdge())
+			if(Plays(id) && (controller->IsDualSense() || controller->IsDualSenseEdge()))
 				rumble_player->Quiet({id, controller});
 		}
 		if(!haptics_output.OpenBeside(audio_out, options, [this] { ReleaseAudioOut(); }, [this] { ReopenAudioOut(); }))
@@ -2262,12 +2366,12 @@ void StreamSession::ConnectHaptics()
 		QMetaObject::invokeMethod(this, &StreamSession::StopWaveform);
 		QMetaObject::invokeMethod(this, [this]() {
 			const uint8_t clear_effect[10] = { 0 };
-			for(auto controller : controllers)
+			for(auto [id, controller] : controllers.asKeyValueRange())
 			{
-				if(controller->IsDualSense() || controller->IsDualSenseEdge())
+				if(Plays(id) && (controller->IsDualSense() || controller->IsDualSenseEdge()))
 				{
 					// The motors would keep the haptics from playing
-					rumble_player->Quiet({controller->GetDeviceID(), controller});
+					rumble_player->Quiet({id, controller});
 					controller->SetTriggerEffects(0x05, clear_effect, 0x05, clear_effect);
 				}
 			}
@@ -2601,7 +2705,7 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 		// The console's haptics intensity Off silences them here as it does over USB
 		if(ps5_rumble_intensity < 0)
 			return;
-		const float gain = std::clamp(haptic_override, 0.0f, DualSenseWave::largest_gain) * rumble_multiplier;
+		const float gain = std::clamp(haptic_gain.load(), 0.0f, DualSenseWave::largest_gain) * rumble_multiplier;
 		bool ready = false;
 		{
 			QMutexLocker locker(&waveform_mutex);
@@ -2656,7 +2760,7 @@ void StreamSession::PushHapticsFrame(const uint8_t *buf, size_t buf_size)
 	// The controller plays haptics from the third and fourth channels; SDL resamples them
 	const size_t frames = buf_size / (2 * sizeof(int16_t));
 	QVarLengthArray<int16_t, 256> output(static_cast<qsizetype>(frames * HAPTICS_CHANNELS));
-	const float gain = haptic_override * rumble_multiplier;
+	const float gain = haptic_gain.load() * rumble_multiplier;
 	const bool scaled = gain <= 0.99f || gain >= 1.01f;
 	for(size_t frame = 0; frame < frames; frame++)
 	{
@@ -2901,10 +3005,9 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 		uint8_t led_state[3];
 		memcpy(led_state, led_color, 3);
 		QMetaObject::invokeMethod(this, [this, led_state]() {
-			if(light_bar_color >= 0)
-				return;
-			for(auto controller : controllers)
-				controller->ChangeLEDColor(led_state);
+			for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+				if(tunings[it.key()].light_bar < 0)
+					it.value()->ChangeLEDColor(led_state);
 		});
 	}
 	else if(const auto *player = feedback.get<controllers::PlayerLeds>())
@@ -2997,9 +3100,10 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 		if(ps5_trigger_intensity < 0 && !released)
 			return;
 		const controllers::TriggerEffects held = *effects;
-		QMetaObject::invokeMethod(this, [this, held]() {
-			for(auto controller : controllers)
-				controller->SetTriggerEffects(held.left.mode, held.left.parameters.data(), held.right.mode, held.right.parameters.data());
+		QMetaObject::invokeMethod(this, [this, held, released]() {
+			for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+				if(released || (Plays(it.key()) && tunings[it.key()].triggers != TriggerStrength::Off))
+					it.value()->SetTriggerEffects(held.left.mode, held.left.parameters.data(), held.right.mode, held.right.parameters.data());
 		});
 	}
 }

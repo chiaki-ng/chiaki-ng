@@ -1,29 +1,23 @@
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Material
 
 import org.streetpea.chiaking
 
-import "controls" as C
+import "settings" as S
 
 DialogView {
     id: dialog
     property bool opening: false
     property bool succeeded: false
     property bool fromReminder
-    title: qsTr("Create Non-Steam Game")
-    buttonText: qsTr("Create")
+    title: qsTr("Add to Steam")
+    buttonText: qsTr("Add")
     buttonEnabled: name.text.trim() && !opening
     function close() {
         root.closeDialog();
-        if(dialog.fromReminder && Chiaki.settings.remotePlayAsk)
-        {
-            if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                root.showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, go to the Config section of the settings.)"), true, () => root.showSignIn(false));
-            else
-                Chiaki.settings.remotePlayAsk = false;
-        }
+        if(dialog.fromReminder)
+            root.askForPsn();
     }
     onAccepted: {
         opening = true;
@@ -42,66 +36,35 @@ DialogView {
                 logDialog.standardButtons = Dialog.Close;
                 opening = false;
             }
-        }, shortcutGrid.steamBasePath);
+        }, folder.path);
     }
 
     Item {
-        GridLayout {
-            id: shortcutGrid
-            anchors {
-                top: parent.top
-                horizontalCenter: parent.horizontalCenter
-                topMargin: 20
-            }
-            columns: 2
-            rowSpacing: 40
-            columnSpacing: 20
-            property var steamBasePath: ""
+        S.SettingsTab {
+            anchors.fill: parent
 
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Steam Game Name")
-            }
+            S.SettingsSection {
+                detail: qsTr("Adds chiaki-ng to your Steam library, to start it from there and use Steam's controller settings")
 
-            C.TextField {
-                id: name
-                Layout.preferredWidth: 400
-                text: Chiaki.settings.currentProfile ? qsTr("chiaki-ng ") + Chiaki.settings.currentProfile: qsTr("chiaki-ng")
-                firstInFocusChain: true
-            }
-
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Launch Options [Optional]")
-            }
-
-            C.TextField {
-                id: options
-                text: Chiaki.settings.currentProfile ? qsTr("--profile=") + Chiaki.settings.currentProfile : ""
-                Layout.preferredWidth: 400
-            }
-
-            Label {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Custom Steam Base Path (Optional)")
-            }
-
-            Label {
-                Layout.alignment: Qt.AlignRight
-                Layout.preferredWidth: 400
-                text: shortcutGrid.steamBasePath
-            }
-
-            Label {
-            }
-
-            C.Button {
-                id: choosePathButton
-                text: qsTr("Choose new steam base path")
-                onClicked: {
-                    shortcutGrid.steamBasePath = Chiaki.settings.chooseSteamBasePath();
+                S.SettingText {
+                    id: name
+                    title: qsTr("Name in Steam")
+                    text: Chiaki.settings.currentProfile ? "chiaki-ng " + Chiaki.settings.currentProfile : "chiaki-ng"
                 }
-                Material.roundedScale: Material.SmallScale
+                S.SettingText {
+                    id: options
+                    title: qsTr("Launch options")
+                    detail: qsTr("Optional")
+                    text: Chiaki.settings.currentProfile ? "--profile=" + Chiaki.settings.currentProfile : ""
+                }
+                S.SettingButton {
+                    id: folder
+                    property string path: ""
+                    title: qsTr("Steam folder")
+                    detail: path || qsTr("Found by itself. Choose it if Steam is somewhere unusual")
+                    text: qsTr("Choose Folder")
+                    onClicked: path = Chiaki.settings.chooseSteamBasePath()
+                }
             }
         }
 
@@ -111,11 +74,13 @@ DialogView {
                 parent: Overlay.overlay
                 x: Math.round((root.width - width) / 2)
                 y: Math.round((root.height - height) / 2)
-                title: qsTr("Create non-Steam game")
+                title: qsTr("Adding to Steam")
                 modal: true
                 closePolicy: Popup.NoAutoClose
                 standardButtons: Dialog.Cancel
                 Material.roundedScale: Material.MediumScale
+                Material.background: "#18222f"
+                Overlay.modal: Rectangle { color: Theme.dimHeavy }
                 onOpened: logArea.forceActiveFocus(Qt.TabFocusReason)
                 onClosed: if(succeeded) { restartDialog.open(); }
 
@@ -134,6 +99,7 @@ DialogView {
                     }
 
                     Label {
+                        textFormat: Text.PlainText
                         id: logArea
                         width: logFlick.width
                         height: logFlick.height
@@ -164,11 +130,13 @@ DialogView {
             parent: Overlay.overlay
             x: Math.round((root.width - width) / 2)
             y: Math.round((root.height - height) / 2)
-            title: qsTr("Please Restart Steam")
+            title: qsTr("Restart Steam")
             modal: true
             closePolicy: Popup.NoAutoClose
             standardButtons: Dialog.Close
             Material.roundedScale: Material.MediumScale
+            Material.background: "#18222f"
+            Overlay.modal: Rectangle { color: Theme.dimHeavy }
             onOpened: restartArea.forceActiveFocus(Qt.TabFocusReason)
             onClosed: dialog.close()
 
@@ -183,8 +151,9 @@ DialogView {
                 ScrollIndicator.vertical: ScrollIndicator { }
 
                 Label {
+                    textFormat: Text.PlainText
                     id: restartArea
-                    text: "In order for " + name.text.trim() + " to appear in Steam,\nSteam must be restarted!"
+                    text: qsTr("Restart Steam to see %1 in your library.").arg(name.text.trim())
                     wrapMode: Text.Wrap
                     Keys.onReturnPressed: if (restartDialog.standardButtons == Dialog.Close) restartDialog.close()
                     Keys.onEscapePressed: restartDialog.close()

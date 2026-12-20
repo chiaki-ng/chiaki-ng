@@ -60,6 +60,12 @@
     <file>steam_landscape.png</file>
     <file>steam_logo.png</file>
     <file>steam_portrait.png</file>
+    <file>controllers/binding-dualsense.png</file>
+    <file>controllers/binding-dualshock4.png</file>
+    <file>controllers/binding-generic.png</file>
+    <file>controllers/binding-pro-controller.png</file>
+    <file>controllers/binding-xbox.png</file>
+    <file>controllers/CREDITS.txt</file>
   </qresource>
   <qresource prefix="/shaders">
     <file alias="FSR.glsl">shaders/FSR.glsl</file>

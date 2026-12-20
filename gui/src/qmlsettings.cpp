@@ -1,4 +1,5 @@
 #include "qmlsettings.h"
+#include "language.h"
 #include "sessionlog.h"
 
 #include <QSet>
@@ -60,6 +61,7 @@ static bool hwDecoderRuntimeAvailable(const QString &name)
 QmlSettings::QmlSettings(Settings *settings, QObject *parent)
     : QObject(parent)
     , settings(settings)
+    , qml_logs(settings)
 {
     if (settings->GetLogVerbose())
         QLoggingCategory::setFilterRules(QStringLiteral("chiaki.gui.debug=true"));
@@ -154,6 +156,47 @@ void QmlSettings::setInvertRightStick(bool value)
 {
     settings->SetInvertRightStick(value);
     emit invertRightStickChanged();
+}
+
+void QmlSettings::setLanguage(const QString &language)
+{
+    settings->SetLanguage(language);
+    emit languageChanged();
+}
+
+QVariantList QmlSettings::languages() const
+{
+    QVariantList out;
+    for (const QString &language : Language::Available())
+        out.append(QVariantMap{{"code", language}, {"name", Language::Name(language)}});
+    return out;
+}
+
+void QmlSettings::setPlayerOneController(const QString &vidpid)
+{
+    settings->SetPlayerOneController(vidpid);
+    emit controllerPreferencesChanged();
+}
+
+QVariantList QmlSettings::savedControllers() const
+{
+    QVariantList out;
+    const auto all = settings->GetAllControllerPreferences();
+    for (auto it = all.cbegin(); it != all.cend(); ++it)
+        out.append(QVariantMap{{"vidpid", it.key()}, {"nickname", it->nickname}, {"model", it->model}});
+    return out;
+}
+
+void QmlSettings::setControllerPreference(const QString &vidpid, const QString &key, const QVariant &value)
+{
+    settings->SetControllerPreference(vidpid, key, value);
+    emit controllerPreferencesChanged();
+}
+
+void QmlSettings::clearControllerPreferences(const QString &vidpid)
+{
+    settings->ClearControllerPreferences(vidpid);
+    emit controllerPreferencesChanged();
 }
 
 bool QmlSettings::swapSticks() const
@@ -1916,6 +1959,7 @@ QVariantList QmlSettings::controllerMapping() const
         m["buttonName"] = Settings::GetChiakiControllerButtonName(it.key());
         m["buttonValue"] = it.key();
         m["keyName"] = QKeySequence(it.value()).toString();
+        m["key"] = int(it.value());
         out.append(m);
     }
     return out;
@@ -2025,6 +2069,7 @@ QString QmlSettings::changeControllerKey(int button, int key)
 void QmlSettings::setSettings(Settings *new_settings)
 {
     settings = new_settings;
+    qml_logs.setSettings(settings);
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlSettings::registeredHostsChanged);
     connect(settings, &Settings::ProfilesUpdated, this, &QmlSettings::profilesChanged);
     refreshAllKeys();
@@ -2055,6 +2100,8 @@ void QmlSettings::refreshAllKeys()
     emit stickDeadZoneChanged();
     emit invertRightStickChanged();
     emit swapSticksChanged();
+    emit languageChanged();
+    emit controllerPreferencesChanged();
     emit lightBarColorChanged();
     emit reconnectAfterDropChanged();
     emit detailedStreamStatsChanged();

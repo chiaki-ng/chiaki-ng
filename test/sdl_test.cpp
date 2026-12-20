@@ -433,7 +433,6 @@ private slots:
 		SDL_DetachVirtualJoystick(id);
 	}
 
-	// Last, as buttons by position can't be turned off again
 	void nintendo_buttons_go_by_label_until_told_to_go_by_position()
 	{
 		const auto id = Attach(0x057e, 0x2009);
@@ -445,9 +444,11 @@ private slots:
 		QCOMPARE(Press(controller, id, SDL_GAMEPAD_BUTTON_SOUTH), uint32_t(CHIAKI_CONTROLLER_BUTTON_MOON));
 		QCOMPARE(Press(controller, id, SDL_GAMEPAD_BUTTON_EAST), uint32_t(CHIAKI_CONTROLLER_BUTTON_CROSS));
 		QCOMPARE(Press(controller, id, SDL_GAMEPAD_BUTTON_NORTH), uint32_t(CHIAKI_CONTROLLER_BUTTON_BOX));
-		manager->SetButtonsByPos();
+		ControllerManager::SetButtonsByPos(true);
 		QCOMPARE(Press(controller, id, SDL_GAMEPAD_BUTTON_SOUTH), uint32_t(CHIAKI_CONTROLLER_BUTTON_CROSS));
 		QCOMPARE(Press(controller, id, SDL_GAMEPAD_BUTTON_NORTH), uint32_t(CHIAKI_CONTROLLER_BUTTON_PYRAMID));
+		ControllerManager::SetButtonsByPos(false);
+		QCOMPARE(Press(controller, id, SDL_GAMEPAD_BUTTON_SOUTH), uint32_t(CHIAKI_CONTROLLER_BUTTON_MOON));
 		controller->Unref();
 		SDL_DetachVirtualJoystick(id);
 	}

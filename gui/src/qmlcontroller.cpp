@@ -105,6 +105,18 @@ bool QmlController::isDualSenseEdge() const
     return controller->IsDualSenseEdge();
 }
 
+QString QmlController::name() const
+{
+    return controller->GetType();
+}
+
+void QmlController::testRumble(int percent)
+{
+    const uint8_t strength = static_cast<uint8_t>(qBound(0, percent, 100) * 255 / 100);
+    controller->SetRumble(strength, strength);
+    QTimer::singleShot(600, this, [this] { controller->SetRumble(0, 0); });
+}
+
 QString QmlController::GetGUID() const
 {
     return controller->GetGUIDString();
@@ -117,6 +129,9 @@ QString QmlController::GetVIDPID() const
 
 void QmlController::sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers)
 {
+    if (muted)
+        return;
+
     // SDL3 on macOS can expose a single physical controller as
     // two devices, creating two QmlController instances that both fire for
     // the same button press. Deduplicate by VID:PID + key as a workaround
@@ -140,8 +155,8 @@ void QmlController::sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers)
             receiver = focus_window;
     }
 
-    QKeyEvent press(QEvent::KeyPress, key, modifiers);
-    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+    QKeyEvent press(QEvent::KeyPress, key, modifiers, controller_scan_code, 0, 0);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, controller_scan_code, 0, 0);
     QGuiApplication::sendEvent(receiver, &press);
     QGuiApplication::sendEvent(receiver, &release);
 }

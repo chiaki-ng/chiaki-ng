@@ -46,7 +46,25 @@ set(SOURCE_FILES
 	src/host.cpp
 	res/resources.qrc
 	include/controllermanager.h
+	include/controllerartwork.h
+	include/controllermapper.h
+	include/controllerpreferences.h
+	include/errorreport.h
+	include/language.h
+	include/loghistory.h
+	include/logredactor.h
+	include/qmllogs.h
 	src/controllermanager.cpp
+	src/controllerartwork.cpp
+	src/controllermapper.cpp
+	src/controllerpreferences.cpp
+	src/errorreport.cpp
+	src/language.cpp
+	src/loghistory.cpp
+	src/logredactor.cpp
+	src/qmllogs.cpp
+	src/privatedetails.cpp
+	src/hapticroute.cpp
 	include/psnaccountid.h
 	src/psnaccountid.cpp
 	include/psntoken.h
@@ -209,3 +227,5 @@ install(TARGETS chiaki
 install(FILES chiaking.desktop DESTINATION share/applications)
 install(FILES chiaking.png DESTINATION share/icons/hicolor/512x512/apps)
 install(FILES io.github.streetpea.Chiaki4deck.appdata.xml DESTINATION share/metainfo)
+
+add_subdirectory(translations)

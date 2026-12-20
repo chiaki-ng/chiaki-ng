@@ -29,6 +29,9 @@ public:
 		Controller *controller = nullptr;
 		// Whether its motors stand in for haptics now
 		bool haptics = false;
+		// How strongly this controller plays the console's rumble and the haptics its motors stand in for
+		float rumble = 1.0f;
+		float haptic_rumble = 1.0f;
 	};
 	using Targets = std::function<QList<Target>()>;
 

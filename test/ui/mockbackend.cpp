@@ -11,6 +11,15 @@ Q_LOGGING_CATEGORY(chiakiGui, "chiaki.gui", QtInfoMsg)
 MockBackend::MockBackend(QmlSettings *settings, Settings *stored, QObject *parent)
 	: QObject(parent), settings(settings), stored(stored)
 {
+	connect(&mapper, &ControllerMapper::mappingChanged, this, [this] {
+		mapping_altered = mapper.CanUndo() || !mapper.IsDefault();
+		emit controllerMappingAlteredChanged();
+	});
+	connect(&mapper, &ControllerMapper::saveWanted, this, [this] {
+		calls << "saveMapping";
+		saved_mappings[mapped_controller] = mapper.Inputs();
+	});
+	connect(this, &MockBackend::enableAnalogStickMappingChanged, this, [this] { mapper.SetSticks(stick_mapping); });
 }
 
 static QVariantMap Console(const QString &name, const QString &address, const QString &mac, bool ps5, const QString &state, bool registered)
@@ -235,8 +244,9 @@ void MockBackend::Populate()
 		Console("Bedroom PS5", "192.168.1.21", "aabbccddee02", true, "standby", true),
 		Console("Office PS4", "192.168.1.22", "aabbccddee03", false, "standby", true),
 		Console("PS5-448", "192.168.1.23", "aabbccddee04", true, "ready", false)};
-	hidden_hosts = {QVariantMap{{"name", "Old PS4"}, {"mac", "aabbccddee09"}}};
-	controllers = {QVariantMap{{"dualSense", true}, {"handheld", false}, {"steamVirtual", false}, {"dualSenseEdge", false}, {"playStation", true}}};
+	hidden_hosts = {QVariantMap{{"name", "Old PS4"}, {"mac", "aabbccddee09"}}, QVariantMap{{"name", "Old PS5"}, {"mac", "aabbccddee0a"}}};
+	controllers = {QVariantMap{{"dualSense", true}, {"handheld", false}, {"steamVirtual", false}, {"dualSenseEdge", false}, {"playStation", true},
+		{"vidpid", "0x054c:0x0ce6"}, {"name", "DualSense Wireless Controller"}}};
 	hosts[0] = With(hosts[0], {{"internet", true}, {"pinSaved", true}});
 	auto over_internet = Console("Beach House PS5", "", "aabbccddee05", true, "", true);
 	hosts.append(With(over_internet, {{"discovered", false}, {"duid", "0000"}, {"app", ""}}));
@@ -253,10 +263,7 @@ void MockBackend::Populate()
 	invitations = {invitation("a", "friend_one", false, true), invitation("b", "friend_two", true, false)};
 	unread = 1;
 	psn_pages = true;
-	controller_type = "DualSense Wireless Controller";
-	const QStringList names = {"Cross", "Moon", "Box", "Pyramid", "D-Pad Left", "D-Pad Right", "D-Pad Up", "D-Pad Down", "L1", "R1", "L3", "R3", "Options", "Share", "Touchpad", "PS"};
-	for(int i = 0; i < names.size(); i++)
-		mapping.append(QVariantMap{{"buttonName", names[i]}, {"buttonValue", 1 << i}, {"physicalButton", QStringList{QStringLiteral("b%1").arg(i)}}});
+	ChooseController("0x054c:0x0ce6", "DualSense Wireless Controller");
 	// The same keys as the real measurement and connection rows
 	session = nullptr;
 	for(const auto &row : {std::pair{"picture", "HDR"}, {"peak", "812 nits"}, {"average", "96 nits"}})
@@ -267,9 +274,20 @@ void MockBackend::Populate()
 	emit recentlyPlayedChanged();
 	emit invitationsChanged();
 	emit psnTokenChanged();
-	emit currentControllerMappingChanged();
-	emit currentControllerTypeChanged();
 	emit window.changed();
+}
+
+void MockBackend::ChooseController(const QString &vidpid, const QString &name)
+{
+	const ControllerInputs inputs = ParseControllerInputs("0,*,a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,"
+		"leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,touchpad:b15,misc1:b16,paddle1:b17,"
+		"leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5");
+	controller_type = name;
+	mapping_running = true;
+	mapped_controller = vidpid;
+	mapper.Load(vidpid, name, saved_mappings.value(vidpid, inputs), inputs, true);
+	emit currentControllerTypeChanged();
+	emit controllerMappingInProgressChanged();
 }
 
 void MockBackend::StartSession()
@@ -277,4 +295,37 @@ void MockBackend::StartSession()
 	session = new MockSession(this);
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
 	emit sessionChanged(session);
+}
+
+void MockBackend::AddConsoles(Settings &settings)
+{
+	int last = 1;
+	for(const char *name : {"Living Room PS5", "Bedroom PS5"})
+	{
+		const uint8_t mac[6] = {0xaa, 0xbb, 0xcc, 0xdd, 0xee, static_cast<uint8_t>(last++)};
+		settings.AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, HostMAC(mac), name, QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 0, {}, {}));
+	}
+}
+
+void MockBackend::unhideHost(const QString &mac_string)
+{
+	calls << "unhideHost";
+	hidden_hosts.removeIf([&mac_string](const QVariant &host) { return host.toMap().value("mac") == mac_string; });
+	emit hiddenHostsChanged();
+}
+
+void MockBackend::controllerMappingReset()
+{
+	calls << "controllerMappingReset";
+	saved_mappings.remove(mapped_controller);
+	controllerMappingQuit();
+}
+
+void MockBackend::controllerMappingQuit()
+{
+	calls << "controllerMappingQuit";
+	mapper.Flush();
+	mapper.Unload();
+	mapping_running = false;
+	emit controllerMappingInProgressChanged();
 }

@@ -9,6 +9,7 @@
 #include "psntoken.h"
 #include "systemdinhibit.h"
 
+#include <QCoreApplication>
 #include <QThread>
 
 #ifdef Q_OS_MACOS
@@ -265,19 +266,19 @@ QString pairingStepString(consoles::PairingStep step)
 {
     switch (step) {
     case consoles::PairingStep::starting:
-        return QObject::tr("Starting registration");
+        return QCoreApplication::translate("Registration", "Starting registration");
     case consoles::PairingStep::opening_account_session:
-        return QObject::tr("Opening a PSN session");
+        return QCoreApplication::translate("Registration", "Opening a PSN session");
     case consoles::PairingStep::waking_console:
-        return QObject::tr("Waking the console");
+        return QCoreApplication::translate("Registration", "Waking the console");
     case consoles::PairingStep::reaching_console:
-        return QObject::tr("Reaching the console");
+        return QCoreApplication::translate("Registration", "Reaching the console");
     case consoles::PairingStep::sending_request:
-        return QObject::tr("Sending the registration request");
+        return QCoreApplication::translate("Registration", "Sending the registration request");
     case consoles::PairingStep::waiting_for_answer:
-        return QObject::tr("Waiting for the console's answer");
+        return QCoreApplication::translate("Registration", "Waiting for the console's answer");
     case consoles::PairingStep::saving:
-        return QObject::tr("Saving the registration");
+        return QCoreApplication::translate("Registration", "Saving the registration");
     }
     return {};
 }
@@ -287,35 +288,35 @@ QString pairingFailureString(const consoles::PairingFailure &failure)
     using Reason = consoles::PairingFailure::Reason;
     switch (failure.reason) {
     case Reason::address_not_for_generation:
-        return QObject::tr("This address can't reach that kind of console");
+        return QCoreApplication::translate("Registration", "This address can't reach that kind of console");
     case Reason::unreachable:
-        return QObject::tr("The console could not be reached");
+        return QCoreApplication::translate("Registration", "The console could not be reached");
     case Reason::refused:
-        return QObject::tr("The console refused the registration. Check the PIN and the PSN account");
+        return QCoreApplication::translate("Registration", "The console refused the registration. Check the PIN and the PSN account");
     case Reason::unreadable_reply:
     case Reason::malformed:
-        return QObject::tr("The console's answer could not be read");
+        return QCoreApplication::translate("Registration", "The console's answer could not be read");
     case Reason::timed_out:
-        return QObject::tr("The console did not answer in time");
+        return QCoreApplication::translate("Registration", "The console did not answer in time");
     case Reason::cancelled:
-        return QObject::tr("Registration cancelled");
+        return QCoreApplication::translate("Registration", "Registration cancelled");
     case Reason::busy:
-        return QObject::tr("Another registration is running");
+        return QCoreApplication::translate("Registration", "Another registration is running");
     case Reason::not_saved:
-        return QObject::tr("The registration could not be saved");
+        return QCoreApplication::translate("Registration", "The registration could not be saved");
     case Reason::remote_play_disabled:
-        return QObject::tr("Remote Play is turned off on the console");
+        return QCoreApplication::translate("Registration", "Remote Play is turned off on the console");
     case Reason::internet_pairing_missing:
     case Reason::not_available:
-        return QObject::tr("Registration is not available");
+        return QCoreApplication::translate("Registration", "Registration is not available");
     case Reason::unanswered:
-        return QObject::tr("PSN did not answer");
+        return QCoreApplication::translate("Registration", "PSN did not answer");
     case Reason::needs_online_id:
-        return QObject::tr("A PS4 below system software 7.0 can only be registered while signed in to PSN");
+        return QCoreApplication::translate("Registration", "A PS4 below system software 7.0 can only be registered while signed in to PSN");
     case Reason::session_playing:
-        return QObject::tr("A session is running");
+        return QCoreApplication::translate("Registration", "A session is running");
     }
-    return QObject::tr("Registration failed");
+    return QCoreApplication::translate("Registration", "Registration failed");
 }
 
 }
@@ -367,7 +368,7 @@ void QmlRegist::Cancel()
 {
     stop.request_stop();
     thread->wait();
-    emit failed(tr("Registration cancelled"));
+    emit failed(QCoreApplication::translate("Registration", "Registration cancelled"));
     delete this;
 }
 
@@ -439,6 +440,9 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     discovery_manager.SetCore(core.get());
     discovery_manager.SetSettings(settings);
     setDiscoveryEnabled(true);
+    // Before SDL starts, as it reads most controllers' buttons only then
+    ControllerManager::SetButtonsByPos(settings->GetButtonsByPosition());
+    connect(settings_qml, &QmlSettings::buttonsByPositionChanged, this, [this] { ControllerManager::SetButtonsByPos(this->settings->GetButtonsByPosition()); });
     connect(ControllerManager::GetInstance(), &ControllerManager::AvailableControllersUpdated, this, &QmlBackend::updateControllers);
     connect(settings_qml, &QmlSettings::allowJoystickBackgroundEventsChanged, this, &QmlBackend::setAllowJoystickBackgroundEvents);
     connect(window, &QmlMainWindow::activeChanged, this, &QmlBackend::setIsAppActive);
@@ -446,6 +450,20 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     setAllowJoystickBackgroundEvents();
     setIsAppActive();
     ControllerManager::GetInstance()->SetIsAppActive(window->isActive());
+    connect(&controller_mapper, &ControllerMapper::mappingChanged, this, &QmlBackend::controllerMappingEdited);
+    connect(&controller_mapper, &ControllerMapper::saveWanted, this, &QmlBackend::controllerMappingSave);
+    controller_mapper.SetInputHeld([this](const QString &input) {
+        return controller_mapping_controller && controller_mapping_controller->IsInputHeld(input);
+    });
+    connect(&controller_mapper, &ControllerMapper::inputWanted, this, [this](bool wanted) {
+        if(controller_mapping_controller)
+            controller_mapping_controller->IsUpdatingMappingButton(wanted);
+    });
+    connect(&controller_mapper, &ControllerMapper::busyChanged, this, [this] {
+        // One controller can show up as two devices
+        for(QmlController *controller : std::as_const(controllers))
+            controller->setMuted(controller_mapper.Busy() && controller->GetVIDPID() == controller_mapping_controller_vid_pid);
+    });
     updateControllers();
     updateControllerMappings();
     connect(settings, &Settings::ControllerMappingsUpdated, this, &QmlBackend::updateControllerMappings);
@@ -1257,7 +1275,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             return;
 
         if (chiaki_quit_reason_is_error(reason)) {
-            QString m = tr("Chiaki Session has quit") + ":\n" + chiaki_quit_reason_string(reason);
+            QString m = tr("Chiaki Session has quit") + ":\n" + QCoreApplication::translate("QuitReason", chiaki_quit_reason_string(reason));
             if (!reason_str.isEmpty())
                 m += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
             emit sessionError(tr("Session has quit"), m);
@@ -1936,14 +1954,14 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
 {
     if (!url.toString().startsWith(QString::fromStdString(PSNAuth::REDIRECT_PAGE)))
     {
-        emit psnLoginAccountIdError(QString("Redirect URL invalid does not start with:\n") + QString::fromStdString(PSNAuth::REDIRECT_PAGE));
+        emit psnLoginAccountIdError(tr("Redirect URL invalid does not start with:\n") + QString::fromStdString(PSNAuth::REDIRECT_PAGE));
         return false;
     }
 
     const QString code = QUrlQuery(url).queryItemValue("code");
     if (code.isEmpty()) {
         qCWarning(chiakiGui) << "Invalid code from redirect url";
-        emit psnLoginAccountIdError("Redirect URL invalid");
+        emit psnLoginAccountIdError(tr("Redirect URL invalid"));
         return false;
     }
     PSNAccountID *psnId = new PSNAccountID(settings, this);
@@ -2147,53 +2165,10 @@ void QmlBackend::setEnableAnalogStickMapping(bool enabled)
 {
     if(enable_analog_stick_mapping != enabled)
     {
-        if(controller_mapping_in_progress && controller_mapping_controller)
-            controller_mapping_controller->EnableAnalogStickMapping(enabled);
+        controller_mapper.SetSticks(enabled);
         enable_analog_stick_mapping = enabled;
         emit enableAnalogStickMappingChanged();
     }
-}
-
-QVariantList QmlBackend::currentControllerMapping() const
-{
-    QVariantList out;
-    if(!controller_mapping_in_progress)
-        return out;
-	QMap<int, QStringList> result =
-	{
-		{CHIAKI_CONTROLLER_BUTTON_CROSS     , controller_mapping_controller_mappings.contains("a") ? controller_mapping_controller_mappings.value("a") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_MOON      , controller_mapping_controller_mappings.contains("b") ? controller_mapping_controller_mappings.value("b") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_BOX       , controller_mapping_controller_mappings.contains("x") ? controller_mapping_controller_mappings.value("x") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_PYRAMID   , controller_mapping_controller_mappings.contains("y") ? controller_mapping_controller_mappings.value("y") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT , controller_mapping_controller_mappings.contains("dpleft") ? controller_mapping_controller_mappings.value("dpleft") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT, controller_mapping_controller_mappings.contains("dpright") ? controller_mapping_controller_mappings.value("dpright") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_UP   , controller_mapping_controller_mappings.contains("dpup") ? controller_mapping_controller_mappings.value("dpup") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN , controller_mapping_controller_mappings.contains("dpdown") ? controller_mapping_controller_mappings.value("dpdown") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_L1        , controller_mapping_controller_mappings.contains("leftshoulder") ? controller_mapping_controller_mappings.value("leftshoulder") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_R1        , controller_mapping_controller_mappings.contains("rightshoulder") ? controller_mapping_controller_mappings.value("rightshoulder") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_L3        , controller_mapping_controller_mappings.contains("leftstick") ? controller_mapping_controller_mappings.value("leftstick") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_R3        , controller_mapping_controller_mappings.contains("rightstick") ? controller_mapping_controller_mappings.value("rightstick") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_OPTIONS   , controller_mapping_controller_mappings.contains("start") ? controller_mapping_controller_mappings.value("start") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_SHARE     , controller_mapping_controller_mappings.contains("back") ? controller_mapping_controller_mappings.value("back") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_TOUCHPAD  , controller_mapping_controller_mappings.contains("touchpad") ? controller_mapping_controller_mappings.value("touchpad") : QStringList()},
-		{CHIAKI_CONTROLLER_BUTTON_PS        , controller_mapping_controller_mappings.contains("guide") ? controller_mapping_controller_mappings.value("guide") : QStringList()},
-		{CHIAKI_CONTROLLER_ANALOG_BUTTON_L2 , controller_mapping_controller_mappings.contains("lefttrigger") ? controller_mapping_controller_mappings.value("lefttrigger") : QStringList()},
-		{CHIAKI_CONTROLLER_ANALOG_BUTTON_R2 , controller_mapping_controller_mappings.contains("righttrigger") ? controller_mapping_controller_mappings.value("righttrigger") : QStringList()},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X)   , controller_mapping_controller_mappings.contains("leftx") ? controller_mapping_controller_mappings.value("leftx") : QStringList()},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y)   , controller_mapping_controller_mappings.contains("lefty") ? controller_mapping_controller_mappings.value("lefty") : QStringList()},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X)  , controller_mapping_controller_mappings.contains("rightx") ? controller_mapping_controller_mappings.value("rightx") : QStringList()},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y)  , controller_mapping_controller_mappings.contains("righty") ? controller_mapping_controller_mappings.value("righty") : QStringList()},
-        {static_cast<int>(ControllerButtonExt::MISC1)   ,      controller_mapping_controller_mappings.contains("misc1") ? controller_mapping_controller_mappings.value("misc1") : QStringList()},
-	};
-
-    for (auto it = result.cbegin(); it != result.cend(); ++it) {
-        QVariantMap m;
-        m["buttonName"] = Settings::GetChiakiControllerButtonName(it.key());
-        m["buttonValue"] = it.key();
-        m["physicalButton"] = it.value();
-        out.append(m);
-    }
-    return out;
 }
 
 void QmlBackend::updateControllerMappings()
@@ -2224,7 +2199,7 @@ void QmlBackend::updateControllerMappings()
                 }
                 controller_mapping_original_controller_mappings.insert(guid, original_controller_mapping);
             }
-            QString controller_mapping_to_add = controller_mappings.value(vidpid);
+            QString controller_mapping_to_add = RepairControllerMapping(controller_mappings.value(vidpid), controller_mapping_original_controller_mappings.value(guid));
             controller_mapping_to_add.prepend(QString("%1,").arg(guid));
             int result = SDL_AddGamepadMapping(controller_mapping_to_add.toUtf8().constData());
             switch(result)
@@ -2262,69 +2237,33 @@ void QmlBackend::controllerMappingChangeButton(QString button)
 {
     if(!controller_mapping_in_progress || !controller_mapping_controller)
         return;
-    emit controllerMappingButtonSelected(std::move(button));
+    controller_mapper.InputPressed(button);
 }
 
-void QmlBackend::updateButton(int chiaki_button, QString physical_button, int new_index)
+void QmlBackend::controllerMappingEdited()
 {
-	QMap<int, QString> button_map =
-	{
-		{CHIAKI_CONTROLLER_BUTTON_CROSS     , "a"},
-		{CHIAKI_CONTROLLER_BUTTON_MOON      , "b"},
-		{CHIAKI_CONTROLLER_BUTTON_BOX       , "x"},
-		{CHIAKI_CONTROLLER_BUTTON_PYRAMID   , "y"},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT , "dpleft"},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT, "dpright"},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_UP   , "dpup"},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN , "dpdown"},
-		{CHIAKI_CONTROLLER_BUTTON_L1        , "leftshoulder"},
-		{CHIAKI_CONTROLLER_BUTTON_R1        , "rightshoulder"},
-		{CHIAKI_CONTROLLER_BUTTON_L3        , "leftstick"},
-		{CHIAKI_CONTROLLER_BUTTON_R3        , "rightstick"},
-		{CHIAKI_CONTROLLER_BUTTON_OPTIONS   , "start"},
-		{CHIAKI_CONTROLLER_BUTTON_SHARE     , "back"},
-		{CHIAKI_CONTROLLER_BUTTON_TOUCHPAD  , "touchpad"},
-		{CHIAKI_CONTROLLER_BUTTON_PS        , "guide"},
-		{CHIAKI_CONTROLLER_ANALOG_BUTTON_L2 , "lefttrigger"},
-		{CHIAKI_CONTROLLER_ANALOG_BUTTON_R2 , "righttrigger"},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X)   , "leftx"},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y)   , "lefty"},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X)  , "rightx"},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y)  , "righty"},
-        {static_cast<int>(ControllerButtonExt::MISC1)   , "misc1"},
-	};
-    QString button = button_map.value(chiaki_button);
-    QString old_mapping = controller_mapping_physical_button_mappings.contains(physical_button) ? controller_mapping_physical_button_mappings.value(physical_button) : QString();
-    if(button == old_mapping)
+    if(!controller_mapping_in_progress)
         return;
-    if(!old_mapping.isEmpty())
-    {
-        QStringList old_mapping_buttons = controller_mapping_controller_mappings.value(old_mapping);
-        if(old_mapping_buttons.length() > 1)
-        {
-            old_mapping_buttons.removeOne(physical_button);
-            controller_mapping_controller_mappings.insert(old_mapping, old_mapping_buttons);
-        }
-        else
-            controller_mapping_controller_mappings.remove(old_mapping);
-    }
-    QStringList new_mapping_buttons = controller_mapping_controller_mappings.value(button);
-    if(new_mapping_buttons.length() > new_index)
-    {
-        controller_mapping_physical_button_mappings.insert(new_mapping_buttons.at(new_index), QString());
-        new_mapping_buttons.remove(new_index);
-    }
-    if(new_index == 0)
-        new_mapping_buttons.prepend(physical_button);
+    ControllerInputs next = controller_mapping_swapped ? SwapFaceButtons(controller_mapper.Inputs()) : controller_mapper.Inputs();
+    // What isn't a button, such as the platform, stays as it was
+    for(auto it = controller_mapping_applied_controller_mappings.cbegin(); it != controller_mapping_applied_controller_mappings.cend(); ++it)
+        if(!IsControllerInput(it.key()))
+            next.insert(it.key(), it.value());
+    controller_mapping_controller_mappings = next;
+    setControllerMappingAltered(next != controller_mapping_applied_controller_mappings);
+}
+
+// Each change is kept as soon as it is made, so that nothing is lost when the controller goes away
+void QmlBackend::controllerMappingSave()
+{
+    if(!controller_mapping_in_progress)
+        return;
+    if(controller_mapper.IsDefault())
+        restoreOriginalControllerMapping();
     else
-        new_mapping_buttons.append(physical_button);
-    controller_mapping_controller_mappings.insert(button, new_mapping_buttons);
-    controller_mapping_physical_button_mappings.insert(physical_button, button);
-    if(controller_mapping_controller_mappings == controller_mapping_applied_controller_mappings)
-        setControllerMappingAltered(false);
-    else
-        setControllerMappingAltered(true);
-    emit currentControllerMappingChanged();
+        controllerMappingApply();
+    controller_mapping_applied_controller_mappings = controller_mapping_controller_mappings;
+    setControllerMappingAltered(false);
 }
 
 void QmlBackend::controllerMappingUpdate(Controller *controller)
@@ -2352,69 +2291,58 @@ void QmlBackend::controllerMappingUpdate(Controller *controller)
         controller_mapping_controller = nullptr;
         return;
     }
-	QStringList mapping_results = original_controller_mapping.split(u',');
-    if(mapping_results.length() < 2)
+    const ControllerMapping read_mapping = ControllerMapping::Read(original_controller_mapping);
+    if(read_mapping.guid.isEmpty() || read_mapping.name.isEmpty())
     {
         qCWarning(chiakiGui) << "Received invalid Mapping List";
         controller_mapping_id = -1;
         controller_mapping_controller = nullptr;
         return;
     }
-	controller_mapping_controller_guid = mapping_results.takeFirst();
+    controller_mapping_controller_guid = read_mapping.guid;
     controller_mapping_controller_vid_pid = controller_mapping_controller->GetVIDPIDString();
     if(!controller_mapping_original_controller_mappings.contains(controller_mapping_controller_guid))
     {
         setControllerMappingDefaultMapping(true);
         controller_mapping_original_controller_mappings.insert(controller_mapping_controller_guid, original_controller_mapping);
     }
-    controller_mapping_controller->EnableAnalogStickMapping(enable_analog_stick_mapping);
-	controller_mapping_controller_type = mapping_results.takeFirst();
+    controller_mapping_controller_type = read_mapping.name;
     if(controller_mapping_controller_type == "*")
     {
         controller_mapping_controller_type = controller_mapping_controller->GetType();
         if(controller_mapping_controller_type.isEmpty())
             controller_mapping_controller_type = QString("Unidentified Controller");
     }
-    for(int i=0; i<mapping_results.length(); i++)
-    {
-        QString individual_mapping = mapping_results.at(i);
-        QStringList individual_mapping_list = individual_mapping.split(u':');
-        if(individual_mapping_list.length() < 2)
-            continue;
-        QString key = individual_mapping_list.takeFirst();
-        if(controller_mapping_controller_mappings.contains(key))
-        {
-            auto update_list = controller_mapping_controller_mappings.value(key);
-            individual_mapping_list = update_list + individual_mapping_list;
-        }
-        controller_mapping_controller_mappings.insert(key, individual_mapping_list);
-        // only add buttons to physical mapping list
-        if(key != "crc" && key != "platform" && key != "type" && key != "hint" && !key.startsWith("sdk"))
-        {
-            for(int j = 0; j < individual_mapping_list.length(); j++)
-                controller_mapping_physical_button_mappings.insert(individual_mapping_list[j], key);
-        }
-    }
-
+    controller_mapping_controller_mappings = read_mapping.entries;
     controller_mapping_applied_controller_mappings = controller_mapping_controller_mappings;
+    // The mapper shows what the buttons do, with the names they count by
+    controller_mapping_swapped = controller->SwapsFaceButtons();
+    const bool by_label = controller_mapping_swapped || original_controller_mapping.contains("hint:SDL_GAMECONTROLLER_USE_BUTTON_LABELS");
+    ControllerInputs inputs = ParseControllerInputs(original_controller_mapping);
+    ControllerInputs defaults = ParseControllerInputs(controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid));
+    if(controller_mapping_swapped)
+    {
+        inputs = SwapFaceButtons(inputs);
+        defaults = SwapFaceButtons(defaults);
+    }
+    controller_mapper.Load(controller_mapping_controller_vid_pid, controller_mapping_controller_type + ' ' + controller->GetType(), inputs, defaults, by_label);
+    connect(controller, &Controller::StateChanged, &controller_mapper, [this, controller] {
+        controller_mapper.SetHeld(HeldControls(controller->GetState()));
+    });
     emit currentControllerTypeChanged();
-    emit currentControllerMappingChanged();
     setControllerMappingInProgress(true);
-}
-
-void QmlBackend::controllerMappingSelectButton()
-{
-    if(controller_mapping_in_progress && controller_mapping_controller)
-        controller_mapping_controller->IsUpdatingMappingButton(true);
 }
 
 void QmlBackend::controllerMappingReset()
 {
+    restoreOriginalControllerMapping();
+    controllerMappingQuit();
+}
+
+void QmlBackend::restoreOriginalControllerMapping()
+{
     if(!controller_mapping_original_controller_mappings.contains(controller_mapping_controller_guid) || SDL_WasInit(SDL_INIT_GAMEPAD)==0 || !settings->GetControllerMappings().keys().contains(controller_mapping_controller_vid_pid))
-    {
-        controllerMappingQuit();
         return;
-    }
     settings->RemoveControllerMapping(controller_mapping_controller_vid_pid);
     int result = SDL_AddGamepadMapping(controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid).toUtf8().constData());
     switch(result)
@@ -2432,17 +2360,19 @@ void QmlBackend::controllerMappingReset()
             qCInfo(chiakiGui) << "Unidentified problem mapping for guid: " << controller_mapping_controller_guid;
             break;
     }
-    controllerMappingQuit();
 }
 
 void QmlBackend::controllerMappingQuit()
 {
+    controller_mapper.Flush();
     if(controller_mapping_in_progress && controller_mapping_controller)
         controller_mapping_controller->IsUpdatingMappingButton(false);
     else
         creatingControllerMapping(false);
     controller_mapping_reset_requested = false;
     setEnableAnalogStickMapping(false);
+    if(controller_mapping_controller)
+        disconnect(controller_mapping_controller, &Controller::StateChanged, &controller_mapper, nullptr);
     controller_mapping_controller = nullptr;
     setControllerMappingDefaultMapping(false);
     setControllerMappingAltered(false);
@@ -2452,28 +2382,14 @@ void QmlBackend::controllerMappingQuit()
     controller_mapping_controller_type.clear();
     controller_mapping_controller_mappings.clear();
     controller_mapping_applied_controller_mappings.clear();
-    controller_mapping_physical_button_mappings.clear();
+    controller_mapper.Unload();
     setControllerMappingInProgress(false);
     emit currentControllerTypeChanged();
-    emit currentControllerMappingChanged();
-}
-
-void QmlBackend::controllerMappingButtonQuit()
-{
-    if(controller_mapping_in_progress && controller_mapping_controller)
-        controller_mapping_controller->IsUpdatingMappingButton(false);
 }
 
 void QmlBackend::controllerMappingApply()
 {
-    QString new_controller_mapping = controller_mapping_controller_type;
-    QMapIterator<QString, QStringList> i(controller_mapping_controller_mappings);
-    while (i.hasNext()) {
-        i.next();
-        const auto &physical_buttons = i.value();
-        for(int j = 0; j < physical_buttons.length(); j++)
-            new_controller_mapping += "," + (i.key() + ":" + physical_buttons.at(j));
-    }
+    const QString new_controller_mapping = ControllerMapping{controller_mapping_controller_guid, controller_mapping_controller_type, controller_mapping_controller_mappings}.Saved();
     // if user actually reset to default manually, reset mapping, else add
     if(new_controller_mapping == controller_mapping_original_controller_mappings.value(controller_mapping_controller_guid))
     {
@@ -2500,7 +2416,8 @@ void QmlBackend::controllerMappingApply()
         QStringList existing_vidpid;
         if(controller_guids_to_update.contains(controller_mapping_controller_vid_pid))
             existing_vidpid.append(controller_guids_to_update.value(controller_mapping_controller_vid_pid));
-        existing_vidpid.append(controller_mapping_controller_guid);
+        if(!existing_vidpid.contains(controller_mapping_controller_guid))
+            existing_vidpid.append(controller_mapping_controller_guid);
         controller_guids_to_update.insert(controller_mapping_controller_vid_pid, existing_vidpid);
         settings->SetControllerMapping(controller_mapping_controller_vid_pid, new_controller_mapping);
     }

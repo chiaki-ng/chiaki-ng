@@ -5,6 +5,7 @@
 
 #include "chiakitypes.h"
 #include "stickinput.h"
+#include "controllerpreferences.h"
 
 #include "host.h"
 
@@ -255,6 +256,9 @@ class Settings : public QObject
 		bool GetAddSteamShortcutAsk() const           { return settings.value("settings/add_steam_shortcut_ask", true).toBool(); }
 		void SetAddSteamShortcutAsk(bool asked)       { settings.setValue("settings/add_steam_shortcut_ask", asked); }
 
+		// Empty for the system's language
+		QString GetLanguage() const { return settings.value("settings/language").toString(); }
+		void SetLanguage(const QString &language) { settings.setValue("settings/language", language); }
 		bool GetLogVerbose() const 				{ return settings.value("settings/log_verbose", false).toBool(); }
 		void SetLogVerbose(bool enabled)		{ settings.setValue("settings/log_verbose", enabled); }
 		bool GetLogSanitize() const            { return settings.value("settings/log_sanitize", true).toBool(); }
@@ -276,6 +280,13 @@ class Settings : public QObject
 		bool GetAudio3d() const { return settings.value("settings/audio_3d", false).toBool(); }
 		void SetAudio3d(bool value) { settings.setValue("settings/audio_3d", value); }
 		// How much of a stick's way is ignored around its centre, in percent
+		QVariantMap GetControllerPreferences(const QString &vidpid) const { return ControllerPreferences::LoadMap(settings, vidpid); }
+		QMap<QString, ControllerPreferences> GetAllControllerPreferences() const { return ControllerPreferences::LoadAll(settings); }
+		void SetControllerPreference(const QString &vidpid, const QString &key, const QVariant &value) { ControllerPreferences::Save(settings, vidpid, key, value); }
+		void ClearControllerPreferences(const QString &vidpid) { ControllerPreferences::Clear(settings, vidpid); }
+		// The only controller that plays while it is connected, as vid:pid, or empty for all of them
+		QString GetPlayerOneController() const { return settings.value("settings/player_one_controller").toString(); }
+		void SetPlayerOneController(const QString &vidpid) { settings.setValue("settings/player_one_controller", vidpid); }
 		int GetStickDeadZone() const { return settings.value("settings/stick_dead_zone", 0).toInt(); }
 		void SetStickDeadZone(int value) { settings.setValue("settings/stick_dead_zone", value); }
 		bool GetInvertRightStick() const { return settings.value("settings/invert_right_stick", false).toBool(); }

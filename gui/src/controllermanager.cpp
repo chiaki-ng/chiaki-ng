@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <controllermanager.h>
+#include "controllermapper.h"
 #include "dualsensewave.h"
 
 #include <QCoreApplication>
@@ -207,14 +208,15 @@ void ControllerManager::SetIsAppActive(bool active)
 	}
 }
 
-void ControllerManager::SetButtonsByPos()
+void ControllerManager::SetButtonsByPos(bool enabled)
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
-	if(buttons_by_position)
+	auto *manager = GetInstance();
+	if(manager->buttons_by_position == enabled)
 		return;
-	buttons_by_position = true;
+	manager->buttons_by_position = enabled;
 	// A face button held right now is let go of under its other name
-	for(auto controller : std::as_const(open_controllers))
+	for(auto controller : std::as_const(manager->open_controllers))
 	{
 		if(!controller->swapped_labels)
 			continue;
@@ -391,7 +393,7 @@ void ControllerManager::ControllerClosed(Controller *controller)
 Controller::Controller(int device_id, ControllerManager *manager)
 : QObject(manager), ref(0), last_motion_timestamp(0), is_dualsense(false),
   is_dualsense_edge(false), has_led(false), firmware_version(0), updating_mapping_button(false), is_handheld(false),
-  is_steam_virtual(false), is_steam_virtual_unmasked(false), enable_analog_stick_mapping(false)
+  is_steam_virtual(false), is_steam_virtual_unmasked(false)
 {
 	this->id = device_id;
 	this->manager = manager;
@@ -452,11 +454,42 @@ void Controller::StartUpdatingMapping()
 void Controller::IsUpdatingMappingButton(bool is_updating_mapping_button)
 {
 	this->updating_mapping_button = is_updating_mapping_button;
+	mapping_axis_rest.clear();
 }
 
-void Controller::EnableAnalogStickMapping(bool enabled)
+void Controller::TakeMappingInput(const QString &input)
 {
-	this->enable_analog_stick_mapping = enabled;
+	// Who gets it may ask for the next one right away
+	updating_mapping_button = false;
+	emit NewButtonMapping(input);
+}
+
+bool Controller::SwapsFaceButtons()
+{
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	return swapped_labels && !manager->buttons_by_position;
+#else
+	return false;
+#endif
+}
+
+bool Controller::IsInputHeld(const QString &input)
+{
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	SDL_Joystick *joystick = controller ? SDL_GetGamepadJoystick(controller) : nullptr;
+	if(!joystick)
+		return false;
+	if(input.startsWith('b'))
+		return SDL_GetJoystickButton(joystick, input.mid(1).toInt());
+	if(input.startsWith('h'))
+		return SDL_GetJoystickHat(joystick, input.mid(1).section('.', 0, 0).toInt()) & input.section('.', 1).toInt();
+	// Half of an axis, or one that rests at its end
+	const bool half = !input.startsWith('a');
+	const int value = SDL_GetJoystickAxis(joystick, input.mid(half ? 2 : 1).toInt());
+	return input.startsWith('-') ? value < -16000 : half ? value > 16000 : value > -16000;
+#else
+	return false;
+#endif
 }
 
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
@@ -465,27 +498,26 @@ void Controller::UpdateState(SDL_Event event)
 	switch(event.type)
 	{
 		case SDL_EVENT_JOYSTICK_AXIS_MOTION:
-			if(updating_mapping_button && enable_analog_stick_mapping)
+			if(updating_mapping_button)
 			{
-				emit NewButtonMapping(QString("a%1").arg(QString::number(event.jaxis.axis)));
-				updating_mapping_button = false;
+				// Where it was when the controller was connected tells a trigger from a stick
+				Sint16 first = 0;
+				if(!mapping_axis_rest.contains(event.jaxis.axis) && SDL_GetJoystickAxisInitialState(SDL_GetGamepadJoystick(controller), event.jaxis.axis, &first))
+					mapping_axis_rest.insert(event.jaxis.axis, first < -24000 ? -32768 : 0);
+				const QString input = ControllerAxisInput(mapping_axis_rest, event.jaxis.axis, event.jaxis.value);
+				if(!input.isEmpty())
+					TakeMappingInput(input);
 			}
 			return;
 		case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
 			if(updating_mapping_button)
-			{
-				emit NewButtonMapping(QString("b%1").arg(QString::number(event.jbutton.button)));
-				updating_mapping_button = false;
-			}
+				TakeMappingInput(QString("b%1").arg(event.jbutton.button));
 			return;
 		case SDL_EVENT_JOYSTICK_BUTTON_UP:
 			return;
 		case SDL_EVENT_JOYSTICK_HAT_MOTION:
 			if(updating_mapping_button)
-			{
-				emit NewButtonMapping(QString("h%1.%2").arg(QString::number(event.jhat.hat)).arg(QString::number(event.jhat.value)));
-				updating_mapping_button = false;
-			}
+				TakeMappingInput(QString("h%1.%2").arg(event.jhat.hat).arg(event.jhat.value));
 			return;
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 		case SDL_EVENT_GAMEPAD_BUTTON_UP:
@@ -519,7 +551,7 @@ inline bool Controller::HandleButtonEvent(SDL_GamepadButtonEvent event) {
 	ChiakiControllerButton ps_btn;
 	uint8_t button = event.button;
 	// SDL names the face buttons by position; by label a Nintendo controller has them the other way around
-	if(swapped_labels && !manager->buttons_by_position)
+	if(SwapsFaceButtons())
 	{
 		switch(button)
 		{
@@ -857,7 +889,7 @@ void Controller::SetDualSenseRumble(uint8_t left, uint8_t right)
 		state.ucRumbleLeft = left;
 		state.ucRumbleRight = right;
 	}
-	state.rgucUnknown1[4] = manager->GetDualSenseIntensity();
+	state.rgucUnknown1[4] = LimitTriggers(manager->GetDualSenseIntensity(), trigger_strength);
 	state.ucEnableBits2 |= 0x40;
 	state.ucEnableBits1 |= 0x02;
 	SDL_SendGamepadEffect(controller, &state, sizeof(state));
@@ -913,7 +945,7 @@ void Controller::SetTriggerEffects(uint8_t type_left, const uint8_t *data_left, 
 		return;
 	DS5EffectsState_t state;
 	SDL_zero(state);
-	state.rgucUnknown1[4] = manager->GetDualSenseIntensity();
+	state.rgucUnknown1[4] = LimitTriggers(manager->GetDualSenseIntensity(), trigger_strength);
 	state.ucEnableBits2 |= 0x40;
 	state.ucEnableBits1 |= (0x04 /* left trigger */ | 0x08 /* right trigger */);
 	state.rgucLeftTriggerEffect[0] = type_left;
