@@ -40,6 +40,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
     Q_PROPERTY(QString playerOneController READ playerOneController WRITE setPlayerOneController NOTIFY controllerPreferencesChanged)
+    // Of players 2 to 4, in this order; empty for whichever is there
+    Q_PROPERTY(QStringList playerControllers READ playerControllers NOTIFY controllerPreferencesChanged)
     Q_PROPERTY(QVariantList savedControllers READ savedControllers NOTIFY controllerPreferencesChanged)
     Q_PROPERTY(bool swapSticks READ swapSticks WRITE setSwapSticks NOTIFY swapSticksChanged)
     Q_PROPERTY(int lightBarColor READ lightBarColor WRITE setLightBarColor NOTIFY lightBarColorChanged)
@@ -226,6 +228,9 @@ public:
     Q_INVOKABLE QString buttonName(const QString &vidpid, const QString &name, const QString &spot) const;
     QString playerOneController() const { return settings->GetPlayerOneController(); }
     void setPlayerOneController(const QString &vidpid);
+    QStringList playerControllers() const;
+    // seat is 1 for player 2
+    Q_INVOKABLE void setPlayerController(int seat, const QString &vidpid);
     // The controllers with settings of their own, each with its vidpid
     QVariantList savedControllers() const;
     // What is set for one controller; what is missing goes by the setting for all of them

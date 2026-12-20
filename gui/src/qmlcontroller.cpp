@@ -140,7 +140,7 @@ QString QmlController::GetVIDPID() const
 
 void QmlController::sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers)
 {
-    if (muted)
+    if (muted || !navigates)
         return;
 
     // SDL3 on macOS can expose a single physical controller as

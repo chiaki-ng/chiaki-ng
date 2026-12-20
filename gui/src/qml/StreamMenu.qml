@@ -11,13 +11,16 @@ import "controls" as C
 // Vulkan and in a window of its own with OpenGL, so it must not rely on being in either.
 FocusScope {
     id: menu
+    // Also while a question covers it
+    property bool open: true
     property int tab: 0
     readonly property var tabs: [
         {name: qsTr("Picture"), panel: picturePanel},
         {name: qsTr("Color"), panel: colourPanel},
         {name: qsTr("Sound"), panel: soundPanel},
         {name: qsTr("Stream"), panel: streamPanel},
-        {name: qsTr("Statistics"), panel: statisticsPanel}
+        {name: qsTr("Statistics"), panel: statisticsPanel},
+        {name: qsTr("Players"), panel: playersPanel}
     ]
     onTabChanged: {
         panelView.contentY = 0;
@@ -33,15 +36,32 @@ FocusScope {
     signal reconnectRequested(var changes)
 
     function focusInitialItem() {
-        focusTab(tab);
+        const next = ownPanel()?.nextBest();
+        if (next)
+            focusControl(next);
+        else
+            focusTab(tab);
     }
 
     // A control that can't be used any more leaves the focus on nothing
     readonly property Item focused: Window.activeFocusItem
     onFocusedChanged: Qt.callLater(keepFocus)
+    // Hiding a control leaves it the focus
+    Connections {
+        target: menu.focused
+        ignoreUnknownSignals: true
+        function onVisibleChanged() { Qt.callLater(menu.keepFocus) }
+    }
     function keepFocus() {
-        if (enabled && activeFocus && !panelControls().concat(dockItems()).some(item => item.activeFocus))
-            focusTab(tab);
+        if (!enabled || !activeFocus || panelControls().concat(dockItems()).some(item => item.activeFocus))
+            return;
+        focusInitialItem();
+    }
+
+    // A panel that isn't a list of rows moves in itself what it can
+    function ownPanel() {
+        const item = panelRepeater.itemAt(tab)?.item;
+        return item && item.controls ? item : null;
     }
 
     function focusTab(index) {
@@ -54,6 +74,8 @@ FocusScope {
         const loader = panelRepeater.itemAt(tab);
         if (!loader || !loader.item)
             return [];
+        if (loader.item.controls)
+            return loader.item.controls();
         return loader.item.children
             .filter(row => row.visible && row.control && row.control.visible && row.control.enabled)
             .map(row => row.control);
@@ -86,6 +108,8 @@ FocusScope {
     }
 
     function handleKey(key) {
+        if (ownPanel()?.handleKey(key))
+            return true;
         const controls = panelControls();
         const at = controls.findIndex(control => control.activeFocus);
         const dock = dockItems();
@@ -785,6 +809,15 @@ FocusScope {
                     }
                 }
             }
+        }
+    }
+
+    Component {
+        id: playersPanel
+        StreamPlayersPanel {
+            menuOpen: menu.open
+            onFocusWanted: (control) => menu.focusControl(control)
+            onLeaveRequested: menu.focusTab(menu.tab)
         }
     }
 

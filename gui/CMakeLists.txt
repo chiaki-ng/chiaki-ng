@@ -65,6 +65,10 @@ set(SOURCE_FILES
 	src/qmllogs.cpp
 	src/privatedetails.cpp
 	src/hapticroute.cpp
+	include/couchseats.h
+	src/couchseats.cpp
+	include/streamplayers.h
+	src/streamplayers.cpp
 	include/psnaccountid.h
 	src/psnaccountid.cpp
 	include/psntoken.h

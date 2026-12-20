@@ -61,5 +61,6 @@ This release provides the following improvements:
 - fix the AppImage crashing at PSN login on distros with a different NSS version and make it use its own SDL3
 - resend the wakeup while the console wakes, fix UPnP discovery, connecting by ports and renaming consoles, and recover incomplete certificate chains for PSN
 - stop writing the login PIN to the session log
+- play together on one console: up to three others can join a stream from its menu, each with their own controller (or the keyboard), account, rumble, motion and settings
 - update libplacebo, SDL, curl and other libraries, move every package to FFmpeg 9.0.2, and move the Flatpak to KDE runtime 6.11 and the AppImages to Qt 6.9.3
 

@@ -33,6 +33,8 @@ class CoreLibrary : public QObject
 		libchiaking::platform::DefaultPlatform &Platform() { return platform; }
 
 		static HostMAC MacOf(const libchiaking::consoles::Console &console);
+		// An account that was only made up to own a console, or whose name nobody gave
+		static bool IsUnnamed(quint64 account, const QString &name);
 		std::shared_ptr<libchiaking::consoles::Console> FindConsole(const HostMAC &mac);
 		// The console with these keys. Keys given on the command line belong to no registered host,
 		// so the console made for them lasts until the app quits. Call on the main thread.

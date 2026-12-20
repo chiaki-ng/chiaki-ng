@@ -22,9 +22,10 @@ SettingsTab {
                 list.push({vidpid: controller.vidpid, model: controller.model, connected: false,
                            title: controller.nickname || controller.model || qsTr("Controller")});
         }
-        const one = Chiaki.settings.playerOneController;
-        if (one && !list.some((c) => c.vidpid === one))
-            list.push({vidpid: one, model: "", connected: false, title: qsTr("Controller %1").arg(one)});
+        for (const chosen of [Chiaki.settings.playerOneController].concat(Chiaki.settings.playerControllers)) {
+            if (chosen && !list.some((c) => c.vidpid === chosen))
+                list.push({vidpid: chosen, model: "", connected: false, title: qsTr("Controller %1").arg(chosen)});
+        }
         return list;
     }
 
@@ -113,6 +114,24 @@ SettingsTab {
             model: choices.map((c) => c.title)
             currentIndex: Math.max(0, choices.findIndex((c) => c.vidpid === Chiaki.settings.playerOneController))
             onActivated: (index) => Chiaki.settings.playerOneController = choices[index].vidpid
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("More Players")
+        detail: qsTr("Up to three others can join in the stream menu under Players. A controller chosen here is kept for its player. The console sends haptics only to player 1's controller")
+
+        Repeater {
+            model: 3
+            SettingCombo {
+                required property int index
+                readonly property var choices: [{vidpid: "", title: qsTr("First available controller")}].concat(tab.known)
+                title: qsTr("Player %1 plays with").arg(index + 2)
+                defaultText: qsTr("First available controller")
+                model: choices.map((c) => c.title)
+                currentIndex: Math.max(0, choices.findIndex((c) => c.vidpid === Chiaki.settings.playerControllers[index]))
+                onActivated: (choice) => Chiaki.settings.setPlayerController(index + 1, choices[choice].vidpid)
+            }
         }
     }
 

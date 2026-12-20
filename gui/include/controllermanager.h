@@ -171,6 +171,7 @@ class Controller : public QObject
 		bool HasTouchpad();
 		void resetMotionControls();
 		void CorrectTilt(bool enabled);
+		bool CorrectsTilt() const { return tilt_correction; }
 
 	signals:
 		void StateChanged();

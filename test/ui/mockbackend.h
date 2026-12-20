@@ -4,6 +4,7 @@
 #define CHIAKI_TEST_MOCKBACKEND_H
 
 #include "controllermapper.h"
+#include "mockplayers.h"
 #include "qmlsettings.h"
 #include "streamlifecycle.h"
 
@@ -85,9 +86,11 @@ class MockSession : public QObject
 	Q_PROPERTY(QString micProblem MEMBER mic_problem NOTIFY changed)
 	Q_PROPERTY(double packetLossWarning MEMBER loss_warning NOTIFY changed)
 	Q_PROPERTY(int connectStage MEMBER stage NOTIFY changed)
+	Q_PROPERTY(MockPlayers *players MEMBER players CONSTANT)
 
 	public:
 		using QObject::QObject;
+		MockPlayers *players = nullptr;
 		Q_INVOKABLE void setAudio3d(bool) {}
 		Q_INVOKABLE void setConsoleKeyboardText(const QString &text) { if(calls) *calls << QStringLiteral("setConsoleKeyboardText(%1)").arg(text); }
 		Q_INVOKABLE void finishConsoleKeyboard(const QString &text, bool accept) { if(calls) *calls << QStringLiteral("finishConsoleKeyboard(%1,%2)").arg(text).arg(accept); }

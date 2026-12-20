@@ -2328,6 +2328,26 @@ void Settings::SaveHomeUsers(QSettings *qsettings)
 	qsettings->endArray();
 }
 
+QMap<int, QString> Settings::GetPlayerControllers() const
+{
+	QMap<int, QString> chosen;
+	for(int seat = 1; seat <= 3; seat++)
+		if(const QString vidpid = settings.value(QStringLiteral("settings/player_%1_controller").arg(seat + 1)).toString(); !vidpid.isEmpty())
+			chosen[seat] = vidpid;
+	return chosen;
+}
+
+void Settings::SetPlayerController(int seat, const QString &vidpid)
+{
+	if(seat < 1 || seat > 3)
+		return;
+	const QString key = QStringLiteral("settings/player_%1_controller").arg(seat + 1);
+	if(vidpid.isEmpty())
+		settings.remove(key);
+	else
+		settings.setValue(key, vidpid);
+}
+
 void Settings::SetHomeUser(quint64 account, const QString &name)
 {
 	home_users[account] = name;

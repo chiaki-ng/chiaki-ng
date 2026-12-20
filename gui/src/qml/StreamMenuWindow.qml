@@ -24,6 +24,7 @@ Window {
 
     visible: shown || slide.running
     y: shown ? shownY : shownY + height
+    property bool menuOpen: shown
     flags: Qt.Tool | Qt.FramelessWindowHint
     color: "transparent"
     modality: Qt.NonModal
@@ -56,6 +57,7 @@ Window {
         anchors.fill: parent
         focus: true
         enabled: streamMenuWindow.shown
+        open: streamMenuWindow.menuOpen
         onCloseRequested: streamMenuWindow.closeRequested()
         onDisplaySettingsRequested: streamMenuWindow.displaySettingsRequested()
         onPlaceboSettingsRequested: streamMenuWindow.placeboSettingsRequested()

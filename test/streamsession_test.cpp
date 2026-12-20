@@ -122,9 +122,38 @@ namespace
 	};
 }
 
+static bool Here(std::initializer_list<const VirtualPad *> pads)
+{
+	const auto here = ControllerManager::GetInstance()->GetAvailableControllers();
+	return std::ranges::all_of(pads, [&here](const VirtualPad *pad) { return here.contains(pad->Id()); });
+}
+
 class StreamSessionTest : public QObject
 {
 	Q_OBJECT
+
+	private:
+		static controllers::ControllerState Last(Fixture &f, uint8_t seat)
+		{
+			const auto samples = f.link->controller_samples(*controllers::SeatNumber::create(seat));
+			return samples.empty() ? controllers::ControllerState{} : samples.back();
+		}
+
+		// Someone takes a seat of a PS5 with this controller, and the console confirms them
+		static bool Join(Fixture &f, StreamSession &session, int seat, int device, const QString &account)
+		{
+			StreamPlayers *players = session.GetPlayers();
+			const auto state = [&] { return players->GetSeats()[seat].toMap()["state"].toString(); };
+			if(!QTest::qWaitFor([&] { return players->IsAvailable(); }, wait_ms))
+				return false;
+			const size_t asked = f.link->seat_requests().size();
+			players->chooseController(seat, device);
+			players->chooseAccount(seat, account);
+			if(!QTest::qWaitFor([&] { return f.link->seat_requests().size() >= asked + 2; }, wait_ms))
+				return false;
+			f.link->then([number = *controllers::SeatNumber::create(static_cast<uint8_t>(seat))](ScriptedLink &link) { link.feed_back({number, controllers::SeatConfirmed{{0xff, 0, 0}}}); });
+			return QTest::qWaitFor([&] { return state() == "ready"; }, wait_ms);
+		}
 
 	private slots:
 		void initTestCase()
@@ -1314,6 +1343,667 @@ class StreamSessionTest : public QObject
 				emit session.controllers[dualsense.Id()]->MicButtonPush();
 				QCOMPARE(session.GetMuted(), !muted);
 			}
+		}
+
+		// A PS5 with two players: the second one's account, passcode, input and everything the console sends for them
+		void ASecondPlayerHasTheirOwnSeat()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x0ce6);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(one.Id()) && manager->GetAvailableControllers().contains(two.Id()));
+			f.settings->SetControllerPreference("0x054c:0x0ce6", "dead_zone", 50);
+			f.info.controller_preferences = f.settings->GetAllControllerPreferences();
+			f.info.player_accounts = {{"7", "tester"}, {"9", "Rin"}};
+			const auto first = controllers::SeatNumber::first(), seat = *controllers::SeatNumber::create(1);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			QVERIFY(!players->IsAvailable());
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			QCOMPARE(session.playing, QSet<int>({one.Id(), two.Id()}));
+			QVERIFY(!players->InUse());
+
+			// Cross is still held from choosing the account, which isn't for the game
+			two.SetButton(0, true);
+			QTRY_VERIFY(session.controllers[two.Id()]->GetState().state().buttons);
+			players->chooseController(1, two.Id());
+			QCOMPARE(players->GetChoosingSeat(), 1);
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+			QVERIFY(!players->MayNavigate(one.Id()) && players->MayNavigate(two.Id()));
+			const QVariantList accounts = players->accountOptions(1);
+			QCOMPARE(accounts.size(), 2);
+			QCOMPARE(accounts[0].toMap()["state"].toString(), "host");
+			QCOMPARE(accounts[1].toMap()["state"].toString(), "available");
+
+			players->chooseAccount(1, "9");
+			QTRY_VERIFY_WITH_TIMEOUT(!f.link->seat_requests().empty(), wait_ms);
+			f.link->then([seat](ScriptedLink &link) { link.ask_for_passcode(seat, false); });
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetPasscodeSeat(), 1, wait_ms);
+			using Request = ScriptedLink::SeatRequest;
+			auto requests = f.link->seat_requests();
+			QCOMPARE(requests.size(), 2u);
+			QCOMPARE(requests[0].kind, Request::Kind::choose_account);
+			QVERIFY(requests[0].account == AccountId{9});
+			QCOMPARE(requests[1].kind, Request::Kind::join);
+			QVERIFY(requests[1].controller == controllers::ControllerKind::dualsense);
+
+			players->enterPasscode(1, "12");
+			QCOMPARE(players->GetPasscodeSeat(), 1);
+			players->enterPasscode(1, "1234");
+			QTRY_COMPARE_WITH_TIMEOUT(f.link->seat_requests().back().kind, Request::Kind::passcode, wait_ms);
+			f.link->then([seat](ScriptedLink &link) { link.feed_back({seat, controllers::SeatConfirmed{{0xff, 0, 0}}}); });
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "ready", wait_ms);
+			QCOMPARE(f.link->seat_requests().back().kind, Request::Kind::passcode);
+			QCOMPARE(players->GetNotices().size(), 1);
+			QCOMPARE(players->GetNotices()[0].toMap()["text"].toString(), "Rin joined as Player 2");
+			QCOMPARE(players->GetNotices()[0].toMap()["hiddenText"].toString(), "Player 2 joined");
+			QTRY_COMPARE(two.led, 0xff0000);
+			QCOMPARE(two.player, 1);
+			QVERIFY(players->MayNavigate(one.Id()) && !players->MayNavigate(two.Id()));
+
+			const auto last = [&f](controllers::SeatNumber from) {
+				const auto samples = f.link->controller_samples(from);
+				return samples.empty() ? controllers::ControllerState{} : samples.back();
+			};
+			const auto pressed = [&last](controllers::SeatNumber from) { return last(from).buttons; };
+			QTRY_VERIFY(!f.link->controller_samples(seat).empty());
+			QCOMPARE(pressed(seat), 0u);
+			two.SetButton(0, false);
+			QTRY_VERIFY(!session.controllers[two.Id()]->GetState().state().buttons);
+			two.SetButton(1, true);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(seat), wait_ms);
+			QCOMPARE(pressed(first), 0u);
+			const uint32_t circle = pressed(seat);
+			one.SetButton(0, true);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(first), wait_ms);
+			QCOMPARE(pressed(seat), circle);
+			one.SetButton(0, false);
+			// Its own dead zone
+			two.SetAxis(0, 12000);
+			QTRY_VERIFY(session.controllers[two.Id()]->GetState().state().left_x > 8000);
+			two.SetButton(3, true);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(seat) & ~circle, wait_ms);
+			QCOMPARE(last(seat).left_x, 0);
+			two.SetButton(3, false);
+
+			// Feedback for one seat stays there
+			one.rumble = two.effects = 0;
+			f.link->then([first](ScriptedLink &link) { link.feed_back({first, controllers::Rumble{200, 200}}); });
+			two.SetButton(2, true);
+			QTRY_VERIFY_WITH_TIMEOUT(one.rumble, wait_ms);
+			QCOMPARE(two.effects, 0);
+			f.link->then([first](ScriptedLink &link) { link.feed_back({first, controllers::Rumble{0, 0}}); });
+			two.SetButton(2, false);
+			QTRY_COMPARE_WITH_TIMEOUT(one.rumble, 0, wait_ms);
+			f.link->then([seat](ScriptedLink &link) {
+				link.feed_back({seat, controllers::Rumble{90, 90}});
+				link.feed_back({seat, controllers::Lightbar{{0, 0xff, 0}}});
+				link.feed_back({seat, controllers::PlayerLeds{3}});
+			});
+			two.SetButton(2, true);
+			QTRY_COMPARE_WITH_TIMEOUT(two.led, 0x00ff00, wait_ms);
+			QTRY_VERIFY(two.effects > 0);
+			QTRY_COMPARE(two.player, 3);
+			QCOMPARE(one.rumble, 0);
+			two.SetButton(2, false);
+
+			// Mute stays with player one, also after the menu was open
+			session.allow_unmute = session.mic_connected = true;
+			const bool muted = session.GetMuted();
+			emit session.controllers[two.Id()]->MicButtonPush();
+			QCOMPARE(session.GetMuted(), muted);
+			session.BlockInput(true);
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(seat), 0u, wait_ms);
+			session.BlockInput(false);
+			one.SetButton(0, true);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(first), wait_ms);
+			QCOMPARE(pressed(seat), 0u);
+			one.SetButton(0, false);
+			two.SetButton(1, false);
+			QTRY_VERIFY(!session.controllers[two.Id()]->GetState().state().buttons);
+			two.SetButton(3, true);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(seat), wait_ms);
+
+			// Leaving lets go of it, and what is still held isn't player one's
+			players->leave(1);
+			QCOMPARE(session.playing, QSet<int>({one.Id(), two.Id()}));
+			QTRY_COMPARE_WITH_TIMEOUT(f.link->seat_requests().back().kind, Request::Kind::remove, wait_ms);
+			one.SetButton(1, true);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(first), wait_ms);
+			QCOMPARE(pressed(first), circle);
+			QCOMPARE(two.player, 0);
+		}
+
+		void APs4PicksTheUserOnTheTv()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(one.Id()) && manager->GetAvailableControllers().contains(two.Id()));
+			f.info.target = CHIAKI_TARGET_PS4_10;
+			const auto seat = *controllers::SeatNumber::create(1);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			players->chooseController(1, two.Id());
+			QTRY_VERIFY_WITH_TIMEOUT(!f.link->seat_requests().empty(), wait_ms);
+			f.link->then([seat](ScriptedLink &link) { link.join(seat, {0, 0, 0xff}); });
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "tv", wait_ms);
+			QTRY_COMPARE(two.led, 0x0000ff);
+			const auto requests = f.link->seat_requests();
+			QCOMPARE(requests.size(), 1u);
+			QVERIFY(requests[0].controller == controllers::ControllerKind::dualshock4);
+			// They need it to pick
+			two.SetButton(0, true);
+			QTRY_VERIFY_WITH_TIMEOUT(!f.link->controller_samples(seat).empty() && f.link->controller_samples(seat).back().buttons, wait_ms);
+			// Backing out there frees the seat
+			f.link->then([seat](ScriptedLink &link) { link.drop(seat); });
+			two.SetButton(0, false);
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "open", wait_ms);
+			QCOMPARE(session.playing, QSet<int>({one.Id(), two.Id()}));
+		}
+
+		void TheConsoleRefusesASeat()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x0ce6);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(one.Id()) && manager->GetAvailableControllers().contains(two.Id()));
+			f.info.player_accounts = {{"9", "Rin"}};
+			const auto seat = *controllers::SeatNumber::create(1);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			players->chooseController(1, two.Id());
+			players->chooseAccount(1, "9");
+			QTRY_VERIFY_WITH_TIMEOUT(!f.link->seat_requests().empty(), wait_ms);
+			f.link->then([seat](ScriptedLink &link) { link.refuse(play::SeatRefusal::account_not_on_console(seat)); });
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetNotices().size(), 1, wait_ms);
+			QVERIFY(players->GetNotices()[0].toMap()["text"].toString().contains("doesn't recognise"));
+			QCOMPARE(players->GetSeats()[1].toMap()["state"].toString(), "open");
+			QCOMPARE(players->accountOptions(1)[0].toMap()["state"].toString(), "unrecognised");
+			QCOMPARE(session.playing, QSet<int>({one.Id(), two.Id()}));
+			players->dismissNotice(players->GetNotices()[0].toMap()["id"].toInt());
+			QVERIFY(players->GetNotices().isEmpty());
+		}
+
+		void AnotherPlayersControllerIsUnpluggedAndBack()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad one(0x045e, 0x0b13);
+			std::optional<VirtualPad> two(std::in_place, 0x054c, 0x0ce6);
+			if(!two->IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(one.Id()) && manager->GetAvailableControllers().contains(two->Id()));
+			f.info.player_accounts = {{"9", "Rin"}};
+			const auto seat = *controllers::SeatNumber::create(1);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			players->chooseController(1, two->Id());
+			players->chooseAccount(1, "9");
+			QTRY_VERIFY_WITH_TIMEOUT(!f.link->seat_requests().empty(), wait_ms);
+			f.link->then([seat](ScriptedLink &link) { link.feed_back({seat, controllers::SeatConfirmed{{0xff, 0, 0}}}); });
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "ready", wait_ms);
+
+			two.reset();
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "open", wait_ms);
+			QTRY_COMPARE_WITH_TIMEOUT(f.link->seat_requests().back().kind, ScriptedLink::SeatRequest::Kind::remove, wait_ms);
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+
+			two.emplace(0x054c, 0x0ce6);
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetNewController(), two->Id(), wait_ms);
+			QCOMPARE(players->GetNextSeat(), 1);
+			// Player one's controller answers nothing while the question is there
+			players->SetQuestionOpen(true);
+			QVERIFY(players->MayNavigate(two->Id()) && !players->MayNavigate(one.Id()));
+			QVERIFY(!session.playing.contains(two->Id()));
+			players->newControllerIsNewPlayer();
+			players->SetQuestionOpen(false);
+			QCOMPARE(players->GetChoosingSeat(), 1);
+			QCOMPARE(players->GetNewController(), -1);
+		}
+
+		void TheKeyboardPlaysForAnotherPlayer()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad one(0x045e, 0x0b13);
+			if(!one.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(one.Id()));
+			f.info.keyboard_controller_enabled = true;
+			f.info.key_map = {{Qt::Key_Z, CHIAKI_CONTROLLER_BUTTON_CROSS}};
+			f.info.player_accounts = {{"9", "Rin"}};
+			const auto first = controllers::SeatNumber::first(), seat = *controllers::SeatNumber::create(1);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			const auto pressed = [&f](controllers::SeatNumber from) {
+				const auto samples = f.link->controller_samples(from);
+				return samples.empty() ? 0u : samples.back().buttons;
+			};
+			QKeyEvent down(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier), up(QEvent::KeyRelease, Qt::Key_Z, Qt::NoModifier);
+			session.HandleKeyboardEvent(&down);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(first), wait_ms);
+
+			players->chooseController(1, CouchSeats::keyboard);
+			// It goes with nothing held
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(first), 0u, wait_ms);
+			players->chooseAccount(1, "9");
+			QTRY_VERIFY_WITH_TIMEOUT(!f.link->seat_requests().empty(), wait_ms);
+			f.link->then([seat](ScriptedLink &link) { link.feed_back({seat, controllers::SeatConfirmed{{0xff, 0, 0}}}); });
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "ready", wait_ms);
+			QVERIFY(players->GetSeats()[1].toMap()["keyboard"].toBool());
+			session.HandleKeyboardEvent(&up);
+			session.HandleKeyboardEvent(&down);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(seat), wait_ms);
+			QCOMPARE(pressed(first), 0u);
+			players->leave(1);
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(seat), 0u, wait_ms);
+			session.HandleKeyboardEvent(&up);
+			session.HandleKeyboardEvent(&down);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(first), wait_ms);
+		}
+
+		// Their keys are theirs while player one still holds the button that closed the menu
+		void TheMenuLeavesTheKeyboardPlayersKeysAlone()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13);
+			if(!one.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one}));
+			f.info.keyboard_controller_enabled = true;
+			f.info.key_map = {{Qt::Key_Z, CHIAKI_CONTROLLER_BUTTON_CROSS}};
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, CouchSeats::keyboard, "9"));
+			QKeyEvent down(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier), up(QEvent::KeyRelease, Qt::Key_Z, Qt::NoModifier);
+			session.HandleKeyboardEvent(&down);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons, wait_ms);
+			session.BlockInput(true);
+			QTRY_VERIFY_WITH_TIMEOUT(!Last(f, 1).buttons, wait_ms);
+			one.SetButton(0, true);
+			QTRY_VERIFY(session.controllers[one.Id()]->GetState().state().buttons);
+			session.BlockInput(false);
+			// The one from before the menu is forgotten
+			QVERIFY(!session.KeyboardState().state().buttons);
+			session.HandleKeyboardEvent(&up);
+			session.HandleKeyboardEvent(&down);
+			session.SendFeedbackState();
+			QVERIFY(session.KeyboardState().state().buttons);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons, wait_ms);
+			QCOMPARE(Last(f, 0).buttons, 0u);
+		}
+
+		void KeysThatTypeOnTheConsoleAreNoPlayer()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13);
+			if(!one.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one}));
+			f.info.keyboard_controller_enabled = f.info.keyboard_types = true;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(session.GetPlayers()->IsAvailable(), wait_ms);
+			const QVariantList options = session.GetPlayers()->controllerOptions(1);
+			QCOMPARE(options.size(), 1);
+			QCOMPARE(options[0].toMap()["id"].toInt(), one.Id());
+		}
+
+		void AControllerThatIsKeptForAPlayer_data()
+		{
+			QTest::addColumn<int>("place");
+			QTest::newRow("first") << 0;
+			QTest::newRow("between") << 1;
+			QTest::newRow("last") << 2;
+		}
+
+		void AControllerThatIsKeptForAPlayer()
+		{
+			QFETCH(int, place);
+			Fixture f;
+			std::unique_ptr<VirtualPad> pads[3];
+			for(int i = 0; i < 3; i++)
+				pads[i] = i == place ? std::make_unique<VirtualPad>(0x054c, 0x0ce6) : std::make_unique<VirtualPad>(0x045e, 0x0b13);
+			if(!pads[0]->IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({pads[0].get(), pads[1].get(), pads[2].get()}));
+			f.info.player_controllers = {{1, "0x054c:0x0ce6"}};
+			StreamSession session(f.info);
+			QSet<int> others;
+			for(int i = 0; i < 3; i++)
+				if(i != place)
+					others.insert(pads[i]->Id());
+			QCOMPARE(session.playing, others);
+			QCOMPARE(session.GetPlayers()->couch.Asking(), -1);
+		}
+
+		// SDL can list one controller twice, as with Steam or by cable and Bluetooth
+		void ACopyOfAPlayersControllerStaysOut()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x09cc), copy(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two, &copy}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			QCOMPARE(session.playing, QSet<int>({one.Id(), copy.Id()}));
+
+			const auto both = [&](int button, bool down) { two.SetButton(button, down); copy.SetButton(button, down); };
+			both(0, true);
+			QTRY_COMPARE(session.playing, QSet<int>({one.Id()}));
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons && !Last(f, 0).buttons, wait_ms);
+			both(0, false);
+			QTRY_VERIFY_WITH_TIMEOUT(!Last(f, 1).buttons, wait_ms);
+			both(1, true);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons, wait_ms);
+			QCOMPARE(Last(f, 0).buttons, 0u);
+			both(1, false);
+			// It is the other player's light too
+			copy.led = -1;
+			const auto light = [&f](int blue) {
+				f.link->then([blue](ScriptedLink &link) { link.feed_back({controllers::SeatNumber::first(), controllers::Lightbar{{0, 0, static_cast<uint8_t>(blue)}}}); });
+			};
+			light(0x11);
+			QTRY_COMPARE_WITH_TIMEOUT(session.led_color[2], 0x11, wait_ms);
+			QCoreApplication::processEvents();
+			QCOMPARE(copy.led, -1);
+			for(const QVariant &option : session.GetPlayers()->controllerOptions(2))
+				QVERIFY(option.toMap()["id"].toInt() != copy.Id());
+
+			// It isn't one after all
+			copy.SetButton(2, true);
+			QTRY_COMPARE_WITH_TIMEOUT(session.playing, QSet<int>({one.Id(), copy.Id()}), wait_ms);
+			QCOMPARE(copy.led, 0x000011);
+			copy.SetButton(2, false);
+			QTRY_VERIFY(!session.controllers[copy.Id()]->GetState().state().buttons);
+			both(3, true);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 0).buttons && Last(f, 1).buttons, wait_ms);
+		}
+
+		void OneControllerTwiceAsksForOneSeat()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x0ce6);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			VirtualPad three(0x054c, 0x09cc), copy(0x054c, 0x09cc);
+			QTRY_COMPARE(session.controllers.size(), 4);
+			// Options
+			three.SetButton(6, true);
+			copy.SetButton(6, true);
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetChoosingSeat(), 2, wait_ms);
+			QCOMPARE(players->GetSeats()[3].toMap()["state"].toString(), "open");
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+			QCOMPARE(players->GetNewController(), -1);
+		}
+
+		// The right stick stands in for a gyro and a touchpad for every player, also while it is held still
+		void EveryPlayersStickTurnsAndTouches()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x0ce6), two(0x045e, 0x0b13);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			f.info.stick_touch_button = CHIAKI_CONTROLLER_BUTTON_CROSS;
+			f.info.stick_gyro_button = CHIAKI_CONTROLLER_BUTTON_MOON;
+			f.info.stick_gyro_mode = StickGyroMode::WhileHeld;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			QVERIFY(!session.GetPlayers()->stick_timer.isActive());
+
+			two.SetButton(0, true);
+			two.SetAxis(2, 30000);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).touches[0].id >= 0, wait_ms);
+			QCOMPARE(Last(f, 1).right_x, 0);
+			QVERIFY(Last(f, 0).touches[0].id < 0);
+			two.SetButton(0, false);
+			two.SetAxis(2, 0);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).touches[0].id < 0, wait_ms);
+
+			two.SetButton(1, true);
+			two.SetAxis(2, 30000);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).gyro_y != 0, wait_ms);
+			const float before = Last(f, 1).orient_y;
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).orient_y != before, wait_ms);
+			QCOMPARE(Last(f, 0).gyro_y, 0.0f);
+			// Nothing turns while the menu is open
+			session.BlockInput(true);
+			QTRY_VERIFY(!session.GetPlayers()->stick_timer.isActive());
+			session.BlockInput(false);
+			two.SetButton(1, false);
+			two.SetAxis(2, 0);
+		}
+
+		void EverySeatHasItsTiltAndLight()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			f.info.target = CHIAKI_TARGET_PS4_10;
+			const auto first = controllers::SeatNumber::first(), seat = *controllers::SeatNumber::create(1);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			Controller *pad = session.controllers[two.Id()], *host = session.controllers[one.Id()];
+			players->chooseController(1, two.Id());
+			QTRY_VERIFY_WITH_TIMEOUT(!f.link->seat_requests().empty(), wait_ms);
+			two.led = -1;
+			f.link->then([seat](ScriptedLink &link) { link.join(seat, {}); });
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "tv", wait_ms);
+			// No colour yet isn't black
+			QCOMPARE(two.led, -1);
+
+			f.link->then([first](ScriptedLink &link) { link.feed_back({first, controllers::MotionSettings{.tilt_correction = 0}}); });
+			QTRY_VERIFY_WITH_TIMEOUT(!host->CorrectsTilt(), wait_ms);
+			QVERIFY(pad->CorrectsTilt());
+			players->leave(1);
+			QVERIFY(!pad->CorrectsTilt());
+			f.link->then([first](ScriptedLink &link) { link.feed_back({first, controllers::MotionSettings{.tilt_correction = 1}}); });
+			QTRY_VERIFY_WITH_TIMEOUT(host->CorrectsTilt() && pad->CorrectsTilt(), wait_ms);
+		}
+
+		// A DualSense player one doesn't play with can take the audio device's haptics away, and give them back
+		void AnotherDualSenseInASeatTakesTheHaptics()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x0ce6), two(0x045e, 0x0b13);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			VirtualPad other(0x054c, 0x0ce6);
+			QTRY_COMPARE(session.controllers.size(), 3);
+			session.StopWaveform();
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+			AudioDevice::Options options;
+			options.spec = {SDL_AUDIO_S16, 2, 48000};
+			if(!session.haptics_output.IsOpen())
+				QVERIFY(session.haptics_output.Open(options));
+			session.haptics_name = "DualSense Wireless Controller";
+
+			players->chooseController(2, other.Id());
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+			QVERIFY(!session.haptics_output.IsOpen());
+			QCoreApplication::processEvents();
+			session.StopWaveform();
+			const auto tried = session.haptics_retry_generation;
+			players->leave(2);
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+			// Right then, and not with what a controller that was just connected starts later
+			QCoreApplication::processEvents();
+			QCOMPARE(session.haptics_retry_generation, tried + 1);
+		}
+
+		// What one player's controller plays never goes on once it has another player, or none
+		void NothingPlaysOnWhenAControllerChangesHands()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x045e, 0x0b12), dualsense(0x054c, 0x0ce6);
+			if(!dualsense.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two, &dualsense}));
+			f.info.rumble_haptics_intensity = RumbleHapticsIntensity::Normal;
+			const auto first = controllers::SeatNumber::first(), second = *controllers::SeatNumber::create(1), third = *controllers::SeatNumber::create(2);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.allow_unmute = session.mic_connected = true;
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			f.link->then([first](ScriptedLink &link) { link.feed_back({first, controllers::Rumble{200, 200}}); });
+			QTRY_VERIFY_WITH_TIMEOUT(one.rumble && two.rumble, wait_ms);
+			// The first player's
+			players->chooseController(1, two.Id());
+			QCOMPARE(two.rumble, 0);
+			QVERIFY(one.rumble);
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			if(!session.GetMuted())
+				session.ToggleMute();
+			QTRY_VERIFY(dualsense.mic_light == 1);
+			QVERIFY(Join(f, session, 2, dualsense.Id(), "8"));
+			QCOMPARE(dualsense.mic_light, 0);
+
+			f.link->then([second, third](ScriptedLink &link) {
+				link.feed_back({second, controllers::Rumble{90, 90}});
+				controllers::TriggerEffects effects;
+				effects.left.mode = effects.right.mode = 0x21;
+				link.feed_back({third, effects});
+			});
+			QTRY_VERIFY_WITH_TIMEOUT(two.rumble, wait_ms);
+			QTRY_COMPARE_WITH_TIMEOUT(dualsense.trigger, 0x21, wait_ms);
+			players->leave(2);
+			QCOMPARE(dualsense.trigger, 0x05);
+			// Not to the one that is the first player's again
+			players->leave(1);
+			QCOMPARE(two.rumble, 0);
+
+			// Their haptics play as rumble, and only there
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			f.link->then([first](ScriptedLink &link) { link.feed_back({first, controllers::Rumble{0, 0}}); });
+			QTRY_COMPARE_WITH_TIMEOUT(one.rumble, 0, wait_ms);
+			f.link->then([second](ScriptedLink &link) {
+				std::vector<std::int16_t> wave(2 * 1000);
+				for(size_t i = 0; i < wave.size(); i++)
+					wave[i] = i / 2 % 30 < 15 ? 20000 : -20000;
+				link.feed_back({second, controllers::HapticAudio{std::as_bytes(std::span(wave))}});
+			});
+			QTRY_VERIFY_WITH_TIMEOUT(two.rumble, wait_ms);
+			QCOMPARE(one.rumble, 0);
+			QTRY_COMPARE_WITH_TIMEOUT(two.rumble, 0, wait_ms);
+
+			// The end of the stream
+			f.link->then([second](ScriptedLink &link) { link.feed_back({second, controllers::Rumble{90, 90}}); });
+			QTRY_VERIFY_WITH_TIMEOUT(two.rumble, wait_ms);
+			players->SessionOver();
+			QCOMPARE(two.rumble, 0);
+		}
+
+		// The core empties every seat when the stream is lost, and says so after it started to connect again
+		void PlayersComeBackWithTheStream()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x0ce6);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(one.Id()) && manager->GetAvailableControllers().contains(two.Id()));
+			f.info.player_accounts = {{"9", "Rin"}};
+			const auto seat = *controllers::SeatNumber::create(1);
+			const auto confirm = [seat](ScriptedLink &link) { link.feed_back({seat, controllers::SeatConfirmed{{0xff, 0, 0}}}); };
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			const auto state = [players] { return players->GetSeats()[1].toMap()["state"].toString(); };
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			players->chooseController(1, two.Id());
+			players->chooseAccount(1, "9");
+			QTRY_COMPARE_WITH_TIMEOUT(f.link->seat_requests().size(), 2u, wait_ms);
+			f.link->then(confirm);
+			QTRY_COMPARE_WITH_TIMEOUT(state(), "ready", wait_ms);
+
+			play::SessionEvents &events = session;
+			events.on_state(play::SessionState::connecting);
+			events.on_seat_left(seat);
+			QTRY_COMPARE(state(), "rejoining");
+			QVERIFY(!players->IsAvailable());
+			// Nobody else gets the controller meanwhile, and the menus are everyone's
+			QVERIFY(!session.playing.contains(two.Id()));
+			QVERIFY(players->MayNavigate(two.Id()));
+			QVERIFY(session.ActiveSession()->seats().remove_player(seat));
+			events.on_state(play::SessionState::playing);
+			QTRY_COMPARE(state(), "joining");
+			QTRY_COMPARE_WITH_TIMEOUT(f.link->seat_requests().size(), 5u, wait_ms);
+			const auto requests = f.link->seat_requests();
+			QVERIFY(requests[3].account == AccountId{9});
+			QCOMPARE(requests[4].kind, ScriptedLink::SeatRequest::Kind::join);
+			f.link->then(confirm);
+			QTRY_COMPARE_WITH_TIMEOUT(state(), "ready", wait_ms);
+		}
+
+		void APs4ThatNeverAnswersFreesTheSeat()
+		{
+			Fixture f;
+			ControllerManager *manager = ControllerManager::GetInstance();
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x09cc);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(manager->GetAvailableControllers().contains(one.Id()) && manager->GetAvailableControllers().contains(two.Id()));
+			f.info.target = CHIAKI_TARGET_PS4_10;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			players->routes[1].patience->setInterval(50);
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			players->chooseController(1, two.Id());
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetSeats()[1].toMap()["state"].toString(), "open", wait_ms);
+			QVERIFY(players->GetNotices()[0].toMap()["text"].toString().contains("didn't answer in time"));
+			QTRY_COMPARE_WITH_TIMEOUT(f.link->seat_requests().size(), 2u, wait_ms);
+			QCOMPARE(f.link->seat_requests().back().kind, ScriptedLink::SeatRequest::Kind::remove);
 		}
 };
 

@@ -386,6 +386,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<QmlMainWindow>(uri, 1, 0, "ChiakiWindow", {});
     qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
+    qmlRegisterUncreatableType<StreamPlayers>(uri, 1, 0, "ChiakiPlayers", {});
+    connect(this, &QmlBackend::sessionChanged, this, &QmlBackend::updateNavigators);
     qmlRegisterUncreatableType<PsnQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
     // Invitations arrive without a push channel here, so they are asked for every two minutes
@@ -1242,6 +1244,11 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 #ifdef Q_OS_WINDOWS
         windows_wake_sleep->readyToSleep();
 #endif
+    });
+
+    connect(session->GetPlayers(), &StreamPlayers::NavigatorsChanged, this, &QmlBackend::updateNavigators);
+    connect(settings_qml, &QmlSettings::controllerPreferencesChanged, session, [this, session = session] {
+        session->SetControllerPreferences(settings->GetAllControllerPreferences());
     });
 
     connect(session, &StreamSession::RestRefused, this, [this] {
@@ -2151,8 +2158,16 @@ void QmlBackend::updateControllers()
         connect(controller, &Controller::NewButtonMapping, this, &QmlBackend::controllerMappingChangeButton);
         changed = true;
     }
+    updateNavigators();
     if (changed)
         emit controllersChanged();
+}
+
+void QmlBackend::updateNavigators()
+{
+    const StreamPlayers *players = session ? session->GetPlayers() : nullptr;
+    for (auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+        it.value()->setNavigates(!players || players->MayNavigate(it.key()));
 }
 
 void QmlBackend::setControllerMappingDefaultMapping(bool is_default_mapping)

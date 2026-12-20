@@ -232,6 +232,26 @@ The stream menu lets you change the picture, colors, sound and stream settings w
 - Keyboard: ++ctrl+o++ (++cmd+o++ on a Mac)
 - Mouse: move it to the top edge of the picture and click on the `Stream Menu` button that shows up there
 
+## Playing Together
+
+Up to three others can join you in a game that supports local multiplayer, each with a controller connected to this computer. Until someone joins, every connected controller plays as you.
+
+1. Open the [stream menu](#stream-menu) and go to the `Players` tab
+2. Choose `Add player` and then the controller (or the keyboard) that the new player uses. Pressing ++"Options"++ on that controller chooses it as well.
+3. Say who is playing:
+    - On a PS5, choose the player's account. It has to be a user on that console too. If the user has a login passcode, enter it with the new player's controller.
+    - On a PS4, the new player picks their user on the TV with their own controller
+
+Everyone then has their own buttons, sticks, motion, touchpad, rumble, trigger effects and light bar color, and [the settings for their controller](#settings-for-each-controller), which you can also open with `Controls` in the `Players` tab. The microphone and the shortcuts stay yours, and while you have a controller only yours can use the menus. The console sends haptics in full only for your controller; the others play them as rumble.
+
+- `Change controller` gives a player another controller. If someone else has it, the two trade.
+- `Remove` ends their turn, and their controller is free for the next player
+- When a controller disconnects, its player leaves the game. Once it is back, `chiaki-ng` asks who uses it.
+- While others play, `chiaki-ng` asks about each controller that you connect, and pressing ++"Options"++ on a free one joins as the next player
+- To keep a controller for one player, choose it under `More Players` in Settings->Controllers
+
+If the connection drops for a moment, the players join again by themselves. After you disconnect, or restart the stream with other settings, add them again.
+
 ## Using a Keyboard and Mouse
 
 Your keyboard works as a controller during a stream. See and change the key for each button in Settings->Keys. You can also choose there:

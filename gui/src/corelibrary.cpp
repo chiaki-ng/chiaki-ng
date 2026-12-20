@@ -483,6 +483,11 @@ void CoreLibrary::ReloadSignIn()
 		qCCritical(chiakiGui) << "The core could not read saved consoles";
 }
 
+bool CoreLibrary::IsUnnamed(quint64 account, const QString &name)
+{
+	return account == unnamed_account || name == QLatin1String(unnamed_user_name);
+}
+
 HostMAC CoreLibrary::MacOf(const consoles::Console &console)
 {
 	// hardware_id() returns a copy, which has to outlive the bytes read from it

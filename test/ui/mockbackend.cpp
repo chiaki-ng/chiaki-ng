@@ -348,6 +348,7 @@ void MockBackend::StartSession(bool connected)
 	session = new MockSession(this);
 	session->calls = &calls;
 	session->connected = connected;
+	session->players = new MockPlayers(&calls, stream_profile["ps5"].toBool(), session);
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
 	emit sessionChanged(session);
 }

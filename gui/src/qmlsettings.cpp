@@ -186,6 +186,18 @@ void QmlSettings::setPlayerOneController(const QString &vidpid)
     emit controllerPreferencesChanged();
 }
 
+QStringList QmlSettings::playerControllers() const
+{
+    const QMap<int, QString> chosen = settings->GetPlayerControllers();
+    return {chosen.value(1), chosen.value(2), chosen.value(3)};
+}
+
+void QmlSettings::setPlayerController(int seat, const QString &vidpid)
+{
+    settings->SetPlayerController(seat, vidpid);
+    emit controllerPreferencesChanged();
+}
+
 QVariantList QmlSettings::savedControllers() const
 {
     QVariantList out;

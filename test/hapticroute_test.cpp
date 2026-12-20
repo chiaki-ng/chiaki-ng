@@ -44,6 +44,22 @@ class HapticRouteTest : public QObject
 			const QList<Pad> alone = {{.plays = true, .wired = true, .edge = true}};
 			QVERIFY(HapticRoute::TakesDevice(alone, dualsense));
 		}
+
+		// Two of the same can't be told apart, and player one's haptics aren't for the other player's hands
+		void notWhenAnotherPlayerHasTheSame()
+		{
+			const QList<Pad> same = {{.plays = true, .wired = true}, {.wired = true, .seated = true}};
+			QVERIFY(!HapticRoute::OverUsb(same));
+			QVERIFY(!HapticRoute::TakesDevice(same, dualsense));
+			const QList<Pad> other = {{.plays = true, .wired = true}, {.wired = true, .edge = true, .seated = true}};
+			QVERIFY(HapticRoute::TakesDevice(other, dualsense));
+			QVERIFY(!HapticRoute::TakesDevice(other, edge));
+			const QList<Pad> edges = {{.plays = true, .wired = true, .edge = true}, {.wired = true, .seated = true}};
+			QVERIFY(HapticRoute::TakesDevice(edges, edge));
+			QVERIFY(!HapticRoute::TakesDevice(edges, dualsense));
+			const QList<Pad> wireless = {{.plays = true, .wired = true}, {.wired = false, .seated = true}};
+			QVERIFY(HapticRoute::TakesDevice(wireless, dualsense));
+		}
 };
 
 QTEST_GUILESS_MAIN(HapticRouteTest)

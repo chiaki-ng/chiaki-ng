@@ -25,6 +25,7 @@ chiaki_test(chiaki-controllermapper-test controllermapper_test.cpp ../gui/src/co
 chiaki_test(chiaki-controllerpreferences-test controllerpreferences_test.cpp ../gui/src/controllerpreferences.cpp)
 chiaki_test(chiaki-logredactor-test logredactor_test.cpp ../gui/src/logredactor.cpp ../gui/src/loghistory.cpp ../gui/src/errorreport.cpp)
 chiaki_test(chiaki-hapticroute-test hapticroute_test.cpp ../gui/src/hapticroute.cpp)
+chiaki_test(chiaki-couchseats-test couchseats_test.cpp ../gui/src/couchseats.cpp)
 chiaki_test(chiaki-lightmeter-test lightmeter_test.cpp ../gui/src/lightmeter.cpp)
 target_link_libraries(chiaki-lightmeter-test PkgConfig::LIBPLACEBO)
 chiaki_test(chiaki-qrprovider-test qrprovider_test.cpp ../gui/src/qmlqrprovider.cpp)
@@ -69,6 +70,9 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/playfailure.cpp
 	../gui/src/streamhistory.cpp
 	../gui/src/streamsession.cpp
+	../gui/src/couchseats.cpp
+	../gui/src/streamplayers.cpp
+	../gui/include/streamplayers.h
 	../gui/src/videodecoder.cpp
 	../gui/include/controllermanager.h
 	../gui/include/controllermapper.h
@@ -153,6 +157,9 @@ endif()
 add_executable(chiaki-ui-harness
 	ui/mockbackend.h
 	ui/mockbackend.cpp
+	ui/mockplayers.h
+	ui/mockplayers.cpp
+	../gui/src/couchseats.cpp
 	ui/uiharness.cpp
 	../gui/src/chiakitypes.cpp
 	../gui/src/controllermanager.cpp

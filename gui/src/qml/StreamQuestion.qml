@@ -6,21 +6,22 @@ import org.streetpea.chiaking
 
 import "controls" as C
 
-// A question over the stream, answered with one of a row of tiles. The first is the safe one: it
-// has the focus, and Circle gives it.
+// A question over the stream, answered with one of a row of tiles. The first is the safe one: Circle
+// gives it, and it has the focus unless another is named.
 FocusScope {
     id: question
     property string title
     property string text
     // Each has text, icon and, for what can't be taken back, destructive
     property var choices: []
+    property int initial: 0
     signal answered(int index)
 
     implicitWidth: Math.max(440, choices.length * 186 + 46)
     implicitHeight: layout.implicitHeight + 48
 
     function focusInitialItem() {
-        tiles.itemAt(0).forceActiveFocus(Qt.TabFocusReason);
+        tiles.itemAt(initial).forceActiveFocus(Qt.TabFocusReason);
     }
 
     Keys.onPressed: (event) => {

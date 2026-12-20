@@ -17,6 +17,9 @@
     <file>StreamQuestion.qml</file>
     <file>StreamTextQuestion.qml</file>
     <file>StreamMenuRow.qml</file>
+    <file>StreamPlayersPanel.qml</file>
+    <file>StreamPlayersOverlay.qml</file>
+    <file>StreamAccountQuestion.qml</file>
     <file>StreamMenuWindow.qml</file>
     <file>ConfirmDialog.qml</file>
     <file>RemindDialog.qml</file>

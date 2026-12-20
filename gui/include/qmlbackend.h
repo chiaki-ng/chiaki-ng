@@ -385,6 +385,8 @@ private:
     bool sendWakeup(const DisplayServer &server);
     bool sendWakeup(const QString &host, const QByteArray &regist_key);
     void updateControllers();
+    // Which of them may use the menus while several play
+    void updateNavigators();
     void updateControllerMappings();
     void applyControllerMappingsAgain();
     void updateDiscoveryHosts();

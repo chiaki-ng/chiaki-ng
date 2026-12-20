@@ -289,6 +289,9 @@ class Settings : public QObject
 		// The only controller that plays while it is connected, as vid:pid, or empty for all of them
 		QString GetPlayerOneController() const { return settings.value("settings/player_one_controller").toString(); }
 		void SetPlayerOneController(const QString &vidpid) { settings.setValue("settings/player_one_controller", vidpid); }
+		// What the players who join chose, by seat from 1 to 3
+		QMap<int, QString> GetPlayerControllers() const;
+		void SetPlayerController(int seat, const QString &vidpid);
 		int GetStickDeadZone() const { return settings.value("settings/stick_dead_zone", 0).toInt(); }
 		void SetStickDeadZone(int value) { settings.setValue("settings/stick_dead_zone", value); }
 		bool GetInvertRightStick() const { return settings.value("settings/invert_right_stick", false).toBool(); }

@@ -631,6 +631,7 @@ int main(int argc, char **argv)
 	qmlRegisterUncreatableType<MockWindow>(uri, 1, 0, "ChiakiWindow", {});
 	qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
 	qmlRegisterUncreatableType<MockSession>(uri, 1, 0, "ChiakiSession", {});
+	qmlRegisterUncreatableType<MockPlayers>(uri, 1, 0, "ChiakiPlayers", {});
 	qmlRegisterUncreatableType<MockQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
 	qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
 

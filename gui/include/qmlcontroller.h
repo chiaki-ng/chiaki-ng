@@ -32,6 +32,8 @@ public:
     void setEscapeShortcut(uint32_t shortcut) { escape_shortcut = shortcut; };
     // While its buttons are being mapped they aren't for the screen
     void setMuted(bool m) { muted = m; }
+    // Another player's in a stream, so the menus and their shortcut aren't for it
+    void setNavigates(bool n) { navigates = n; }
     QString GetGUID() const;
     QString GetVIDPID() const;
 
@@ -45,5 +47,6 @@ private:
     QTimer *repeat_timer = {};
     int repeat_running = 0;
     bool muted = false;
+    bool navigates = true;
     Qt::Key pressed_key = Qt::Key_unknown;
 };

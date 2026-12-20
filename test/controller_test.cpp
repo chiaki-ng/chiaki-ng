@@ -125,6 +125,21 @@ class ControllerTest : public QObject
 			QTRY_VERIFY(held());
 			hold(false);
 			QTRY_VERIFY(keys.pressed.contains(Qt::Key_O));
+
+			// Another player's in a stream opens no menu and moves in none
+			keys.pressed.clear();
+			screen.setNavigates(false);
+			hold(true);
+			QTRY_VERIFY(held());
+			hold(false);
+			QTRY_VERIFY(!held());
+			QTest::qWait(50);
+			QVERIFY(keys.pressed.isEmpty());
+			screen.setNavigates(true);
+			hold(true);
+			QTRY_VERIFY(keys.pressed.contains(Qt::Key_PageUp));
+			hold(false);
+			QTRY_VERIFY(!held());
 		}
 
 		void capturesThroughTheMapper()

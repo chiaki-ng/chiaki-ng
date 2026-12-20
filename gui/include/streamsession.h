@@ -36,6 +36,7 @@
 #include "audiodevice.h"
 #include "hapticblocks.h"
 #include "rumbleplayer.h"
+#include "streamplayers.h"
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "dualsensewave.h"
@@ -129,6 +130,10 @@ class SdeckHapticsWorker;
 		StickOptions stick_options;
 		QMap<QString, ControllerPreferences> controller_preferences;
 		QString player_one_controller;
+		// By seat, 1 to 3
+		QMap<int, QString> player_controllers;
+		// Who can join on a PS5
+		QList<PlayerAccount> player_accounts;
 		int light_bar_color = -1;
 		// Keys reach a PS5 as a keyboard's own
 		bool keyboard_types = false;
@@ -212,6 +217,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 	Q_PROPERTY(int connectStage READ GetConnectStage NOTIFY ConnectStepChanged)
 	// The connection in detail, as {name, value} rows
 	Q_PROPERTY(QVariantList connectionDetails READ GetConnectionDetails NOTIFY ConnectionDetailsChanged)
+	// The others who play along on this console
+	Q_PROPERTY(StreamPlayers *players READ GetPlayers CONSTANT)
 
 	private:
 		SessionLog log;
@@ -258,6 +265,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		double packet_loss_max = 0;
 		QList<double> packet_loss_history;
 		QAtomicInteger<quint64> decoder_flush_generation{0};
+		// Another player has the controls of the Steam Deck itself
+		std::atomic<bool> handheld_seated = false;
 		bool cant_display = false;
 		int haptics_handheld;
 		float rumble_multiplier;
@@ -331,7 +340,17 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		QMap<QString, ControllerPreferences> controller_preferences;
 		QString player_one_controller;
 		QMap<int, ControllerTuning> tunings;
+		// Player one's controllers; those of the others are with the players
 		QSet<int> playing;
+		// Connected the last time someone looked who plays
+		QSet<int> seen_controllers;
+		QSet<int> seated_dualsenses;
+		StreamPlayers *players = nullptr;
+		// Came to player one with something held that isn't for the game, until it's let go of
+		QSet<int> held_controllers;
+		int keyboard_seat = 0;
+		// What the keyboard, the mouse and the touchscreen hold of the controller
+		ChiakiControllerState KeyboardState() const;
 		// Read where the console's haptics arrive
 		std::atomic<float> haptic_gain = 1;
 		StickOptions stick_options;
@@ -426,6 +445,12 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void ApplyLightBar(Controller *controller);
 		// Each controller's settings and whether it plays, once the connected ones are known
 		void UpdateTunings();
+		QList<int> OpenControllers();
+		// with_deck: the Steam Deck's own sensors play along with it
+		StickInput::Config StickConfig(Controller *controller, bool with_deck) const;
+		void UpdatePlaying();
+		// A controller that isn't another player's anymore
+		void TakeBack(int controller_id);
 		// For the controller that plays the console's haptics itself
 		void UpdateHapticGain();
 		bool DualSensePlays() const;
@@ -478,6 +503,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void on_keyboard_opened(std::string_view text) override;
 		void on_keyboard_text(std::string_view text) override;
 		void on_keyboard_closed() override;
+		void on_seat_passcode_needed(libchiaking::controllers::SeatNumber seat, bool retry) override;
+		void on_seat_joined(libchiaking::controllers::SeatNumber seat, libchiaking::controllers::SeatLight light) override;
+		void on_seat_left(libchiaking::controllers::SeatNumber seat) override;
+		void on_seat_refused(const libchiaking::play::SeatRefusal &refusal) override;
 #ifdef Q_OS_MACOS
 		void SetMicAuthorization(Authorization authorization);
 #endif
@@ -556,6 +585,9 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 
 		ChiakiLog *GetChiakiLog()				{ return log.GetChiakiLog(); }
 		QList<Controller *> GetControllers()	{ return controllers.values(); }
+		StreamPlayers *GetPlayers()				{ return players; }
+		// What was set for each controller, which can change during a stream
+		void SetControllerPreferences(const QMap<QString, ControllerPreferences> &preferences);
 		VideoDecoder *GetVideoDecoder()	{ return video_decoder.get(); }
 		// False once the session has ended, when a decoded frame should no longer be shown
 		bool VideoPresented();

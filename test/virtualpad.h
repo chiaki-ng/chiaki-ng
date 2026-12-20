@@ -34,8 +34,20 @@ class VirtualPad
 				static_cast<VirtualPad *>(pad)->rumble = low;
 				return true;
 			};
-			description.SendEffect = [](void *pad, const void *, int) {
-				static_cast<VirtualPad *>(pad)->effects++;
+			description.SendEffect = [](void *pad, const void *data, int size) {
+				auto *self = static_cast<VirtualPad *>(pad);
+				self->effects++;
+				// As SDL lays out what it sends to a DualSense
+				const auto *bytes = static_cast<const Uint8 *>(data);
+				if(size > 31 && (bytes[0] & 0x0c))
+					self->trigger = bytes[21];
+				if(size > 31 && (bytes[1] & 0x01))
+					self->mic_light = bytes[8];
+				return true;
+			};
+			description.SetPlayerIndex = [](void *pad, int index) { static_cast<VirtualPad *>(pad)->player = index; };
+			description.SetLED = [](void *pad, Uint8 red, Uint8 green, Uint8 blue) {
+				static_cast<VirtualPad *>(pad)->led = red << 16 | green << 8 | blue;
 				return true;
 			};
 			id = SDL_AttachVirtualJoystick(&description);
@@ -58,7 +70,12 @@ class VirtualPad
 		void SetHat(Uint8 value) { SDL_SetJoystickVirtualHat(joystick, 0, value); }
 
 		int effects = 0;
+		// The mode of the left trigger's effect, and the light of the mute button
+		int trigger = -1;
+		int mic_light = -1;
 		int rumble = 0;
+		int player = -1;
+		int led = -1;
 
 	private:
 		SDL_JoystickID id = 0;

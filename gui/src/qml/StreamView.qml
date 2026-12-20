@@ -90,7 +90,7 @@ Item {
     }
 
     function questionOpen() {
-        return sessionStopDialog.shown || reconnectDialog.shown || sessionPinDialog.shown || consoleKeyboardDialog.shown;
+        return sessionStopDialog.shown || reconnectDialog.shown || sessionPinDialog.shown || consoleKeyboardDialog.shown || players.asking;
     }
 
     function closeSettings() {
@@ -98,6 +98,7 @@ Item {
         colorMappingDialog.close();
         qualityDialog.close();
         displayDialog.close();
+        players.closeSettings();
     }
 
     function closeEverything() {
@@ -313,6 +314,7 @@ Item {
         id: menuContentComponent
 
         StreamMenu {
+            open: view.menuOpen
             onCloseRequested: view.closeMenu()
             onDisplaySettingsRequested: displayDialog.open()
             onPlaceboSettingsRequested: qualityDialog.open()
@@ -357,6 +359,7 @@ Item {
         width: separateMenuWidth > 0 ? separateMenuWidth : view.width
         height: streamMenuHeight
         shown: useSeparateMenuWindow && menuLayer.onTop
+        menuOpen: view.menuOpen
         onCloseRequested: view.closeMenu()
         onToggleRequested: view.toggleMenu()
         onDisplaySettingsRequested: displayDialog.open()
@@ -364,6 +367,11 @@ Item {
         onMarkerRequested: markerCard.open()
         onMainViewRequested: root.showMainView()
         onReconnectRequested: (changes) => view.askToReconnect(changes)
+    }
+
+    StreamPlayersOverlay {
+        id: players
+        streamView: view
     }
 
     StreamDialogHost {
