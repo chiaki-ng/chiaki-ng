@@ -197,6 +197,7 @@ class MockBackend : public QObject
 	// A value one step leaves for a later one to compare
 	Q_PROPERTY(QVariant kept MEMBER kept)
 	Q_PROPERTY(PsnSocial *social READ Social CONSTANT)
+	Q_PROPERTY(QVariantList accounts READ accounts NOTIFY accountsChanged)
 	Q_PROPERTY(QVariantMap accountDetails MEMBER account_details NOTIFY accountDetailsChanged)
 
 	public:
@@ -265,6 +266,13 @@ class MockBackend : public QObject
 		Q_INVOKABLE void messageArrives();
 		Q_INVOKABLE void startStream() { StartSession(true); }
 		Q_INVOKABLE void leavePsn() { social.SignOut(); }
+		// Two more accounts, one of which has to sign in again
+		Q_INVOKABLE void addAccountsForTest();
+		// PlayStation doesn't take the sign-in of the account in use any more
+		Q_INVOKABLE void expireForTest();
+		Q_INVOKABLE void signInAsForTest(int account, const QString &online_id);
+		// A console that only the second account is paired with
+		Q_INVOKABLE void askForOtherAccount();
 		Q_INVOKABLE void failTrophies() { trophies_fail = true; }
 		Q_INVOKABLE void showQrCode();
 		// Covers, from pictures the app has itself
@@ -374,7 +382,7 @@ class MockBackend : public QObject
 		Q_INVOKABLE void controllerMappingQuit() ;
 		Q_INVOKABLE void controllerMappingApply() { calls << "controllerMappingApply"; }
 		Q_INVOKABLE void autoRegister() { calls << "autoRegister"; }
-		Q_INVOKABLE void startQrSignIn() { calls << "startQrSignIn"; }
+		Q_INVOKABLE void startQrSignIn(bool adding = false) { calls << QStringLiteral("startQrSignIn(%1)").arg(adding) << "startQrSignIn"; }
 		Q_INVOKABLE void checkNatType() { calls << "checkNatType"; }
 		QHash<QString, int> takion_versions;
 		Q_INVOKABLE QVariantMap takionVersions(bool ps5) { calls << "takionVersions"; return {{"versions", ps5 ? QVariantList{9, 12, 17} : QVariantList{9}}, {"built", ps5 ? 17 : 9}}; }
@@ -389,7 +397,12 @@ class MockBackend : public QObject
 		Q_INVOKABLE void dismissAllInvitations();
 		Q_INVOKABLE void loadAccountDetails() { calls << "loadAccountDetails"; }
 		Q_INVOKABLE void markInvitationsSeen() { calls << "markInvitationsSeen"; }
-		Q_INVOKABLE void signOut() { calls << "signOut"; }
+		Q_INVOKABLE void signOut();
+		QVariantList accounts() const;
+		Q_INVOKABLE bool useAccount(const QString &id);
+		Q_INVOKABLE void playWithAccount(const QString &id, const QString &console) { calls << QStringLiteral("playWithAccount(%1,%2)").arg(id, console) << "playWithAccount"; }
+		Q_INVOKABLE bool addAccountById(const QString &id, const QString &name);
+		Q_INVOKABLE void nameAccount(const QString &id, const QString &name);
 		Q_INVOKABLE void loadTrophies();
 		Q_INVOKABLE void loadTitleTrophies(int index);
 		Q_INVOKABLE void listAccountConsoles(bool ps5);
@@ -400,6 +413,7 @@ class MockBackend : public QObject
 
 	private:
 		void StartAgain();
+		void TellOfAccounts();
 
 	signals:
 		void psnHostsRefreshed(bool answered, int count);
@@ -418,6 +432,9 @@ class MockBackend : public QObject
 		void hiddenHostsChanged();
 		void psnTokenChanged();
 		void psnCredsExpired();
+		void accountsChanged();
+		void accountInUseChanged();
+		void otherAccountRequested(const QString &accountId, const QString &accountName, const QString &mac, const QString &name, const QString &host, bool ps5, const QString &duid);
 		void autoConnectChanged();
 		void wakeupStartInitiated();
 		void wakeupStartFailed();

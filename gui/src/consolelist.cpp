@@ -232,10 +232,7 @@ void KeepPsnId(Settings *settings, const QByteArray &regist_key, bool ps5, const
 {
 	if(!ps5 || duid.isEmpty() || regist_key.isEmpty())
 		return;
-	for(RegisteredHost registered : settings->GetRegisteredHosts())
+	for(const RegisteredHost &registered : settings->GetRegisteredHosts())
 		if(registered.GetRPRegistKey() == regist_key && registered.GetDeviceUid().isEmpty())
-		{
-			registered.SetDeviceUid(duid);
-			settings->AddRegisteredHost(registered);
-		}
+			settings->ChangePairing(registered, [&duid](RegisteredHost &host) { host.SetDeviceUid(duid); });
 }

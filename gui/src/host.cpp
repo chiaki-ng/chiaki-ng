@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <host.h>
+#include "settingswrite.h"
 
 #include <QSettings>
 
@@ -61,20 +62,21 @@ void RegisteredHost::SetConsolePin(RegisteredHost &host, QString console_pin)
 
 void RegisteredHost::SaveToSettings(QSettings *settings) const
 {
-	settings->setValue("target", (int)target);
-	settings->setValue("ap_ssid", ap_ssid);
-	settings->setValue("ap_bssid", ap_bssid);
-	settings->setValue("ap_key", ap_key);
-	settings->setValue("ap_name", ap_name);
-	settings->setValue("server_nickname", server_nickname);
-	settings->setValue("server_mac", QByteArray((const char *)server_mac.GetMAC(), 6));
-	settings->setValue("rp_regist_key", QByteArray(rp_regist_key, sizeof(rp_regist_key)));
-	settings->setValue("rp_key_type", rp_key_type);
-	settings->setValue("rp_key", QByteArray((const char *)rp_key, sizeof(rp_key)));
-	settings->setValue("console_pin", console_pin);
-	settings->setValue("account_id", account_id);
-	settings->setValue("device_uid", device_uid);
-	settings->setValue("last_address", last_address);
+	SettingsWrite::Set(*settings, "target", (int)target);
+	SettingsWrite::Set(*settings, "ap_ssid", ap_ssid);
+	SettingsWrite::Set(*settings, "ap_bssid", ap_bssid);
+	SettingsWrite::Set(*settings, "ap_key", ap_key);
+	SettingsWrite::Set(*settings, "ap_name", ap_name);
+	SettingsWrite::Set(*settings, "rp_regist_key", QByteArray(rp_regist_key, sizeof(rp_regist_key)));
+	SettingsWrite::Set(*settings, "rp_key_type", rp_key_type);
+	SettingsWrite::Set(*settings, "rp_key", QByteArray((const char *)rp_key, sizeof(rp_key)));
+	SettingsWrite::Set(*settings, "console_pin", console_pin);
+	SettingsWrite::Set(*settings, "account_id", account_id);
+	SettingsWrite::Set(*settings, "device_uid", device_uid);
+	SettingsWrite::Set(*settings, "last_address", last_address);
+	// Last, as until then the row can be another console's, see MoveRows
+	SettingsWrite::Set(*settings, "server_nickname", server_nickname);
+	SettingsWrite::Set(*settings, "server_mac", QByteArray((const char *)server_mac.GetMAC(), 6));
 }
 
 RegisteredHost RegisteredHost::LoadFromSettings(QSettings *settings)

@@ -586,6 +586,7 @@ int main(int argc, char **argv)
 		"  keyboard:<text>  opens the console's keyboard during a stream\n"
 		"  window:<n>=<v>   changes a value of the window, such as window:videoMode=2\n"
 		"  called:<name>    fails unless a screen called this function of the backend\n"
+		"  uncalled:<call> fails if it was\n"
 		"  type:<text>      types into the focused field, once Cross has opened it\n"
 		"  release:<key>    a key of the keyboard is only let go, as one pressed before a dialog opened\n"
 		"  quick:<key>*<n>  the key held down, as fast as a controller repeats it\n"
@@ -895,6 +896,11 @@ int main(int argc, char **argv)
 			{
 				if(!backend.calls.contains(value))
 					fail("nothing called " + value + ", only " + backend.calls.join(' '));
+			}
+			else if(name == "uncalled")
+			{
+				if(backend.calls.contains(value))
+					fail("this was called: " + value);
 			}
 			else if(name == "quick")
 			{

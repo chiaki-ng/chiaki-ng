@@ -909,8 +909,54 @@ class CouchSeatsTest : public QObject
 			QCOMPARE(next({}, {}, free), QList<int>({3}));
 			QCOMPARE(next({}, {{2, dualsense}}, free), QList<int>({4}));
 			QCOMPARE(next(ds4, {}, free), QList<int>({4}));
-			QCOMPARE(next(dualsense, {{2, dualsense}}, free), QList<int>({3}));
+			QCOMPARE(next(dualsense, {{2, dualsense}}, free), QList<int>({4}));
+			QCOMPARE(next(dualsense, {{2, dualsense}, {3, ds4}}, free), QList<int>({3}));
 			QCOMPARE(next({}, {{2, dualsense}}, {Pad(3)}), QList<int>({3}));
+		}
+
+		// One that is kept for someone comes last, even when only that one isn't asked about
+		void playerOneLeavesKeptControllersAlone()
+		{
+			CouchSeats couch(true, "host");
+			couch.SetReserved({{3, dualsense}});
+			couch.SetPads({Pad(1, xbox), Pad(2, xbox)});
+			Seat(couch, 1, 2, "b");
+			couch.SetPads({Pad(1, xbox), Pad(2, xbox), Pad(3)});
+			couch.AnswerNotNow();
+			couch.SetPads({Pad(1, xbox), Pad(2, xbox), Pad(3), Pad(4, ds4)});
+			QCOMPARE(couch.Asking(), 4);
+			couch.SetPads({Pad(2, xbox), Pad(3), Pad(4, ds4)});
+			QCOMPARE(couch.PlayerOne(), QList<int>({4}));
+		}
+
+		void aPlayerGoesOnWithTheCopy()
+		{
+			CouchSeats couch = Couch(true, 4);
+			Seat(couch, 1, 2, "b");
+			couch.SetCopies({{3, 2}, {4, 2}});
+			const CouchOutcome outcome = couch.SetPads({Pad(1), Pad(3), Pad(4)});
+			QCOMPARE(couch.Seat(1).state, State::Ready);
+			QCOMPARE(couch.Routed(1), 3);
+			QCOMPARE(outcome.inputs, QSet<int>({1}));
+			QVERIFY(outcome.commands.isEmpty() && outcome.notices.isEmpty());
+			QCOMPARE(couch.Copies().keys(), QList<int>({4}));
+			QCOMPARE(couch.PlayerOne(), QList<int>({1}));
+			// Both at once
+			couch.SetCopies({{4, 3}});
+			couch.SetPads({Pad(1)});
+			QCOMPARE(couch.Seat(1).state, State::Open);
+		}
+
+		// The setting keeps another one, as this one can't play
+		void aCopyIsntKeptForAPlayer()
+		{
+			CouchSeats couch(true, "host");
+			couch.SetPads({Pad(1, xbox), Pad(2), Pad(3), Pad(4)});
+			Seat(couch, 1, 2, "b");
+			couch.SetCopies({{4, 2}});
+			couch.SetReserved({{2, dualsense}});
+			QCOMPARE(couch.Holder(3), CouchSeats::nobody);
+			QCOMPARE(couch.PlayerOne(), QList<int>({1}));
 		}
 
 		void copiesPlayForNobody()
@@ -918,7 +964,7 @@ class CouchSeatsTest : public QObject
 			CouchSeats couch = Couch(true, 3);
 			Seat(couch, 1, 2, "b");
 			QCOMPARE(couch.PlayerOne(), QList<int>({1, 3}));
-			const CouchOutcome outcome = couch.SetCopies({3});
+			const CouchOutcome outcome = couch.SetCopies({{3, 2}});
 			QVERIFY(outcome.inputs.contains(0));
 			QCOMPARE(couch.PlayerOne(), QList<int>({1}));
 			QCOMPARE(couch.Holder(3), CouchSeats::nobody);
@@ -936,45 +982,65 @@ class CouchSeatsTest : public QObject
 
 		void twins()
 		{
-			const uint64_t w = ControllerTwins::window_us;
+			const uint64_t w = ControllerTwins::window_us, same = ControllerTwins::same_us;
+			const uint32_t all = 0xffff;
+			uint64_t now = 1000000;
 			ControllerTwins twins;
-			for(const int id : {1, 2})
-				twins.Changed(id, dualsense, 0, 0);
-			twins.Changed(3, xbox, 0, 0);
-			QVERIFY(!twins.Twins(1, 2));
-			twins.Changed(1, dualsense, 1, 1000);
-			twins.Changed(3, xbox, 1, 1000);
-			QVERIFY(twins.Waiting() && !twins.Twins(1, 2));
-			twins.Changed(2, dualsense, 1, 1000 + w);
-			QVERIFY(twins.Twins(1, 2) && twins.Twins(2, 1) && !twins.Waiting());
-			QVERIFY(!twins.Twins(1, 3));
-			// A short press of the one can come before all of the other's
-			for(const int id : {1, 2})
+			const auto press = [&](int id, uint32_t buttons, uint64_t at) {
+				twins.Changed(id, id == 3 ? xbox : dualsense, all, buttons, at);
+				twins.Changed(id, id == 3 ? xbox : dualsense, all, 0, at);
+			};
+			for(const int id : {1, 2, 3})
+				press(id, 0, 0);
+			// Several buttons at once are one press, and all of the one can come before those of the other
+			for(int count = 1; count <= ControllerTwins::needed; count++)
 			{
-				twins.Changed(id, dualsense, 0, 2000000);
-				twins.Changed(id, dualsense, 6, 2000000);
-				twins.Changed(id, dualsense, 0, 2000000);
+				now += 1000000;
+				QVERIFY(!twins.Twins(1, 2));
+				QCOMPARE(twins.Alike(1, 2), count > 1);
+				for(const int id : {1, 3, 2})
+					press(id, 7, id == 2 ? now + same : now);
 			}
-			twins.Tick(9000000);
+			QVERIFY(twins.Twins(1, 2) && twins.Twins(2, 1) && !twins.Waiting());
+			QVERIFY(!twins.Alike(1, 3));
+			// Too far apart for a copy, but no proof against it either
+			press(1, 1, now += 1000000);
+			press(2, 1, now += w);
+			twins.Tick(now += 1000000);
 			QVERIFY(twins.Twins(1, 2));
+			// A button only one of them has tells nothing
+			twins.Changed(1, dualsense, 0xff, 0, now);
+			press(2, 0x100, now);
+			QVERIFY(!twins.Waiting());
 			// A tap of only one tells them apart for good
-			twins.Changed(1, dualsense, 8, 9000000);
-			twins.Changed(1, dualsense, 0, 9010000);
-			twins.Tick(9000000 + w);
+			press(1, 8, now);
+			twins.Tick(now + w);
 			QVERIFY(twins.Twins(1, 2) && twins.Waiting());
-			twins.Tick(9000001 + w);
-			QVERIFY(!twins.Twins(1, 2) && !twins.Waiting());
-			for(const int id : {1, 2})
-				twins.Changed(id, dualsense, 1, 10000000);
-			QVERIFY(!twins.Twins(1, 2));
+			twins.Tick(now + w + 1);
+			QVERIFY(!twins.Alike(1, 2) && !twins.Waiting());
+			for(int i = 0; i < 9; i++)
+				for(const int id : {1, 2})
+					press(id, 1, now + 1000000 * (i + 1));
+			QVERIFY(!twins.Alike(1, 2));
 			// Connected again, with a button held
 			twins.Forget(2);
-			twins.Changed(1, dualsense, 0, 11000000);
-			twins.Changed(2, dualsense, 1, 11000000);
+			twins.Changed(2, dualsense, all, 1, now);
 			QVERIFY(!twins.Waiting());
-			twins.Changed(2, dualsense, 3, 11000000);
-			twins.Changed(1, dualsense, 2, 11000000);
-			QVERIFY(twins.Twins(1, 2));
+		}
+
+		// Two players who press at almost the same time now and then stay two
+		void twinsThatAreTwo()
+		{
+			const uint64_t same = ControllerTwins::same_us;
+			ControllerTwins twins;
+			for(const int id : {1, 2})
+				twins.Changed(id, dualsense, 0xffff, 0, 0);
+			for(int i = 1; i < 20; i++)
+			{
+				twins.Changed(1, dualsense, 0xffff, i % 2, i * 1000000);
+				twins.Changed(2, dualsense, 0xffff, i % 2, i * 1000000 + same + 1);
+			}
+			QVERIFY(!twins.Alike(1, 2));
 		}
 
 		// Who gave their only controller away keeps the keyboard, and only who lost it gets the next one unasked

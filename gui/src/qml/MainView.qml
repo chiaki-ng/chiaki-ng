@@ -657,8 +657,10 @@ FocusScope {
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 iconName: "person"
-                text: library.signedIn ? (Chiaki.settings.streamerMode ? "" : Chiaki.settings.psnOnlineId) || qsTr("PlayStation Account") : qsTr("Sign In")
-                onClicked: library.signedIn ? root.showAccount() : root.showSignIn(false)
+                // Without a sign-in there can still be accounts to change to
+                readonly property bool held: library.signedIn || Chiaki.accounts.length > 0
+                text: held ? root.nameInUse() || qsTr("PlayStation Account") : qsTr("Sign In")
+                onClicked: held ? root.showAccount() : root.showSignIn(false)
             }
             C.RailButton {
                 Layout.fillWidth: true

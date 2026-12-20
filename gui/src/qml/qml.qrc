@@ -88,6 +88,10 @@
     <file>TrophyArrangement.js</file>
     <file>ConsoleEditorView.qml</file>
     <file>AccountView.qml</file>
+    <file>AccountAvatar.qml</file>
+    <file>AccountTile.qml</file>
+    <file>AccountIdView.qml</file>
+    <file>AccountNameView.qml</file>
     <file>TrophiesView.qml</file>
     <file>NotificationsView.qml</file>
     <file>PartyInviteView.qml</file>

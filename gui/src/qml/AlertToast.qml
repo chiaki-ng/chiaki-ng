@@ -31,6 +31,7 @@ Rectangle {
     onVisibleChanged: Chiaki.window.requestOverlayUpdate()
     onAlertChanged: Chiaki.window.requestOverlayUpdate()
     onHeightChanged: if (visible) Chiaki.window.requestOverlayUpdate()
+    onYChanged: if (visible) Chiaki.window.requestOverlayUpdate()
 
     Rectangle {
         id: badge

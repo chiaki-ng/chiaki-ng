@@ -27,11 +27,13 @@ PartyVoiceChat::PartyVoiceChat(std::shared_ptr<VoiceSound> sound, SignedIn signe
 			qCWarning(chiakiGui) << "Party voice ended with problem" << static_cast<int>(*problem);
 		else
 			qCInfo(chiakiGui) << "Party voice ended";
-		const bool party_heard = machine.Channel() == VoiceChannel::Party;
 		const bool was_this = machine.Visit() == visit;
 		Carry(machine.End(visit, problem));
 		if(was_this && machine.EndsByItself())
-			emit endedByItself(Problem().isEmpty() ? tr("The voice chat ended.") : Problem(), party_heard);
+		{
+			stream_notice = Problem().isEmpty() ? tr("The voice chat ended.") : Problem();
+			emit Changed();
+		}
 	});
 	connect(&visits, &PartyVisits::Idle, this, [this] {
 		// It knows the core, which can close now, unless the next one already waits for the microphone
@@ -164,13 +166,31 @@ void PartyVoiceChat::ConsoleJoined(const QString &party)
 	if(!HandsOver(party))
 		return;
 	leave();
-	emit movedToConsole();
+	stream_notice = tr("The voice chat is on your PS5 now.");
+	emit Changed();
 }
 
-void PartyVoiceChat::SetInStream(bool streams)
+QString PartyVoiceChat::StreamNotice() const
 {
-	in_stream = streams;
-	if(!streams && std::exchange(ended_in_stream, false))
+	return stream_notice.isEmpty() || !keeps_stream_muted ? stream_notice : stream_notice + " " + tr("The stream's microphone is muted.");
+}
+
+void PartyVoiceChat::streamNoticeRead()
+{
+	stream_notice.clear();
+	emit Changed();
+}
+
+void PartyVoiceChat::NewStream()
+{
+	ended_in_stream = false;
+	keeps_stream_muted = false;
+	streamNoticeRead();
+}
+
+void PartyVoiceChat::StreamUnmuted()
+{
+	if(std::exchange(keeps_stream_muted, false))
 		emit Changed();
 }
 
@@ -255,9 +275,17 @@ void PartyVoiceChat::Update()
 {
 	// Not again for one whose reason was seen while it still ended
 	if(const bool ends = machine.EndsByItself(); std::exchange(ends_by_itself, ends) != ends && ends)
-		ended_in_stream = in_stream;
+	{
+		ended_in_stream = true;
+		// Who had the microphone until now
+		keeps_stream_muted = stream_channel == VoiceChannel::Party;
+	}
 	if(machine.Running())
+	{
 		ended_in_stream = false;
+		keeps_stream_muted = false;
+		stream_notice.clear();
+	}
 	QVariantList listed;
 	if(machine.Running())
 	{

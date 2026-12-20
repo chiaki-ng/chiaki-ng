@@ -28,8 +28,10 @@ class PartyVoiceChat : public QObject
 	Q_PROPERTY(bool running READ Running NOTIFY Changed)
 	// Why the last one ended, in words, or empty
 	Q_PROPERTY(QString problem READ Problem NOTIFY Changed)
-	// It ended by itself during the stream that still runs, and nobody has looked at the reason yet
+	// It ended by itself, and nobody has looked at the reason yet. A stream that starts again still has it to show
 	Q_PROPERTY(bool endedInStream READ EndedInStream NOTIFY Changed)
+	// What is left to say over the picture: how it ended, or that a console has it
+	Q_PROPERTY(QString streamNotice READ StreamNotice NOTIFY Changed)
 	Q_PROPERTY(QString partyId READ PartyId NOTIFY Changed)
 	// "existing", "new" or "rejoin", of the running one or of the one that ended last
 	Q_PROPERTY(QString kind READ Kind NOTIFY Changed)
@@ -63,6 +65,7 @@ class PartyVoiceChat : public QObject
 		bool Running() const { return machine.Running(); }
 		QString Problem() const;
 		bool EndedInStream() const { return ended_in_stream; }
+		QString StreamNotice() const;
 		QString PartyId() const { return QString::fromStdString(machine.PartyId()); }
 		QString Kind() const;
 		bool CanRejoin() const { return !machine.StartedParty().empty(); }
@@ -81,9 +84,15 @@ class PartyVoiceChat : public QObject
 		Q_INVOKABLE void toggleMute();
 		Q_INVOKABLE void toggleMemberMute(const QString &member);
 		Q_INVOKABLE void dismiss();
+		Q_INVOKABLE void streamNoticeRead();
 
-		// Whether a stream runs, in which the screens say how a voice chat ended until somebody has seen it
-		void SetInStream(bool streams);
+		// The user starts a stream, which has nothing to do with how a voice chat ended before. One that starts again
+		// after a lost connection doesn't come here
+		void NewStream();
+		// The party had the microphone until the voice chat ended by itself, and somebody may still talk to it. The
+		// stream that runs then and those that follow it stay muted until the user turns the microphone on
+		bool KeepsStreamMuted() const { return keeps_stream_muted; }
+		void StreamUnmuted();
 		// Nobody here asked for its end, so the microphone of a stream mustn't come on by it
 		bool EndsByItself() const { return machine.EndsByItself(); }
 		// What the microphone of a stream follows
@@ -107,10 +116,6 @@ class PartyVoiceChat : public QObject
 		void Changed();
 		void MembersChanged();
 		void StreamChannelChanged();
-		// With the reason, and whether the party had the microphone until then
-		void endedByItself(const QString &reason, bool party_heard);
-		// A console of the account has it now
-		void movedToConsole();
 
 	private:
 		void Carry(const PartyVoiceMachine::Commands &commands);
@@ -121,8 +126,9 @@ class PartyVoiceChat : public QObject
 		AskMicrophone ask_microphone;
 		bool available = false;
 		bool has_microphone = true;
-		bool in_stream = false;
 		bool ended_in_stream = false;
+		bool keeps_stream_muted = false;
+		QString stream_notice;
 		bool ends_by_itself = false;
 		uint64_t next_visit = 0;
 		std::optional<Account> account;

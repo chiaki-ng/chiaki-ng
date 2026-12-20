@@ -383,7 +383,6 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     , settings_qml(new QmlSettings(settings, this))
     , window(window)
     , party_voice(MakePartyVoice([this] { return core.get(); }, [this] { return this->settings; }, shared_sound))
-    , after_leaving([this](const QString &account) { signOutNow(account); }, [this] { openProfile(); })
 {
     // Also when only the mute changes, which the lamp of a DualSense shows
     connect(party_voice.get(), &PartyVoiceChat::Changed, this, [this] {
@@ -404,23 +403,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
     connectAlerts();
     // The core saved the account to Settings before saying so: tell the screens and list its consoles
-    connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this](const QString &online_id, const QString &account_id) {
-        // Only this sign-in brings its account; the core's saves carry tokens alone
-        this->settings->SetPsnAccountId(account_id);
-        this->settings->SetPsnOnlineId(online_id);
-        // Nothing of the one before can be read any more, even while a voice chat leaves
-        updateSocial();
-        after_leaving.KeepSignIn();
-        onceVoiceLeft([this] {
-            forgetAccount();
-            emit settings_qml->psnAuthTokenChanged();
-            emit settings_qml->psnRefreshTokenChanged();
-            emit settings_qml->psnAuthTokenExpiryChanged();
-            emit settings_qml->psnAccountIdChanged();
-            updatePsnHosts();
-            emit psnTokenChanged();
-        });
-    });
+    connect(&qr_sign_in, &PsnQrSignIn::signedIn, this, [this](const QString &online_id, const QString &account_id) { account_changes->SignedIn(SavedAccounts::IdOf(account_id), online_id); });
 
     QObject *frame_obj = new QObject();
     frame_thread = new QThread(frame_obj);
@@ -454,9 +437,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings, &Settings::CurrentProfileChanged, this, &QmlBackend::profileChanged);
     connect(&discovery_manager, &DiscoveryManager::HostsUpdated, this, &QmlBackend::updateDiscoveryHosts);
     core = std::make_unique<CoreLibrary>(settings);
+    followAccounts();
     party_voice->SetAvailable(core->IsOpen() && core->Chiaki().party_voice().available());
-    connect(core.get(), &CoreLibrary::SignInLoaded, this, &QmlBackend::updateSocial);
-    connect(this, &QmlBackend::psnTokenChanged, this, &QmlBackend::updateSocial);
     connect(this, &QmlBackend::sessionChanged, this, [this] {
         social.SetStreaming(session != nullptr);
         social.Game()->SetGame(session ? std::optional(streamedGame()) : std::nullopt);
@@ -605,7 +587,8 @@ QmlBackend::~QmlBackend()
     // Told to stop first and waited for last, as a call needs up to a second to notice
     social.SignOut();
     party_voice->FinishNow();
-    after_leaving.Quit();
+    // An account that signs out while the voice chat leaves is still signed out
+    account_changes->FinishSignOuts();
     stopPsnHostsUpdate();
     qr_sign_in.Stop();
     stopAccountConsolesListing();
@@ -653,7 +636,6 @@ void QmlBackend::teardownSession()
     // 3) Safe now: schedule the deferred delete and drop the member.
     session->deleteLater();
     session = nullptr;
-    party_voice->SetInStream(false);
 }
 
 QmlMainWindow *QmlBackend::qmlWindow() const
@@ -710,6 +692,7 @@ void QmlBackend::resumeStream()
     }
     emit showPsnView();
     setConnectState(PsnConnectState::WaitingForInternet);
+    renewed_account = session_info.account;
     sign_in_renewal.Patiently([this] { startAgain(); }, [this] { resumeFailed(); });
 }
 
@@ -730,8 +713,14 @@ QList<QmlController*> QmlBackend::qmlControllers() const
 void QmlBackend::profileChanged()
 {
     // A voice chat leaves with the core it was joined with, which can take a few seconds
-    after_leaving.OpenProfile();
-    onceVoiceLeft([this] { after_leaving.Run(); });
+    opens_profile = true;
+    party_voice->Finish([this] {
+        if (!std::exchange(opens_profile, false))
+            return;
+        // On the profile and the core it was asked on
+        account_changes->FinishSignOuts();
+        openProfile();
+    });
 }
 
 void QmlBackend::openProfile()
@@ -783,6 +772,7 @@ void QmlBackend::openProfile()
     session_info = {};
     core.reset();
     core = std::make_unique<CoreLibrary>(settings);
+    followAccounts();
     party_voice->SetAvailable(core->IsOpen() && core->Chiaki().party_voice().available());
     // Another profile may be another account, with other games and consoles
     psn_hosts.clear();
@@ -797,7 +787,6 @@ void QmlBackend::openProfile()
     recently_played_at = 0;
     emit recentlyPlayedChanged();
     discovery_manager.SetCore(core.get());
-    connect(core.get(), &CoreLibrary::SignInLoaded, this, &QmlBackend::updateSocial);
     loadAlertSettings();
     updateSocial();
     window->setSettings(settings);
@@ -805,6 +794,9 @@ void QmlBackend::openProfile()
 
     console_wait.Stop();
     console_wait.StartSet(settings->GetAutoConnectHost().GetServerMAC());
+    useAccountOfSetConsole();
+    emit accountsChanged();
+    emit accountInUseChanged();
     refreshPsnToken();
     emit hostsChanged();
     emit hiddenHostsChanged();
@@ -861,7 +853,10 @@ QList<LibraryConsole> QmlBackend::libraryConsoles(const QList<DiscoveryHost> &di
         const HostMAC mac = host.GetHostMAC();
         nearby.append({mac, host.host_name, host.host_addr, host.ps5, settings->GetHiddenHostHidden(mac) && !settings->GetRegisteredHostRegistered(mac)});
     }
-    return ListConsoles(nearby, settings->GetManualHosts(), settings->GetRegisteredHosts(), psn_hosts, waking_consoles.Ids());
+    // The address of a console that only another account is paired with is no console of its own
+    QList<ManualHost> manual = settings->GetManualHosts();
+    manual.removeIf([this](const ManualHost &host) { return host.GetRegistered() && settings->OtherAccountOf(host.GetMAC()); });
+    return ListConsoles(nearby, manual, settings->GetRegisteredHosts(), psn_hosts, waking_consoles.Ids());
 }
 
 QVariantList QmlBackend::hosts() const
@@ -918,6 +913,7 @@ QVariantList QmlBackend::hosts() const
                 m["internet"] = console.psn_host.has_value();
             else if (console.psn_host)
                 m["duid"] = console.psn_host->GetDuid();
+            m["otherAccount"] = !console.registered && settings->OtherAccountOf(host_mac);
             break;
         }
         case Place::Address:
@@ -1180,11 +1176,12 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             qCInfo(chiakiGui) << "Falling back to software decoder";
     }
 
+    if (party_voice->KeepsStreamMuted())
+        session_info.start_mic_unmuted = false;
     try {
         session = new StreamSession(session_info, this);
         session->SetSharedSound(shared_sound);
         session->SetVoiceChannel(party_voice->StreamChannel(), party_voice->Muted());
-        party_voice->SetInStream(true);
     } catch (const Exception &e) {
         emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
         return;
@@ -1347,6 +1344,11 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             setConnectState(PsnConnectState::DataConnectionStart);
     });
 
+    connect(session, &StreamSession::MutedChanged, this, [this, session_for_connections] {
+        if (session == session_for_connections && !session->GetMuted())
+            party_voice->StreamUnmuted();
+    });
+
     connect(session, &StreamSession::NicknameReceived, this, &QmlBackend::checkNickname);
 
     connect(session, &StreamSession::AutoRegistSucceeded, this, &QmlBackend::finishAutoRegister);
@@ -1492,8 +1494,7 @@ void QmlBackend::setConsolePin(const QString &id, const QString &console_pin)
     auto server = displayServer(id);
     if (!server.valid || !server.registered_host.GetServerMAC().GetValue())
         return;
-    server.registered_host.SetConsolePin(server.registered_host, console_pin);
-    settings->AddRegisteredHost(server.registered_host);
+    settings->ChangePairing(server.registered_host, [&](RegisteredHost &host) { host.SetConsolePin(host, console_pin); });
 }
 
 void QmlBackend::hideHost(const QString &mac_string, const QString &host_nickname)
@@ -1584,7 +1585,10 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
     std::shared_ptr<users::PsUser> user;
     if (target == CHIAKI_TARGET_PS4_8) {
         // The core registers these with the signed in user's online id
-        settings->SetPsnOnlineId(psn_id);
+        settings->ChangeAccount(settings->Accounts().InUse(), [&](SavedAccount &account) {
+            account.name = psn_id;
+            return true;
+        });
         core->ReloadSignIn();
         user = core->PsnUser();
         if (!user) {
@@ -1647,23 +1651,22 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
 
         regist_dialog_server = {};
     });
-    connect(regist, &QmlRegist::success, this, [this, host, cpin, callback](const HostMAC &mac) {
+    connect(regist, &QmlRegist::success, this, [this, host, cpin, callback, account = user->account_id().value()](const HostMAC &mac) {
         QJSValue cb = callback;
         if (cb.isCallable())
             cb.call({QString(), true, true});
 
         // The core's save reached Settings before this, since it was queued first
-        if (!settings->GetRegisteredHostRegistered(mac))
+        const auto paired = settings->GetPairing(mac, account);
+        if (!paired)
             return;
-        RegisteredHost rhost = settings->GetRegisteredHost(mac);
-        rhost.SetConsolePin(rhost, cpin);
-        settings->AddRegisteredHost(rhost);
+        settings->ChangePairing(*paired, [&](RegisteredHost &saved) { saved.SetConsolePin(saved, cpin); });
         if(regist_dialog_server.discovered == false)
         {
             ManualHost manual_host = regist_dialog_server.manual_host;
             if(manual_host.GetHost().isEmpty())
                 manual_host.SetHost(host);
-            manual_host.Register(rhost);
+            manual_host.Register(*paired);
             settings->SetManualHost(manual_host);
         }
     });
@@ -1700,6 +1703,7 @@ void QmlBackend::autoRegister()
     QDateTime now = QDateTime::currentDateTime().addSecs(60);
     if(now.secsTo(expiry) < 1)
     {
+        renewed_account = info.account;
         sign_in_renewal.Once([this, info] { createSession(info); }, [this] {
             renewalFailed(tr("Registration Failed"));
         });
@@ -1713,7 +1717,7 @@ void QmlBackend::finishAutoRegister(const HostMAC &mac, const QString &nickname)
     if(!regist_dialog_server.discovery_host.ps5 && regist_dialog_server.discovery_host.host_name != nickname)
     {
         emit error(tr("PS4 Console Not Main"), tr("Can't proceed...%1 is not your main PS4 console in PSN").arg(regist_dialog_server.discovery_host.host_name));
-        settings->RemoveRegisteredHost(mac);
+        settings->RemovePairing(mac, settings->Accounts().InUse());
         return;
     }
     setConnectState(PsnConnectState::RegistrationFinished);
@@ -1791,6 +1795,12 @@ bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const Launc
 
     if (!server.registered) {
         regist_dialog_server = server;
+        const HostMAC mac = server.discovery_host.GetHostMAC();
+        if (const quint64 other = server.discovered ? settings->OtherAccountOf(mac) : 0) {
+            emit otherAccountRequested(SavedAccounts::Base64Of(other), settings->Accounts().ShownName(*settings->Accounts().Find(other)), mac.ToString(),
+                server.discovery_host.host_name, server.GetHostAddr(), server.IsPS5(), server.duid);
+            return false;
+        }
         emit registDialogRequested(server.GetHostAddr(), server.IsPS5(), server.duid);
         return false;
     }
@@ -1834,6 +1844,8 @@ bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const Launc
     emit windowTypeUpdated(window_type);
 
     lifecycle.Stop();
+    if (!session)
+        party_voice->NewStream();
     if(server.duid.isEmpty())
     {
         QString host = server.GetHostAddr();
@@ -1886,6 +1898,7 @@ bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const Launc
         QDateTime now = QDateTime::currentDateTime().addSecs(60);
         if(now.secsTo(expiry) < 1)
         {
+            renewed_account = info.account;
             sign_in_renewal.Once([this, info] {
                 createSession(info);
                 if (!session)
@@ -1913,7 +1926,7 @@ void QmlBackend::stopSession(bool sleep)
 
     if (!session_info.nickname.isEmpty())
     {
-        for (const RegisteredHost &host : settings->GetRegisteredHosts())
+        for (const RegisteredHost &host : settings->GetAllPairings())
             if (host.GetRPRegistKey() == session_info.regist_key)
                 waking_consoles.Add(host.GetServerMAC());
     }
@@ -1928,7 +1941,7 @@ QVariantMap QmlBackend::streamProfile() const
 {
     // Which of the registered consoles it is
     QString mac;
-    for (const auto &host : settings->GetRegisteredHosts()) {
+    for (const auto &host : settings->GetAllPairings()) {
         if (!session_info.regist_key.isEmpty() && host.GetRPRegistKey() == session_info.regist_key)
             mac = host.GetServerMAC().ToString();
     }
@@ -1973,6 +1986,7 @@ void QmlBackend::startAgain()
             session_info.regist_key, session_info.morning, session_info.initial_login_pin, session_info.duid, session_info.auto_regist,
             session_info.fullscreen, session_info.zoom, session_info.stretch);
     });
+    info.account = session_info.account;
     info.just_left = lifecycle.LastConnected();
     createSession(info);
     if (session)
@@ -2011,11 +2025,10 @@ void QmlBackend::rememberTypedPin()
         typed_pin.clear();
         // A reconnect may ask for it again
         session_info.initial_login_pin = pin;
-        for (RegisteredHost host : settings->GetRegisteredHosts()) {
+        for (const RegisteredHost &host : settings->GetAllPairings()) {
             if (session_info.regist_key.isEmpty() || host.GetRPRegistKey() != session_info.regist_key)
                 continue;
-            host.SetConsolePin(host, pin);
-            settings->AddRegisteredHost(host);
+            settings->ChangePairing(host, [&](RegisteredHost &saved) { saved.SetConsolePin(saved, pin); });
             qCInfo(chiakiGui) << "Saved the login PIN";
             return;
         }
@@ -2025,13 +2038,12 @@ void QmlBackend::rememberTypedPin()
 void QmlBackend::savedPinRefused()
 {
     const QString refused = std::exchange(session_info.initial_login_pin, QString());
-    for (RegisteredHost host : settings->GetRegisteredHosts()) {
+    for (const RegisteredHost &host : settings->GetAllPairings()) {
         if (session_info.regist_key.isEmpty() || host.GetRPRegistKey() != session_info.regist_key
                 || host.GetConsolePin() != refused)
             continue;
         qCInfo(chiakiGui) << "The console refused the saved login PIN, forgetting it";
-        host.SetConsolePin(host, QString());
-        settings->AddRegisteredHost(host);
+        settings->ChangePairing(host, [](RegisteredHost &saved) { saved.SetConsolePin(saved, QString()); });
         return;
     }
 }
@@ -2057,10 +2069,11 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
         return false;
     }
     PSNAccountID *psnId = new PSNAccountID(settings, this);
+    // In use before the page hears of it
+    connect(psnId, &PSNAccountID::AccountIDResponse, this, [this](const QString &accountId) { account_changes->SignedIn(SavedAccounts::IdOf(accountId), QString()); });
     connect(psnId, &PSNAccountID::AccountIDResponse, this, [this](const QString &accountId) {
         emit psnLoginAccountIdDone(accountId);
     });
-    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::accountSignedIn);
     connect(psnId, &PSNAccountID::AccountIDError, this, [this](const QString &error) {
         qCWarning(chiakiGui) << "Could not retrieve psn token or account Id!" << error;
         emit psnLoginAccountIdError(error);
@@ -2745,14 +2758,14 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
         return;
     }
     PSNAccountID *psnId = new PSNAccountID(settings, this);
-    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::accountSignedIn);
+    connect(psnId, &PSNAccountID::AccountIDResponse, this, [this](const QString &accountId) { account_changes->SignedIn(SavedAccounts::IdOf(accountId), QString()); });
     connect(psnId, &PSNAccountID::AccountIDError, this, [cb](const QString &error) {
         if (cb.isCallable())
             cb.call({error, false, true});
     });
-    connect(psnId, &PSNAccountID::AccountIDResponse, this, [cb]() {
+    connect(psnId, &PSNAccountID::AccountIDResponse, this, [cb](const QString &accountId) {
         if (cb.isCallable())
-            cb.call({QString("[I] PSN Remote Connection Tokens Generated."), true, true});
+            cb.call({QString("[I] PSN Remote Connection Tokens Generated."), true, true, accountId});
     });
     connect(psnId, &PSNAccountID::Finished, psnId, &QObject::deleteLater);
     psnId->GetPsnAccountId(code);
@@ -2796,10 +2809,10 @@ void QmlBackend::checkNatType()
     });
 }
 
-void QmlBackend::startQrSignIn()
+void QmlBackend::startQrSignIn(bool adding)
 {
-    core->SignInStarts();
-    qr_sign_in.Start(core.get(), settings->GetPsnDeviceId());
+    // This computer is another device to each account
+    qr_sign_in.Start(core.get(), adding ? QString() : settings->GetPsnDeviceId());
 }
 
 // A console's hardware id from the hex QML has, or all zeros when it isn't one
@@ -2997,9 +3010,23 @@ void QmlBackend::stopInvitationWork()
     invitation_run++;
 }
 
+QList<AccountWork> QmlBackend::accountWork()
+{
+    return {
+        {&title_stop, {title_future}},
+        {&recent_stop, {recent_future}},
+        {&trophy_stop, {trophy_future}},
+        {&account_stop, {account_future}},
+        {&invitation_stop, QList<QFuture<void>>{invitation_future} + invitation_dismissals},
+        {&invitation_action_stop, {invitation_action_future}},
+        {&psn_hosts_stop, {psn_hosts_future}},
+        {&account_consoles_stop, {account_consoles_future}}};
+}
+
 // What was loaded for the account that is leaving, by signing out or as another signs in
 void QmlBackend::forgetAccount()
 {
+    StopAccountWork(accountWork());
     stopTitleWork();
     stopTrophyWork();
     forgetAccountDetails();
@@ -3007,6 +3034,7 @@ void QmlBackend::forgetAccount()
     // The voice chat belongs to the account it was joined with
     party_voice->AccountLeaves();
     stopPsnHostsUpdate();
+    stopAccountConsolesListing();
     psn_hosts.clear();
     recent_titles.clear();
     recently_played.clear();
@@ -3096,33 +3124,6 @@ PsnGameInvite::Game QmlBackend::streamedGame() const
         return title && !title->title_id.empty() ? std::vector{title->title_id} : std::vector<std::string>();
     };
     return game;
-}
-
-// Somebody signs out: nothing of theirs stays
-void QmlBackend::leaveSocial()
-{
-    social.SignOut();
-}
-
-void QmlBackend::signOut()
-{
-    // Leaving a voice chat still takes the sign-in
-    after_leaving.SignOut(settings->GetPsnAccountId());
-    onceVoiceLeft([this] { after_leaving.Run(); });
-}
-
-void QmlBackend::signOutNow(const QString &account)
-{
-    if (settings->GetPsnAccountId() != account)
-        return;
-    forgetAccount();
-    leaveSocial();
-    core->SignOut();
-    emit settings_qml->psnRefreshTokenChanged();
-    emit settings_qml->psnAuthTokenChanged();
-    emit settings_qml->psnAuthTokenExpiryChanged();
-    emit settings_qml->psnAccountIdChanged();
-    emit psnTokenChanged();
 }
 
 void QmlBackend::markInvitationsSeen()
@@ -3510,19 +3511,24 @@ void QmlBackend::renewalFailed(const QString &title)
         emit error(title, tr("PlayStation couldn't be reached. Check the internet connection."));
 }
 
-bool QmlBackend::renewSignIn(const SignInRenewal::Answer &answer)
+bool QmlBackend::renewSignIn(quint64 account, const SignInRenewal::Answer &answer)
 {
-    QString refresh_token = settings->GetPsnRefreshToken();
-    if (refresh_token.isEmpty()) {
-        qCWarning(chiakiGui) << "No refresh token found, can't refresh PSN token to use PSN remote connection";
-        return false;
-    }
     sign_in_expired = false;
-    PSNToken *psnToken = new PSNToken(settings, this);
-    connect(psnToken, &PSNToken::UnauthorizedError, this, [this] {
-        sign_in_expired = true;
-        emit psnCredsExpired();
-    });
+    PSNToken *psnToken = PSNToken::Running(settings, account, this);
+    if (!psnToken) {
+        psnToken = new PSNToken(settings, this);
+        if (!psnToken->Renew(account)) {
+            delete psnToken;
+            qCWarning(chiakiGui) << "No refresh token found, can't refresh PSN token to use PSN remote connection";
+            return false;
+        }
+        connect(psnToken, &PSNToken::UnauthorizedError, this, [this, account, psnToken] {
+            // Who waits for the answer hears that it failed right after this
+            sign_in_expired = sign_in_expired || account == settings->Accounts().InUse();
+            account_changes->Refused(account, psnToken->AskedWith());
+        });
+        connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
+    }
     connect(psnToken, &PSNToken::PSNTokenError, this, [answer](const QString &error) {
         qCWarning(chiakiGui) << "Could not refresh token. Automatic PSN Connection Unavailable!" << error;
         answer(false);
@@ -3531,14 +3537,16 @@ bool QmlBackend::renewSignIn(const SignInRenewal::Answer &answer)
         qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed.";
         answer(true);
     });
-    connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
-    psnToken->RefreshPsnToken(std::move(refresh_token));
     return true;
 }
 
 void QmlBackend::refreshAuth()
 {
-    renewSignIn([this](bool renewed) {
+    const quint64 account = settings->Accounts().InUse();
+    renewSignIn(account, [this, account](bool renewed) {
+        // Another account asks for itself when it is taken into use
+        if (const quint64 now = settings->Accounts().InUse(); now && now != account)
+            return;
         if (renewed) {
             updatePsnHosts();
             return;
@@ -3548,24 +3556,6 @@ void QmlBackend::refreshAuth()
         if (!console_wait.WantsNearby())
             console_wait.GiveUp();
     });
-}
-
-// A web browser sign-in is saved
-void QmlBackend::accountSignedIn()
-{
-    // Another account's ID is saved by now: nothing of the one before can be read any more, even while the core
-    // can't load the new sign-in yet
-    updateSocial();
-    after_leaving.KeepSignIn();
-    onceVoiceLeft([this] {
-        forgetAccount();
-        updatePsnHosts();
-    });
-}
-
-void QmlBackend::onceVoiceLeft(std::function<void()> then)
-{
-    party_voice->Finish(std::move(then));
 }
 
 void QmlBackend::updatePsnHosts()

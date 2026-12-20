@@ -13,16 +13,23 @@ PageScaffold {
     readonly property bool signsIn: true
     // The saved sign-in stopped working and has to be renewed
     property bool expired: false
+    // For another account, so the app's browser must not go on with the last one's
+    property bool adding: false
     // Called once it has worked
     property var signedIn: null
     property bool succeeded: false
+    // Who was there before, and what came of the sign-in
+    property var before
+    property string result
+    Component.onCompleted: before = root.accountsNow()
     property int attempts: 0
     // On these the page opens in the user's own browser
     readonly property bool ownBrowser: Qt.platform.os === "linux" || Qt.platform.os === "osx" || !webHost.web
     property bool outside: ownBrowser
     property string link
     title: expired ? qsTr("Sign In Again") : qsTr("Sign In With a Browser")
-    subtitle: expired ? qsTr("Your PlayStation sign-in expired.") : ""
+    subtitle: expired ? qsTr("Your PlayStation sign-in expired.")
+        : adding && outside ? qsTr("Use a private window, or sign out of PlayStation there first. Otherwise the browser can go on with the account it knows.") : ""
     firstFocus: outside ? openButton : outsideButton
 
     Keys.onMenuPressed: if (outside) signIn(address.text.trim())
@@ -58,7 +65,7 @@ PageScaffold {
         progress.restoreFocusItem = outside ? address : outsideButton;
         progress.open();
         const attempt = ++attempts;
-        Chiaki.initPsnAuth(url, (message, ok, done) => {
+        Chiaki.initPsnAuth(url, (message, ok, done, accountId) => {
             if (ok)
                 Chiaki.settings.remotePlayAsk = false;
             // It can end after the page was left
@@ -72,6 +79,8 @@ PageScaffold {
             if (!done)
                 return;
             page.succeeded = ok;
+            if (ok)
+                page.result = root.signedInText(page.before, page.adding, accountId);
             progress.done = true;
             // The question was closed, but it worked all the same
             if (ok && !progress.visible)
@@ -191,7 +200,7 @@ PageScaffold {
         property var log: []
         property bool done: false
         title: !done ? qsTr("Signing In") : page.succeeded ? qsTr("Signed In") : qsTr("The sign-in didn't work")
-        text: !done ? qsTr("This can take a moment.") : page.succeeded ? "" : log.slice(-3).join("\n")
+        text: !done ? qsTr("This can take a moment.") : page.succeeded ? page.result : log.slice(-3).join("\n")
         firstButton: closeButton
         // A failure goes back to the address, to correct it
         onClosed: {
@@ -252,7 +261,12 @@ PageScaffold {
                     onCertificateError: console.error(error.description);
                 }", webHost, "webView");
                 Chiaki.setWebEngineHints(web.profile);
-                web.url = Chiaki.psnLoginUrl();
+                if (page.adding) {
+                    Chiaki.clearCookies(web.profile);
+                    web.profile.clearHttpCache();
+                } else {
+                    web.url = Chiaki.psnLoginUrl();
+                }
                 web.anchors.fill = webHost;
             } catch (error) {
                 console.error("Create webengine view failed with error:" + error);

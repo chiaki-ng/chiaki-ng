@@ -50,6 +50,7 @@ class LinkOpener : public QObject
 	public:
 		using QObject::QObject;
 		void Open(const QString &link);
+		bool HasWaiting() const { return !waiting.isEmpty(); }
 		// Passes on what came so far, and what comes from here on as it comes
 		void Start();
 

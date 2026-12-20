@@ -195,7 +195,7 @@ Column {
     StreamMenuRow {
         width: parent.width
         visible: panel.inviting
-        label: qsTr("Invite friends to your party")
+        label: qsTr("Party voice chat")
         Button {
             id: backButton
             iconName: "back"

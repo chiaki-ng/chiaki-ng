@@ -63,6 +63,9 @@ Item {
     }
 
     function handleKey(key) {
+        // Options chooses the controller it is pressed on
+        if (picking >= 0 && key === Qt.Key_Menu)
+            return true;
         const all = controls();
         const at = all.findIndex(control => control.activeFocus);
         if (picking >= 0 && at >= 0 && key === Qt.Key_Escape) {

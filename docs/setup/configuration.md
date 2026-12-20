@@ -375,9 +375,31 @@ If you have one console you want to connect to remotely or locally you can use t
 
 ![Auto-Connect Settings](images/AutoConnect.png)
 
+### Several PlayStation Accounts
+
+One chiaki-ng can hold several PlayStation accounts and change between them. They share your settings, and each has its own consoles, games, trophies and invitations.
+
+Choose the account at the side of the library to open its page (with one account `Settings->Remote` shows whether you are signed in, with several it has `Show Accounts`).
+
+- **Add one**: choose `Add Account` and sign in with the QR code or a web browser. The accounts you have stay signed in. In a web browser, use a private window or sign out of PlayStation there first, as it can go on with the account it knows; `chiaki-ng` tells you when the account was here already and nothing was added. Choose `Account ID` instead to add an account that only plays at home, on consoles you register for it with a PIN.
+- **Change to another**: choose it in the row of accounts. This works while nothing is streaming and no console is being registered.
+- **Sign one out**: change to it and choose `Sign Out`. The next account takes its place. Its consoles stay registered, and are then shown for whichever account is in use.
+- **Name one**: PlayStation tells an account's online ID only when you sign in with the QR code. Choose `Rename` to give an account without one a name, which is only used in `chiaki-ng`.
+- **Sign in again**: an account whose sign-in expired says `Sign in again` in the row. You are asked to when you change to it.
+
+A console has to be registered once for each account that plays on it. If you play on one that only another account is registered with, you are asked whether to change to that account or to register the console for yours. Shortcuts, links, the command line and the console that connects at launch use the account the console is registered for until you close chiaki-ng. The account you chose in the app is used again the next time.
+
+!!! Info "Accounts or profiles?"
+
+    Accounts share everything but what belongs to the account. [Profiles](#profiles) share nothing: each has its own settings, its own consoles and its own accounts. Use accounts to change players quickly, and a profile for someone who wants other settings.
+
+!!! Warning "Going back to an older version"
+
+    An older version knows only the account that was in use last. The others are there again when you return to this version, unless you import settings or delete the profile in the older one. Don't keep both versions open at the same time, as each can overwrite what the other one saves.
+
 ### Profiles
 
-You can switch between profiles in chiaki-ng. If, for example, you have 2 users that both use the same device, you can create a profile for each user. Each profile has its own settings, consoles and PSN account. You can see your current profile at the top of the chiaki-ng window (unless it is the default one) and listed at Settings->Files & Logs->Current profile. You can create, switch, and delete profiles via Settings->Files & Logs->Manage Profiles.
+You can switch between profiles in chiaki-ng. If, for example, you have 2 users that both use the same device, you can create a profile for each user. Each profile has its own settings, consoles and PlayStation accounts. You can see your current profile at the top of the chiaki-ng window (unless it is the default one) and listed at Settings->Files & Logs->Current profile. You can create, switch, and delete profiles via Settings->Files & Logs->Manage Profiles.
 
 ![Profiles](images/ProfilesPic.png)
 

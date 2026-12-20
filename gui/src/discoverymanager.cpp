@@ -367,7 +367,7 @@ void DiscoveryManager::UpdateManualServices()
 	QSet<QString> addresses;
 	for(const auto &host : settings->GetManualHosts())
 	{
-		if(host.GetRegistered() && settings->GetRegisteredHostRegistered(host.GetMAC()))
+		if(host.GetRegistered() && settings->IsConsoleKnown(host.GetMAC()))
 		{
 			targets.append({host.GetMAC(), host.GetHost()});
 			addresses.insert(host.GetHost());

@@ -15,9 +15,8 @@
 #include <optional>
 #include <vector>
 
-// A console as this app keeps it: one row per console, holding the one pairing the app uses for
-// it. Pairing another account with a console replaces the pairing, as registering it again always
-// has, even though the core could hold both until the next start.
+// One pairing of a console with what is known of the console, so one that is paired for several
+// accounts has several.
 // account is zero on rows saved before the app recorded which account paired.
 // ChiakiTarget's value for a firmware, which is what settings save
 int CoreTargetOfFirmware(const libchiaking::consoles::Firmware &firmware);
@@ -75,9 +74,11 @@ class CoreRecords
 
 		virtual QList<StoredConsole> LoadConsoles() = 0;
 		virtual void SaveConsole(const StoredConsole &console) = 0;
+		// The console goes with its last pairing
+		virtual void RemovePairing(const QByteArray &mac, quint64 account) = 0;
 		virtual void RemoveConsole(const QByteArray &mac) = 0;
 
-		virtual std::optional<StoredSignIn> LoadSignIn() = 0;
+		virtual QList<StoredSignIn> LoadSignIns() = 0;
 		virtual void SaveSignIn(const StoredSignIn &sign_in) = 0;
 
 		virtual QList<StoredHomeUser> LoadHomeUsers() = 0;
@@ -103,15 +104,16 @@ class CoreConsoleStore final : public libchiaking::consoles::ConsoleStore
 		[[nodiscard]] auto remove_console(libchiaking::consoles::HardwareId console) -> libchiaking::Expected<void, Error> override;
 
 	private:
-		// The core saves a console and its pairing separately, while the app keeps them in one row.
-		// Both halves wait here until the row is complete.
+		// The core saves a console and its pairings separately, while the app keeps them together.
+		// Both halves wait here until the other is there.
 		struct Row
 		{
 			std::optional<libchiaking::consoles::SavedConsole> console;
-			std::optional<libchiaking::consoles::SavedPairing> pairing;
+			std::map<quint64, libchiaking::consoles::SavedPairing> pairings;
 		};
 
-		void WriteIfComplete(const Row &row, bool new_pairing);
+		void Write(const libchiaking::consoles::SavedConsole &console, const libchiaking::consoles::SavedPairing &pairing, bool new_pairing);
+		quint64 StoredAccount(libchiaking::AccountId account);
 
 		CoreRecords &records;
 		std::mutex mutex;

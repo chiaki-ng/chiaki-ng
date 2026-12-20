@@ -56,13 +56,13 @@ void PSNAccountID::handUserIDResponse(const QString& url, const QJsonDocument& j
     }
     QByteArray byte_representation = to_bytes_little_endian(account, 8);
     // Only now, so that a failure in between leaves no sign-in of one account with the ID of another
-    settings->SetPsnAuthToken(access_token);
-    settings->SetPsnRefreshToken(refresh_token);
-    settings->SetPsnAuthTokenExpiry(access_token_expiry);
-    // This sign-in brings no online ID, and the one saved may be another account's
-    if(settings->GetPsnAccountId() != byte_representation.toBase64())
-        settings->SetPsnOnlineId(QString());
-    settings->SetPsnAccountId(byte_representation.toBase64());
+    // This sign-in brings no online ID, and neither access to PSN's pages, so what is held of it stays
+    SavedAccount signed_in = settings->Accounts().Find(account).value_or(SavedAccount{.id = static_cast<quint64>(account)});
+    signed_in.token = access_token;
+    signed_in.refresh_token = refresh_token;
+    signed_in.token_expiry = access_token_expiry;
+    // Beside another that is in use, which the app changes when nothing is in the way
+    settings->AddAccount(signed_in);
     emit AccountIDResponse(byte_representation.toBase64());
     emit Finished();
 }

@@ -308,12 +308,14 @@ static QList<PlayerAccount> PlayerAccountsOf(Settings *settings)
 	};
 	if(const auto own = libchiaking::AccountId::from_base64(settings->GetPsnAccountId().toStdString()))
 		add(own->value(), settings->GetPsnOnlineId());
+	for(const SavedAccount &account : settings->Accounts().All())
+		add(account.id, settings->Accounts().ShownName(account));
 	const QMap<quint64, QString> users = settings->GetHomeUsers();
 	for(auto user = users.cbegin(); user != users.cend(); ++user)
 		if(!CoreLibrary::IsUnnamed(user.key(), user.value()))
 			add(user.key(), user.value());
 	// Nobody knows their names, but the console does
-	for(const RegisteredHost &host : settings->GetRegisteredHosts())
+	for(const RegisteredHost &host : settings->GetAllPairings())
 		if(!CoreLibrary::IsUnnamed(host.GetAccountId(), QString()))
 			add(host.GetAccountId(), QCoreApplication::translate("StreamSession", "Account on %1").arg(host.GetServerNickname()));
 	return accounts;
@@ -358,7 +360,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		remote = true;
 	}
 	// Chosen in the console's editor, for the registered console these keys belong to
-	for(const auto &registered : settings->GetRegisteredHosts())
+	for(const auto &registered : settings->GetAllPairings())
 	{
 		if(!regist_key.isEmpty() && registered.GetRPRegistKey() == regist_key)
 		{
@@ -369,6 +371,10 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->target = target;
 	this->nickname = std::move(nickname);
 	this->host = std::move(host);
+	account = settings->AccountOfKey(regist_key);
+	// Over the internet it has to be one that can sign in
+	if(!duid.isEmpty() && !settings->Accounts().Holds(account))
+		account = settings->Accounts().InUse();
 	this->regist_key = std::move(regist_key);
 	this->morning = std::move(morning);
 	this->initial_login_pin = std::move(initial_login_pin);
@@ -1021,7 +1027,7 @@ auto StreamSession::StartOnCore(const platform::StopToken &stop)
 		return starter(*this, *this, preferences);
 	if(duid.isEmpty())
 	{
-		const auto player = console_to_play ? core->PlayerOf(*console_to_play) : nullptr;
+		const auto player = console_to_play ? core->PlayerOf(*console_to_play, account) : nullptr;
 		if(!player)
 			return libchiaking::unexpected(StartRefusal::not_paired());
 		auto address = consoles::Host::create(host.toStdString(), console_to_play->generation());
@@ -1030,7 +1036,7 @@ auto StreamSession::StartOnCore(const platform::StopToken &stop)
 		return console_to_play->start(player, preferences, *this, *this, consoles::Route::home, stop);
 	}
 
-	const auto player = core->PsnUser();
+	const auto player = account ? core->PsnUserOf(account) : core->PsnUser();
 	if(!player)
 		return libchiaking::unexpected(StartRefusal::needs_psn_sign_in());
 	const auto console = console_to_play ? console_to_play : PairOverInternet(stop, *player);
@@ -1371,12 +1377,18 @@ void StreamSession::UpdateTunings()
 		.light_bar = light_bar_color,
 		.haptics = haptic_override,
 	};
-	tunings.clear();
+	const auto before = std::exchange(tunings, {});
 	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
 	{
 		const QString vidpid = it.value()->GetVIDPIDString();
 		tunings[it.key()] = controller_preferences.value(vidpid).Over(every);
 		it.value()->SetTriggerStrength(tunings[it.key()].triggers);
+		// The effect that is on now would stay
+		if(tunings[it.key()].triggers == TriggerStrength::Off && before.contains(it.key()) && before[it.key()].triggers != TriggerStrength::Off)
+		{
+			const uint8_t clear_effect[10] = {0};
+			it.value()->SetTriggerEffects(trigger_released, clear_effect, trigger_released, clear_effect);
+		}
 	}
 	QHash<QString, QString> nicknames;
 	for(auto it = controller_preferences.cbegin(); it != controller_preferences.cend(); ++it)
@@ -1955,8 +1967,7 @@ void StreamSession::UpdateGamepads()
 		{
 			uint8_t trigger_intensity = (ps5_trigger_intensity < 0) ? 0xF0 : ps5_trigger_intensity;
 			uint8_t rumble_intensity = (ps5_rumble_intensity < 0) ? 0x0F : ps5_rumble_intensity;
-			if(!players->IsSeated(controller_id))
-				ShowMute(controller);
+			ShowMute(controller);
 			if(haptics_output.IsOpen())
 				continue;
 			if(waveform_controller < 0 && Plays(controller_id))

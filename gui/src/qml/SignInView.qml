@@ -12,6 +12,8 @@ FocusScope {
     id: signIn
     // The saved sign-in stopped working and has to be renewed
     property bool expired: false
+    // For another account beside those that are there
+    property bool adding: false
     readonly property var qr: Chiaki.qrSignIn
     readonly property bool signsIn: true
     readonly property bool compact: height < 900
@@ -25,6 +27,10 @@ FocusScope {
     property var then: null
     // Nothing around the code but what is needed to use it
     readonly property bool tiny: height < 560
+
+    // Who was there before
+    property var before
+    Component.onCompleted: before = root.accountsNow()
 
     // Signed in: on to what that was for
     function leave() {
@@ -44,8 +50,12 @@ FocusScope {
         understood = true;
         mover.forget();
         browserTile.forceActiveFocus(Qt.TabFocusReason);
+        askForCode();
+    }
+
+    function askForCode() {
         if (qr.step === "idle" || qr.step === "failed" || qr.step === "signedIn")
-            Chiaki.startQrSignIn();
+            Chiaki.startQrSignIn(adding);
     }
 
     function restoreFocus() {
@@ -77,9 +87,8 @@ FocusScope {
             return;
         }
         if (understood)
-            start();
-        else
-            restoreFocus();
+            askForCode();
+        restoreFocus();
     }
 
     // A code that failed is replaced with New Code
@@ -91,15 +100,15 @@ FocusScope {
 
     Connections {
         target: signIn.qr
-        function onSignedIn(online_id) {
+        function onSignedIn(online_id, account_id) {
             Chiaki.settings.remotePlayAsk = false;
             if (signIn.then) {
                 signIn.leave();
                 return;
             }
             root.closePage(signIn);
-            root.showInfoDialog(qsTr("Signed In"), online_id && !Chiaki.settings.streamerMode ? qsTr("Signed in to PlayStation Network as %1.").arg(online_id)
-                                                             : qsTr("Signed in to PlayStation Network."));
+            root.showInfoDialog(qsTr("Signed In"), root.signedInText(signIn.before, signIn.adding, account_id)
+                || (online_id && !Chiaki.settings.streamerMode ? qsTr("Signed in to PlayStation Network as %1.").arg(online_id) : qsTr("Signed in to PlayStation Network.")));
         }
     }
 
@@ -227,7 +236,7 @@ FocusScope {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: signIn.expired ? qsTr("Sign in to PlayStation again") : qsTr("Sign in to PlayStation")
+                text: signIn.expired ? qsTr("Sign in to PlayStation again") : signIn.adding ? qsTr("Add a PlayStation account") : qsTr("Sign in to PlayStation")
                 font.pixelSize: signIn.compact ? Theme.fontHeadline : 32
                 font.weight: Font.DemiBold
                 color: Theme.text
@@ -239,6 +248,7 @@ FocusScope {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 text: signIn.expired ? qsTr("Your PlayStation sign-in expired. Sign in again to play over the internet and to register consoles through PlayStation.")
+                                     : signIn.adding ? qsTr("The accounts that are here stay signed in.")
                                      : qsTr("Signing in lets you play outside your home network and register consoles without a PIN.")
                 font.pixelSize: Theme.fontBody
                 color: Theme.secondaryText
@@ -346,7 +356,7 @@ FocusScope {
             size: signIn.compact ? 92 : 108
             iconName: "refresh"
             text: qsTr("New Code")
-            onClicked: Chiaki.startQrSignIn()
+            onClicked: Chiaki.startQrSignIn(signIn.adding)
         }
         C.EntryTile {
             id: browserTile
@@ -355,7 +365,17 @@ FocusScope {
             text: qsTr("Web Browser")
             onClicked: {
                 signIn.qr.cancel();
-                root.showPSNTokenDialog(signIn.expired, () => signIn.browserSignedIn = true);
+                root.showPSNTokenDialog(signIn.expired, () => signIn.browserSignedIn = true, signIn.adding);
+            }
+        }
+        C.EntryTile {
+            visible: signIn.adding
+            size: signIn.compact ? 92 : 108
+            iconName: "person"
+            text: qsTr("Account ID")
+            onClicked: {
+                signIn.qr.cancel();
+                root.showAccountId(() => signIn.browserSignedIn = true);
             }
         }
         C.EntryTile {

@@ -293,7 +293,7 @@ C.GlassPanel {
                             color: Theme.text
                             text: card.waking ? qsTr("Waking up")
                                 : card.host.waking ? qsTr("Waiting for the console")
-                                : card.needsPairing ? qsTr("Not registered")
+                                : card.needsPairing ? (card.host.otherAccount ? qsTr("Registered for another account") : qsTr("Not registered"))
                                 : card.nearby ? (card.resting ? qsTr("Rest mode") : qsTr("Ready"))
                                 : card.online ? qsTr("Over the internet")
                                 : qsTr("Not nearby")
@@ -366,8 +366,8 @@ C.GlassPanel {
                     implicitHeight: card.wide ? 48 : 44
                     fontSize: card.wide ? 19 : 17
                     enabled: card.canPlay
-                    iconName: card.needsPairing ? "plus" : "play"
-                    text: card.needsPairing ? qsTr("Register")
+                    iconName: card.needsPairing && !card.host.otherAccount ? "plus" : "play"
+                    text: card.needsPairing ? (card.host.otherAccount ? qsTr("Play") : qsTr("Register"))
                         : card.resting && !card.overInternet ? qsTr("Wake and Play")
                         : qsTr("Play")
                     onClicked: card.play()

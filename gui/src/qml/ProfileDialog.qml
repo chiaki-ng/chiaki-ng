@@ -28,7 +28,7 @@ DialogView {
     }
 
     title: qsTr("Profiles")
-    header: qsTr("Each profile has its own settings, consoles and PSN account")
+    header: qsTr("Each profile has its own settings, consoles and PlayStation accounts. Several accounts can also share one profile: add them on the account page.")
     buttonText: deleting ? qsTr("Delete Profile") : creating ? qsTr("Create Profile") : qsTr("Switch Profile")
     buttonEnabled: deleting || (creating ? newName.length > 0 && !refusal : chosen !== (current || "default"))
     onAccepted: {

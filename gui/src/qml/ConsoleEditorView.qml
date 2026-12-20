@@ -176,7 +176,7 @@ PageScaffold {
                     destructive: true
                     iconName: "delete"
                     text: qsTr("Forget Console")
-                    onClicked: root.showConfirmDialog(qsTr("Forget %1?").arg(page.title), qsTr("You'll need to register it again to play on it."), () => {
+                    onClicked: root.showConfirmDialog(qsTr("Forget %1?").arg(page.title), root.forgetText(), () => {
                         const registered = Chiaki.settings.registeredHosts;
                         for (let i = 0; i < registered.length; i++) {
                             if (registered[i].mac.toLowerCase() === page.mac.toLowerCase()) {

@@ -151,6 +151,9 @@ void MockPlayers::Apply(const CouchOutcome &outcome)
 	}
 	if(!outcome.notices.isEmpty())
 		emit NoticesChanged();
+	// As StreamPlayers does
+	if(settings_seat >= 0 && (outcome.inputs.contains(settings_seat) || Seats()[settings_seat].toMap()["vidpid"].toString().isEmpty()))
+		settings_seat = -1;
 	emit Changed();
 	emit NavigatorsChanged();
 }

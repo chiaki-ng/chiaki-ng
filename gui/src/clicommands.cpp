@@ -113,7 +113,7 @@ namespace
 		};
 
 		// A console this app knows can be asked directly, even at a hostname or an IPv6 address
-		for(const RegisteredHost &registered : settings->GetRegisteredHosts())
+		for(const RegisteredHost &registered : settings->GetConsoles())
 		{
 			const auto console = core.FindConsole(registered.GetServerMAC());
 			const auto seen = console ? console->last_address() : std::nullopt;

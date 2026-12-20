@@ -52,6 +52,7 @@ For flatpak, you can run with `--env=SDL_AUDIODRIVER=pulse` to use pulse instead
 
 This release provides the following improvements:
 
+- add several PlayStation accounts and change between them on the account page, each with its own consoles, games, trophies and invitations; profiles still keep separate settings
 - fix controller buttons that could stop working or stay held mid-stream, and get adaptive trigger effects from more PS5 games
 - improve stream stability: recover from a lost keyframe instead of freezing, keep PSN connections open through bad packets, resend more lost packets, and fix dropped frames after packet loss
 - add direct frame mapping (on by default) along with frame pacing and renderer fixes, and fix crashes when a session ends or the video queue resets and a VRAM leak while the session is locked

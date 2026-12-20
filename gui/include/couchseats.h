@@ -126,9 +126,10 @@ class CouchSeats
 		CouchOutcome SetPlayerOneKey(const QString &key);
 		CouchOutcome SetReserved(const QMap<int, QString> &keys);
 		CouchOutcome SetPads(const QList<CouchPad> &pads);
-		// Those that are another player's controller a second time, which play for nobody as long as they are
-		CouchOutcome SetCopies(const QSet<int> &devices);
-		const QSet<int> &Copies() const { return copies; }
+		// Those that are another player's controller a second time, which play for nobody as long as they are,
+		// each with that controller. Its player goes on with the copy when it disconnects
+		CouchOutcome SetCopies(const QMap<int, int> &devices);
+		const QMap<int, int> &Copies() const { return copies; }
 		bool IsCopy(int device) const { return copies.contains(device); }
 		// Whether the keyboard plays at all, and what it's called. Settled before the first SetPads(): it doesn't change
 		// during a stream, and nothing happens then
@@ -156,6 +157,8 @@ class CouchSeats
 
 		// The controller that connected and whose player isn't known, or -1
 		int Asking() const { return asking.isEmpty() ? -1 : asking.first(); }
+		// It is the one that was just answered about a second time
+		CouchOutcome DontAsk(int device);
 		CouchOutcome AnswerPlayerOne();
 		CouchOutcome AnswerNewPlayer();
 		CouchOutcome AnswerNotNow();
@@ -230,7 +233,7 @@ class CouchSeats
 		CouchSeat seats[count];
 		// Connected, and playing for nobody until someone says who uses them
 		QSet<int> aside;
-		QSet<int> copies;
+		QMap<int, int> copies;
 		// Told to play as player one, whatever the setting says
 		QSet<int> player_one;
 		QList<int> asking;
@@ -245,25 +248,32 @@ class CouchSeats
 		CouchPad keys{keyboard, {}, {}, CouchPad::Kind::Other};
 };
 
-// Tells one controller that is there twice from two of the same kind: a copy presses the same at the same time. As soon
-// as one of them pressed something that the other didn't, they are two and stay that.
+// Tells one controller that is there twice from two of the same kind: a copy presses the same at the same time, again and
+// again. As soon as one of them pressed something that the other has and didn't, they are two and stay that: a controller
+// that is left out is worse than a copy that plays along.
 class ControllerTwins
 {
 	public:
 		static constexpr uint64_t window_us = 150000;
+		// Later than this is no sign for either
+		static constexpr uint64_t same_us = 50000;
+		static constexpr int needed = 3;
 
-		// What a controller holds now; key is its kind
-		void Changed(int device, const QString &key, uint32_t buttons, uint64_t now_us);
+		// What a controller holds now; key is its kind, and has are the buttons there are on it
+		void Changed(int device, const QString &key, uint32_t has, uint32_t buttons, uint64_t now_us);
 		void Forget(int device);
 		// Has to be called while Waiting(), for the presses that the other one never made
 		void Tick(uint64_t now_us);
 		bool Waiting() const;
-		bool Twins(int one, int other) const;
+		bool Twins(int one, int other) const { return Matched(one, other) >= needed; }
+		// They pressed the same once, and nothing tells them apart yet
+		bool Alike(int one, int other) const { return Matched(one, other) > 0; }
 
 	private:
 		struct Device
 		{
 			QString key;
+			uint32_t has = 0;
 			uint32_t buttons = 0;
 		};
 		struct Press
@@ -276,9 +286,10 @@ class ControllerTwins
 		{
 			// Those that only one of them made so far
 			QList<Press> open;
-			bool matched = false;
+			int matched = 0;
 			bool distinct = false;
 		};
+		int Matched(int one, int other) const;
 		static std::pair<int, int> Of(int one, int other) { return {std::min(one, other), std::max(one, other)}; }
 
 		QMap<int, Device> devices;

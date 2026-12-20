@@ -60,7 +60,7 @@ SettingsTab {
                     anchors.verticalCenter: parent.verticalCenter
                     destructive: true
                     text: qsTr("Forget")
-                    onClicked: root.showConfirmDialog(qsTr("Forget %1?").arg(consoleRow.title), qsTr("You'll need to register it again to play on it."), () => {
+                    onClicked: root.showConfirmDialog(qsTr("Forget %1?").arg(consoleRow.title), root.forgetText(), () => {
                         const at = Chiaki.settings.registeredHosts.findIndex((host) => host.mac === consoleRow.rowKey);
                         if (at >= 0)
                             Chiaki.settings.deleteRegisteredHost(at);

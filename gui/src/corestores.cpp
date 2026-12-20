@@ -136,21 +136,29 @@ auto CoreConsoleStore::load_saved_consoles() -> Expected<Saved, Error>
 		auto row = RowOf(stored, default_account);
 		if(!row)
 			continue;
-		rows[row->console.hardware_id] = Row{row->console, row->pairing.clone()};
-		saved.consoles.push_back(std::move(row->console));
-		saved.pairings.push_back(std::move(row->pairing));
+		Row &known = rows[row->console.hardware_id];
+		// The core refuses a console or a pairing that it is given twice
+		if(!known.console)
+		{
+			known.console = row->console;
+			saved.consoles.push_back(std::move(row->console));
+		}
+		if(known.pairings.try_emplace(row->pairing.account.value(), row->pairing.clone()).second)
+			saved.pairings.push_back(std::move(row->pairing));
 	}
 	return saved;
 }
 
-void CoreConsoleStore::WriteIfComplete(const Row &row, bool new_pairing)
+quint64 CoreConsoleStore::StoredAccount(AccountId account)
 {
-	if(!row.console || !row.pairing)
-		return;
-	StoredConsole stored = StoredOf(*row.console, *row.pairing);
+	return account.value() == records.PlaceholderAccount() ? 0 : account.value();
+}
+
+void CoreConsoleStore::Write(const SavedConsole &console, const SavedPairing &pairing, bool new_pairing)
+{
+	StoredConsole stored = StoredOf(console, pairing);
 	stored.new_pairing = new_pairing;
-	if(stored.account == records.PlaceholderAccount())
-		stored.account = 0;
+	stored.account = StoredAccount(pairing.account);
 	records.SaveConsole(stored);
 }
 
@@ -159,7 +167,8 @@ auto CoreConsoleStore::save(const SavedConsole &console) -> Expected<void, Error
 	const std::lock_guard lock(mutex);
 	Row &row = rows[console.hardware_id];
 	row.console = console;
-	WriteIfComplete(row, false);
+	for(const auto &[account, pairing] : row.pairings)
+		Write(console, pairing, false);
 	return {};
 }
 
@@ -167,8 +176,9 @@ auto CoreConsoleStore::save(const SavedPairing &pairing) -> Expected<void, Error
 {
 	const std::lock_guard lock(mutex);
 	Row &row = rows[pairing.console];
-	row.pairing = pairing.clone();
-	WriteIfComplete(row, true);
+	row.pairings.insert_or_assign(pairing.account.value(), pairing.clone());
+	if(row.console)
+		Write(*row.console, pairing, true);
 	return {};
 }
 
@@ -176,10 +186,9 @@ auto CoreConsoleStore::remove_pairing(AccountId account, HardwareId console) -> 
 {
 	const std::lock_guard lock(mutex);
 	const auto row = rows.find(console);
-	if(row == rows.end() || !row->second.pairing || row->second.pairing->account != account)
+	if(row == rows.end() || !row->second.pairings.erase(account.value()))
 		return {};
-	row->second.pairing.reset();
-	records.RemoveConsole(BytesOf(console.bytes()));
+	records.RemovePairing(BytesOf(console.bytes()), StoredAccount(account));
 	return {};
 }
 
@@ -196,30 +205,32 @@ auto CoreConsoleStore::remove_console(HardwareId console) -> Expected<void, Erro
 // may ask for app access: the refusal would expire the account, and with it internet play.
 static constexpr std::string_view no_npsso = "chiaki-ng-remote-play-sign-in";
 
-auto CoreCredentialStore::load_saved_users() -> Expected<std::vector<users::SavedSignIn>, Error>
+static users::SavedSignIn SavedOf(const StoredSignIn &stored)
 {
-	const auto stored = records.LoadSignIn();
-	if(!stored)
-		return std::vector<users::SavedSignIn>{};
-
-	users::SavedSignIn saved{AccountId{stored->account}, stored->online_id.toStdString(), users::Npsso{no_npsso}};
-	if(!stored->token.isEmpty())
-		saved.remote_play.emplace(users::BearerToken{stored->token.toStdString()},
-			users::SavedSignIn::Time{std::chrono::milliseconds{stored->token_expires_ms}});
-	if(!stored->refresh_token.isEmpty())
-		saved.remote_play_refresh.emplace(users::RemotePlayRefreshToken{stored->refresh_token.toStdString()});
-	if(!stored->app_token.isEmpty())
-		saved.store.emplace(users::AppToken{stored->app_token.toStdString()},
-			users::SavedSignIn::Time{std::chrono::milliseconds{stored->app_token_expires_ms}});
-	if(!stored->app_refresh_token.isEmpty())
-		saved.store_refresh.emplace(users::AppRefreshToken{stored->app_refresh_token.toStdString()});
-	if(!stored->device_id.isEmpty())
+	users::SavedSignIn saved{AccountId{stored.account}, stored.online_id.toStdString(), users::Npsso{no_npsso}};
+	if(!stored.token.isEmpty())
+		saved.remote_play.emplace(users::BearerToken{stored.token.toStdString()},
+			users::SavedSignIn::Time{std::chrono::milliseconds{stored.token_expires_ms}});
+	if(!stored.refresh_token.isEmpty())
+		saved.remote_play_refresh.emplace(users::RemotePlayRefreshToken{stored.refresh_token.toStdString()});
+	if(!stored.app_token.isEmpty())
+		saved.store.emplace(users::AppToken{stored.app_token.toStdString()},
+			users::SavedSignIn::Time{std::chrono::milliseconds{stored.app_token_expires_ms}});
+	if(!stored.app_refresh_token.isEmpty())
+		saved.store_refresh.emplace(users::AppRefreshToken{stored.app_refresh_token.toStdString()});
+	if(!stored.device_id.isEmpty())
 	{
-		if(auto device = users::DeviceId::parse(stored->device_id.toStdString()))
+		if(auto device = users::DeviceId::parse(stored.device_id.toStdString()))
 			saved.device.emplace(std::move(*device));
 	}
+	return saved;
+}
+
+auto CoreCredentialStore::load_saved_users() -> Expected<std::vector<users::SavedSignIn>, Error>
+{
 	std::vector<users::SavedSignIn> users;
-	users.push_back(std::move(saved));
+	for(const StoredSignIn &stored : records.LoadSignIns())
+		users.push_back(SavedOf(stored));
 	return users;
 }
 

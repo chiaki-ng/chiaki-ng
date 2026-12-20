@@ -55,7 +55,6 @@ chiaki_test(chiaki-playfailure-test playfailure_test.cpp ../gui/src/playfailure.
 
 chiaki_test(chiaki-partyvoicemachine-test partyvoicemachine_test.cpp ../gui/src/partyvoicemachine.cpp ../gui/src/microphoneclaim.cpp)
 find_package(Qt6 REQUIRED COMPONENTS Concurrent)
-chiaki_test(chiaki-afterleaving-test afterleaving_test.cpp)
 chiaki_test(chiaki-partyvoice-test partyvoice_test.cpp ../gui/src/partyvoice.cpp ../gui/src/partyvisits.cpp ../gui/src/partyvoicemachine.cpp
 	../gui/src/voiceaudio.cpp ../gui/src/echocanceller.cpp ../gui/src/audiodevice.cpp ../gui/include/partyvoice.h ../gui/include/partyvisits.h ../gui/include/voiceaudio.h)
 target_link_libraries(chiaki-partyvoice-test SDL3::SDL3)
@@ -91,7 +90,7 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/corestores.cpp
 	../gui/src/host.cpp
 	../gui/src/sessionlog.cpp
-	../gui/src/settings.cpp
+	../gui/src/settings.cpp ../gui/src/savedaccounts.cpp
 	../gui/src/hidkeyboard.cpp
 	../gui/src/stickinput.cpp
 	../gui/src/hapticroute.cpp
@@ -153,7 +152,7 @@ chiaki_test(chiaki-library-test library_test.cpp
 	../gui/src/launchrequest.cpp
 	../gui/src/linkserver.cpp
 	../gui/src/controllerpreferences.cpp
-	../gui/src/settings.cpp
+	../gui/src/settings.cpp ../gui/src/savedaccounts.cpp
 	../gui/include/consolewait.h
 	../gui/include/launchrequest.h
 	../gui/include/linkserver.h
@@ -170,7 +169,7 @@ set_tests_properties(chiaki-controller-test PROPERTIES ENVIRONMENT "QT_QPA_PLATF
 target_compile_definitions(chiaki-controller-test PRIVATE CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 
 chiaki_test(chiaki-qmllogs-test qmllogs_test.cpp ../gui/src/qmllogs.cpp ../gui/src/privatedetails.cpp ../gui/src/logredactor.cpp
-	../gui/src/loghistory.cpp ../gui/src/errorreport.cpp ../gui/src/sessionlog.cpp ../gui/src/settings.cpp ../gui/src/controllerpreferences.cpp
+	../gui/src/loghistory.cpp ../gui/src/errorreport.cpp ../gui/src/sessionlog.cpp ../gui/src/settings.cpp ../gui/src/savedaccounts.cpp ../gui/src/controllerpreferences.cpp
 	../gui/src/host.cpp ../gui/src/chiakitypes.cpp ../gui/src/corestores.cpp ../gui/include/qmllogs.h ../gui/include/settings.h)
 target_link_libraries(chiaki-qmllogs-test Qt::Gui SDL3::SDL3)
 target_compile_definitions(chiaki-qmllogs-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
@@ -223,7 +222,7 @@ add_executable(chiaki-ui-harness
 	../gui/src/qmlsettings.cpp
 	../gui/src/qmlsvgprovider.cpp
 	../gui/src/sessionlog.cpp
-	../gui/src/settings.cpp
+	../gui/src/settings.cpp ../gui/src/savedaccounts.cpp
 	../gui/src/streamlifecycle.cpp
 	../gui/src/partyvisits.cpp
 	../gui/src/partyvoice.cpp
@@ -260,17 +259,30 @@ foreach(shard RANGE 3)
 	set_tests_properties(chiaki-ui-layers-${shard} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: no graphics")
 endforeach()
 
-chiaki_test(chiaki-settings-test settings_test.cpp ../gui/src/settings.cpp ../gui/src/controllerpreferences.cpp ../gui/src/chiakitypes.cpp
+chiaki_test(chiaki-settings-test settings_test.cpp ../gui/src/settings.cpp ../gui/src/savedaccounts.cpp ../gui/src/controllerpreferences.cpp ../gui/src/chiakitypes.cpp
 	../gui/src/corestores.cpp ../gui/src/host.cpp ../gui/include/settings.h
 	../gui/src/psntoken.cpp ../gui/include/psntoken.h ../gui/src/psnaccountid.cpp ../gui/include/psnaccountid.h ../gui/src/jsonrequester.cpp ../gui/include/jsonrequester.h)
 target_link_libraries(chiaki-settings-test Qt::Gui Qt::Network SDL3::SDL3)
 target_compile_definitions(chiaki-settings-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 
+# Accounts in settings files as this version and the one before write them
+chiaki_test(chiaki-savedaccounts-test savedaccounts_test.cpp ../gui/src/settings.cpp ../gui/src/savedaccounts.cpp ../gui/src/controllerpreferences.cpp
+	../gui/src/chiakitypes.cpp ../gui/src/corestores.cpp ../gui/src/host.cpp ../gui/include/settings.h)
+target_link_libraries(chiaki-savedaccounts-test Qt::Gui SDL3::SDL3)
+target_compile_definitions(chiaki-savedaccounts-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+
+# What keeps an account in use and what follows when it changes
+chiaki_test(chiaki-accountchanges-test accountchanges_test.cpp ../gui/src/accountchanges.cpp ../gui/include/accountchanges.h
+	../gui/src/settings.cpp ../gui/src/savedaccounts.cpp ../gui/src/controllerpreferences.cpp
+	../gui/src/chiakitypes.cpp ../gui/src/corestores.cpp ../gui/src/host.cpp ../gui/include/settings.h)
+target_link_libraries(chiaki-accountchanges-test Qt::Gui Qt::Concurrent SDL3::SDL3)
+target_compile_definitions(chiaki-accountchanges-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+
 # A catalogue only this test uses, to see that one is built, found and loaded
 find_package(Qt6 QUIET COMPONENTS LinguistTools)
 if(Qt6LinguistTools_FOUND)
 	chiaki_test(chiaki-language-test language_test.cpp ../gui/src/language.cpp ../gui/src/chiakitypes.cpp ../gui/src/corestores.cpp
-		../gui/src/host.cpp ../gui/src/settings.cpp ../gui/src/controllerpreferences.cpp ../gui/include/settings.h)
+		../gui/src/host.cpp ../gui/src/settings.cpp ../gui/src/savedaccounts.cpp ../gui/src/controllerpreferences.cpp ../gui/include/settings.h)
 	target_link_libraries(chiaki-language-test Qt::Gui SDL3::SDL3)
 	target_compile_definitions(chiaki-language-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 	qt6_add_lrelease(TS_FILES translations/chiaki-ng_de.ts translations/chiaki-ng_pt_BR.ts QM_FILES_OUTPUT_VARIABLE language_test_files)

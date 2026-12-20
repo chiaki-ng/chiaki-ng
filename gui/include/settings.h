@@ -8,11 +8,18 @@
 #include "controllerpreferences.h"
 
 #include "host.h"
+#include "savedaccounts.h"
 
 #include <QSettings>
+
+#include <functional>
+#include <memory>
+#include <optional>
 #include <QList>
 #include <QMap>
 #include <QRect>
+
+class QLockFile;
 
 enum class ControllerButtonExt
 {
@@ -200,7 +207,9 @@ class Settings : public QObject
 		QString time_format;
 		QMap<HostMAC, HiddenHost> hidden_hosts;
 
-		QMap<HostMAC, RegisteredHost> registered_hosts;
+		// Set once the settings are up to date
+		std::optional<SavedAccounts> accounts;
+		SavedPairings pairings;
 		QMap<QString, RegisteredHost> nickname_registered_hosts;
 		QMap<QString, QString> controller_mappings;
 		QList<QString> profiles;
@@ -214,6 +223,31 @@ class Settings : public QObject
 
 		void LoadRegisteredHosts(QSettings *qsettings = nullptr);
 		void SaveRegisteredHosts(QSettings *qsettings = nullptr);
+		// Whether the account in use has this pairing, or nobody who is signed in here
+		bool IsShown(const RegisteredHost &host) const;
+		void IndexNicknames();
+		// adds when several accounts may be held afterwards
+		void ChangeAccounts(const std::function<void()> &change, bool adds = false);
+		// While one of these lives, no other copy of the app changes accounts and pairings, and what another one
+		// changed before is read
+		class Change
+		{
+			public:
+				explicit Change(Settings &settings);
+				~Change();
+
+			private:
+				Settings &settings;
+		};
+		std::unique_ptr<QLockFile> change_lock;
+		int changes = 0;
+		quint64 told_account = 0;
+		QList<SavedAccount> told_accounts;
+		SavedAccount told_sign_in;
+		void ReadPairings();
+		void ForgetConsole(const HostMAC &mac);
+		// Says what is another than at the last time, whoever changed it
+		void TellOfAccounts(bool anyway = false);
 
 		void LoadHiddenHosts(QSettings *qsettings = nullptr);
 		void SaveHiddenHosts(QSettings *qsettings = nullptr);
@@ -229,6 +263,7 @@ class Settings : public QObject
 
 	public:
 		explicit Settings(const QString &conf, QObject *parent = nullptr);
+		~Settings() override;
 
 		// False when the file couldn't be written
 		bool ExportSettings(QString filepath);
@@ -436,6 +471,7 @@ class Settings : public QObject
 		void SetPacketLossReportedMax(float reported_max);
 
 		RegisteredHost GetAutoConnectHost() const;
+		HostMAC GetAutoConnectMac() const;
 		void SetAutoConnectHost(const QByteArray &mac);
 
 		// What to be told of from friends, as PsnAlertSettings saves it
@@ -475,13 +511,10 @@ class Settings : public QObject
 		void SetPortGuessSocketCount(int count);
 
 		QString GetPsnAuthToken() const;
-		void SetPsnAuthToken(QString auth_token);
 
 		QString GetPsnRefreshToken() const;
-		void SetPsnRefreshToken(QString refresh_token);
 
 		QString GetPsnAuthTokenExpiry() const;
-		void SetPsnAuthTokenExpiry(QString expiry_date);
 
 		QString GetCurrentProfile() const;
 		void SetCurrentProfile(QString profile);
@@ -544,22 +577,17 @@ class Settings : public QObject
 		void DeleteProfile(QString profile);
 
 		QString GetPsnAccountId() const;
-		void SetPsnAccountId(QString account_id);
 
 		// Only asked for when registering a PS4 below system software 7.0
 		QString GetPsnOnlineId() const;
-		void SetPsnOnlineId(QString online_id);
 
 		QString GetPsnDeviceId() const;
-		void SetPsnDeviceId(QString device_id);
 
 		// App access belongs to one account, so another account's sign-in does not pick it up
-		quint64 GetPsnAppAccount() const { return settings.value("settings/psn_app_account").toULongLong(); }
-		QString GetPsnAppToken() const { return settings.value("settings/psn_app_token").toString(); }
-		qint64 GetPsnAppTokenExpiry() const { return settings.value("settings/psn_app_token_expiry").toLongLong(); }
-		QString GetPsnAppRefreshToken() const { return settings.value("settings/psn_app_refresh_token").toString(); }
-		void SetPsnAppAccess(quint64 account, const QString &token, qint64 expires_ms, const QString &refresh_token);
-		void ClearPsnAppAccess();
+		quint64 GetPsnAppAccount() const { return GetPsnAppToken().isEmpty() && GetPsnAppRefreshToken().isEmpty() ? 0 : accounts->InUse(); }
+		QString GetPsnAppToken() const { return accounts->Current().app_token; }
+		qint64 GetPsnAppTokenExpiry() const { return accounts->Current().app_token_expiry; }
+		QString GetPsnAppRefreshToken() const { return accounts->Current().app_refresh_token; }
 
 		QString GetTimeFormat() const     { return time_format; }
 		void ClearKeyMapping();
@@ -786,11 +814,59 @@ class Settings : public QObject
 
 		void PlaceboSettingsApply();
 
-		QList<RegisteredHost> GetRegisteredHosts() const			{ return registered_hosts.values(); }
+		// The consoles that the account in use can play on. Those of another account that is signed in here
+		// aren't among them.
+		QList<RegisteredHost> GetRegisteredHosts() const;
+		// A pairing of a console, beside those that other accounts have with it
 		void AddRegisteredHost(const RegisteredHost &host);
+		// Anything but a new pairing. What is saved is read again, given to change and saved; false when the console was
+		// deleted or registered again since known was read.
+		bool ChangePairing(const RegisteredHost &known, const std::function<void(RegisteredHost &)> &change);
+		// Takes the console away with the pairings of every account
 		void RemoveRegisteredHost(const HostMAC &mac);
-		bool GetRegisteredHostRegistered(const HostMAC &mac) const	{ return registered_hosts.contains(mac); }
-		RegisteredHost GetRegisteredHost(const HostMAC &mac) const	{ return registered_hosts[mac]; }
+		bool GetRegisteredHostRegistered(const HostMAC &mac) const;
+		RegisteredHost GetRegisteredHost(const HostMAC &mac) const;
+		// Every pairing of every account, so a console can be in it more than once
+		QList<RegisteredHost> GetAllPairings() const { return pairings.All(); }
+		// Each console once, also those of other accounts
+		QList<RegisteredHost> GetConsoles() const { return pairings.registered.values(); }
+		bool IsConsoleKnown(const HostMAC &mac) const { return pairings.registered.contains(mac); }
+		// Account 0 is the one in use
+		std::optional<RegisteredHost> GetPairing(const HostMAC &mac, quint64 account) const { return pairings.Find(mac, account, accounts->InUse()); }
+		void RemovePairing(const HostMAC &mac, quint64 account);
+		// The account to change to for a console that the one in use isn't paired with, or 0
+		quint64 OtherAccountOf(const HostMAC &mac) const;
+
+		// The accounts of this profile. GetPsn is about the one in use.
+		const SavedAccounts &Accounts() const { return *accounts; }
+		// Writes an account where it is; false when it isn't held, as it was signed out meanwhile
+		bool SaveAccount(const SavedAccount &account);
+		// Reads an account again and gives it to change, which says whether to save it. False when it isn't held or
+		// nothing is to be saved. No other copy of the app writes meanwhile.
+		bool ChangeAccount(quint64 id, const std::function<bool(SavedAccount &account)> &change);
+		// Somebody signed in. A new account waits beside the one in use, where there is one.
+		void AddAccount(const SavedAccount &account);
+		// Somebody signed in, and their account is in use from now on
+		void SignedIn(const SavedAccount &account);
+		bool UseAccount(quint64 id);
+		// As UseAccount, until the app is closed: for what starts a stream by itself, as only a person's choice is kept
+		bool UseAccountHere(quint64 id);
+		// Takes the account of the pairing with this key, which the command line gives, when the one in use isn't
+		// paired with that console
+		void UseAccountOfKey(const QByteArray &regist_key);
+		// Whose pairing has this key, or the account in use
+		quint64 AccountOfKey(const QByteArray &regist_key) const;
+		// When it was in use, the first of the others is from now on. Its consoles stay registered.
+		void RemoveAccount(quint64 id);
+		void AddAccountById(quint64 id, const QString &name);
+		// Whether this is still the sign-in of the account, also when another copy of the app was faster
+		bool HasSignIn(quint64 id, const QString &refresh_token);
+		// PlayStation doesn't take this refresh token any more. The account stays, to sign in again when it is needed,
+		// or is signed out when it is the only one. False when another one is saved by now, which is left.
+		bool ExpireAccount(quint64 id, const QString &refused);
+		void SetAccountPicture(quint64 id, const QString &address);
+		// What an account without a known online ID is called here
+		void NameAccount(quint64 id, const QString &name);
 		QList<HiddenHost> GetHiddenHosts() const 					{ return hidden_hosts.values(); }
 		void AddHiddenHost(const HiddenHost &host);
 		void RemoveHiddenHost(const HostMAC &mac);
@@ -824,6 +900,10 @@ class Settings : public QObject
 	signals:
 		void RegisteredHostsUpdated();
 		void PsnSignInUpdated();
+		// Another account is in use now, or none
+		void AccountInUseChanged();
+		// The list of accounts, or what is shown of one
+		void AccountsUpdated();
 		void HiddenHostsUpdated();
 		void ManualHostsUpdated();
 		void ControllerMappingsUpdated();

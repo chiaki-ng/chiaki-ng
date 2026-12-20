@@ -208,6 +208,8 @@ class StreamPlayers : public QObject
 		void LetGo(Controller *controller);
 		// Finds the controllers that are a player's a second time
 		void CheckCopies();
+		// Options on it chooses it from the list that is open
+		bool MayPick(int id) const;
 		void CheckClaims(int id, const ChiakiControllerState &state);
 		void TakeFeedback(const libchiaking::controllers::ControllerFeedback &feedback);
 
@@ -233,6 +235,8 @@ class StreamPlayers : public QObject
 		MirroredClaims claims;
 		ControllerTwins twins;
 		QHash<int, uint32_t> last_buttons;
+		// Those that held a button when the list to choose from opened, so it was one of them
+		QSet<int> openers;
 		std::atomic<bool> triggers_on = true;
 };
 

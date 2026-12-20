@@ -105,6 +105,8 @@ class SdeckHapticsWorker;
 		QString nickname;
 		QByteArray regist_key;
 		QByteArray morning;
+		// Who plays, also after another account was taken into use
+		quint64 account = 0;
 		QString initial_login_pin;
 		ChiakiConnectVideoProfile video_profile;
 		// A PS5 streaming HEVC asks for HDR when this is on and the screen can show it
@@ -236,6 +238,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		QByteArray regist_key;
 		QByteArray morning;
 		QString duid;
+		quint64 account = 0;
 		bool auto_regist;
 		std::shared_ptr<libchiaking::consoles::Console> console_to_play;
 		libchiaking::platform::StopSource start_stop;

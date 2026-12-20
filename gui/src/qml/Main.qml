@@ -69,6 +69,39 @@ Item {
     function shownName(name, ps5) {
         return name && !Chiaki.settings.streamerMode ? name : ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4");
     }
+    // index tells apart those without a name, or whose name streamer mode hides
+    function accountName(account, index) {
+        return account && account.name && !Chiaki.settings.streamerMode ? account.name : qsTr("Account %1").arg(index + 1);
+    }
+    function nameInUse() {
+        const account = Chiaki.accounts.find(one => one.inUse);
+        return Chiaki.settings.streamerMode ? "" : account ? account.name : Chiaki.settings.psnOnlineId;
+    }
+
+    // The accounts before a sign-in, for signedInText
+    function accountsNow() {
+        const now = Chiaki.accounts.find(one => one.inUse);
+        return {ids: Array.from(Chiaki.accounts, one => one.id), inUse: now ? now.id : ""};
+    }
+    // What a sign-in did when that isn't what was asked for, and otherwise nothing
+    function signedInText(before, adding, id) {
+        const accounts = Chiaki.accounts;
+        const name = one => accountName(accounts[one], one);
+        const now = accounts.findIndex(one => one.id === id);
+        if (now < 0)
+            return "";
+        const known = before.ids.includes(id);
+        if (adding)
+            return known ? qsTr("%1 was here already. It is signed in again, and no account was added.").arg(name(now)) : "";
+        if (!before.inUse || before.inUse === id)
+            return "";
+        const first = accounts.findIndex(one => one.id === before.inUse);
+        const text = known ? qsTr("You signed in as %1, another account that was here already.").arg(name(now)) : qsTr("You signed in as another account, so %1 was added.").arg(name(now));
+        return first >= 0 && accounts[first].state !== "signedIn" ? text + " " + qsTr("%1 still has to sign in.").arg(name(first)) : text;
+    }
+    function forgetText() {
+        return Chiaki.accounts.length > 1 ? qsTr("You'll need to register it again to play on it, for each of your accounts.") : qsTr("You'll need to register it again to play on it.");
+    }
     function shownPath(path) {
         return Chiaki.settings.streamerMode ? path.replace(/^([A-Za-z]:)?[\/\\](Users|home)[\/\\][^\/\\]+/, "~") : path;
     }
@@ -88,11 +121,19 @@ Item {
             stack.replace(stack.get(0), mainViewComponent);
     }
 
+    // A stream that starts closes every page. A sign-in that was needed is asked for again after it.
+    function keepSignIn() {
+        if (stack.find(page => page.signsIn === true && page.expired))
+            signInWaits = true;
+    }
+
     function showStreamView() {
+        keepSignIn();
         stack.replace(stack.get(0), streamViewComponent);
     }
 
     function showPsnView() {
+        keepSignIn();
         stack.replace(stack.get(0), psnViewComponent, {}, StackView.Immediate)
     }
 
@@ -111,13 +152,16 @@ Item {
             page.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    // Its buttons say what they do: { yes: "Delete", no: "Keep", destructive: true }. One asked while another
+    // Its buttons say what they do: { yes: "Delete", no: "Keep", destructive: true }, with a third between them
+    // as { other: "Register", otherCallback: … }. One asked while another
     // is open comes after it.
     function showConfirmDialog(title, text, callback, rejectCallback = null, dismissCallback = null, buttons = {}) {
         confirmDialog.ask(() => {
             confirmDialog.yesText = buttons.yes || qsTr("Yes");
             confirmDialog.noText = buttons.no || qsTr("No");
             confirmDialog.destructive = !!buttons.destructive;
+            confirmDialog.otherText = buttons.other || "";
+            confirmDialog.otherCallback = buttons.otherCallback || null;
             confirmDialog.title = title;
             confirmDialog.text = text;
             confirmDialog.callback = callback;
@@ -243,8 +287,8 @@ Item {
     }
 
     // signedIn is called once a sign-in in the browser has worked
-    function showPSNTokenDialog(expired, signedIn) {
-        stack.push(psnTokenDialogComponent, {expired: !!expired, signedIn: signedIn || null});
+    function showPSNTokenDialog(expired, signedIn, adding = false) {
+        stack.push(psnTokenDialogComponent, {expired: !!expired, signedIn: signedIn || null, adding: adding});
     }
 
     // Edits a registered console from the library
@@ -286,6 +330,19 @@ Item {
         stack.push(accountComponent);
     }
 
+    // Signs in another account beside those that are there
+    function showAddAccount() {
+        stack.push(signInComponent, {adding: true});
+    }
+
+    function showAccountId(added) {
+        stack.push(accountIdComponent, {added: added});
+    }
+
+    function showAccountName(account) {
+        stack.push(accountNameComponent, {account: account});
+    }
+
     // Chooses how to add a console
     function showAddConsole() {
         stack.push(addConsoleComponent);
@@ -316,11 +373,14 @@ Item {
 
     // Comes up by itself, so not behind a question, whose answer may close the page it came from, and not
     // over a stream or what is said about its end
-    readonly property bool signInBlocked: openQuestions > 0 || !!Chiaki.session || (!!stack.currentItem && stack.currentItem.keepsForNextSession !== undefined)
+    readonly property bool signInBlocked: openQuestions > 0 || !!Chiaki.session
+        || (!!stack.currentItem && (stack.currentItem.keepsForNextSession !== undefined || stack.currentItem.waitsForConsole === true))
     function signInAgain() {
-        if (stack.find(page => page.signsIn === true))
+        const page = stack.find(page => page.signsIn === true);
+        if (page && !page.adding)
             return;
-        if (signInBlocked)
+        // One that adds another account goes on first
+        if (page || signInBlocked)
             signInWaits = true;
         else
             showSignIn(true);
@@ -335,7 +395,10 @@ Item {
         if (!signInWaits || signInBlocked || stack.busy)
             return;
         signInWaits = false;
-        signInAgain();
+        // Somebody can have signed in or changed accounts since
+        const account = Chiaki.accounts.find(one => one.inUse);
+        if (account ? account.state === "expired" : !Chiaki.settings.psnRefreshToken)
+            signInAgain();
     }
 
     function showControllerSettingsDialog(vidpid, model) {
@@ -389,7 +452,7 @@ Item {
         z: 10
         anchors.right: parent.right
         anchors.rightMargin: 24
-        y: Math.max(24, stack.currentItem?.messageTop ?? 0)
+        y: stack.currentItem?.alertTop ? stack.currentItem.alertTop(height) : 24
         // The page that lists them says it already
         listed: stack.currentItem?.listsAlerts ?? false
     }
@@ -502,7 +565,6 @@ Item {
         }
 
         function onPsnCredsExpired() {
-            Chiaki.signOut();
             root.signInAgain();
         }
 
@@ -523,11 +585,26 @@ Item {
             }
         }
 
+        // Playing on a console that only another account is paired with
+        function onOtherAccountRequested(accountId, accountName, mac, name, host, ps5, duid) {
+            const accounts = Chiaki.accounts;
+            const which = accounts.findIndex(one => one.id === accountId);
+            const other = root.accountName({name: accountName}, which);
+            const expired = which >= 0 && accounts[which].state === "expired" ? " " + qsTr("The PlayStation sign-in of %1 has expired, so you are asked to sign in again.").arg(other) : "";
+            const at = accounts.findIndex(one => one.inUse);
+            const now = at < 0 ? qsTr("the account in use") : root.accountName(accounts[at], at);
+            root.showConfirmDialog(qsTr("Play as %1?").arg(other),
+                                   qsTr("%1 is registered for %2, but not for %3. Change to %2, or register it for %3 too.").arg(root.shownName(name, ps5)).arg(other).arg(now) + expired,
+                                   () => Chiaki.playWithAccount(accountId, mac), null, null,
+                                   {yes: qsTr("Play as %1").arg(other), no: qsTr("Cancel"), other: qsTr("Register"), otherCallback: () => onRegistDialogRequested(host, ps5, duid)});
+        }
+
         function onStreamLinkRequested(name, mac, route) {
             root.askAboutLink(name, mac, route);
         }
 
         function onWakeupStartInitiated() {
+            root.keepSignIn();
             stack.replace(stack.get(0), autoConnectViewComponent, {}, StackView.Immediate);
         }
     }
@@ -630,6 +707,16 @@ Item {
     Component {
         id: accountComponent
         AccountView { }
+    }
+
+    Component {
+        id: accountIdComponent
+        AccountIdView { }
+    }
+
+    Component {
+        id: accountNameComponent
+        AccountNameView { }
     }
 
     Component {

@@ -324,45 +324,73 @@ class PartyVoiceTest : public QObject
 
 		void SaysHowItEndedOnlyWhenNobodyAskedForIt()
 		{
-			QSignalSpy ended(voice.get(), &PartyVoiceChat::endedByItself);
-			QSignalSpy moved(voice.get(), &PartyVoiceChat::movedToConsole);
-			voice->SetInStream(true);
+			const auto lost = [this](VoiceChatProblem problem) {
+				world->Say(VoiceChatStage::failed, "p-1", problem);
+				QTRY_COMPARE(voice->Phase(), "ended");
+				QTRY_VERIFY(!voice->StreamNotice().isEmpty());
+			};
 			GoLive();
 			voice->leave();
 			QTRY_COMPARE(voice->Phase(), "ended");
-			QVERIFY(ended.isEmpty() && !voice->EndedInStream());
+			QVERIFY(voice->StreamNotice().isEmpty() && !voice->EndedInStream() && !voice->KeepsStreamMuted());
 
 			GoLive();
-			world->Say(VoiceChatStage::failed, "p-1", VoiceChatProblem::connection_lost);
-			QTRY_COMPARE(ended.size(), 1);
-			QCOMPARE(ended[0][0].toString(), "The voice chat connection was lost.");
-			QCOMPARE(ended[0][1].toBool(), true);
+			lost(VoiceChatProblem::connection_lost);
+			QCOMPARE(voice->StreamNotice(), "The voice chat connection was lost. The stream's microphone is muted.");
 			QVERIFY(voice->EndedInStream());
 			voice->dismiss();
 			QVERIFY(!voice->EndedInStream() && voice->Phase() == "off");
+			voice->streamNoticeRead();
+			QCOMPARE(voice->StreamNotice(), "");
+			// What was read doesn't turn the microphone on
+			QVERIFY(voice->KeepsStreamMuted());
 
 			GoLive();
 			voice->SetChannel("game");
-			world->Say(VoiceChatStage::failed, "p-1", VoiceChatProblem::removed);
-			QTRY_COMPARE(ended.size(), 2);
-			QCOMPARE(ended[1][1].toBool(), false);
-			QVERIFY(voice->EndedInStream());
-			voice->SetInStream(false);
-			QVERIFY(!voice->EndedInStream());
-
-			// Without a stream the library says it
-			GoLive();
-			world->Say(VoiceChatStage::failed, "p-1", VoiceChatProblem::party_ended);
-			QTRY_COMPARE(ended.size(), 3);
-			QVERIFY(!voice->EndedInStream());
+			lost(VoiceChatProblem::party_ended);
+			QCOMPARE(voice->StreamNotice(), "The party ended.");
+			QVERIFY(voice->EndedInStream() && !voice->KeepsStreamMuted());
 
 			GoLive();
 			voice->ConsoleJoined("another");
-			QVERIFY(moved.isEmpty());
+			QCOMPARE(voice->StreamNotice(), "");
 			voice->ConsoleJoined("p-1");
 			QTRY_COMPARE(voice->Phase(), "ended");
-			QCOMPARE(moved.size(), 1);
-			QCOMPARE(ended.size(), 3);
+			QCOMPARE(voice->StreamNotice(), "The voice chat is on your PS5 now.");
+			QVERIFY(!voice->EndedInStream() && !voice->KeepsStreamMuted());
+		}
+
+		void KeepsStreamsMutedUntilTheUserDecides()
+		{
+			const auto lost = [this] {
+				GoLive();
+				QVERIFY(!voice->KeepsStreamMuted() && voice->StreamNotice().isEmpty());
+				world->Say(VoiceChatStage::failed, "p-1", VoiceChatProblem::connection_lost);
+				QTRY_COMPARE(voice->StreamNotice(), "The voice chat connection was lost. The stream's microphone is muted.");
+				QVERIFY(voice->KeepsStreamMuted());
+			};
+			lost();
+			voice->StreamUnmuted();
+			QVERIFY(!voice->KeepsStreamMuted() && voice->EndedInStream());
+			QCOMPARE(voice->StreamNotice(), "The voice chat connection was lost.");
+
+			// By joining again, but not by only trying to
+			lost();
+			microphone = false;
+			voice->join("p-1");
+			QCOMPARE(voice->Phase(), "ended");
+			QVERIFY(voice->KeepsStreamMuted());
+			microphone = true;
+			lost();
+
+			voice->NewStream();
+			QVERIFY(!voice->KeepsStreamMuted() && !voice->EndedInStream());
+			QCOMPARE(voice->StreamNotice(), "");
+
+			// It starts to end before it says why, and the stream can start again in between
+			GoLive();
+			world->Say(VoiceChatStage::leaving);
+			QTRY_VERIFY(voice->KeepsStreamMuted());
 		}
 
 		void QuittingDoesNotWaitForAnAnswerThatNeverComes()

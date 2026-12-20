@@ -32,14 +32,18 @@ namespace
 			QList<StoredConsole> LoadConsoles() override { return consoles; }
 			void SaveConsole(const StoredConsole &console) override
 			{
-				RemoveConsole(console.mac);
+				RemovePairing(console.mac, console.account);
 				consoles.append(console);
+			}
+			void RemovePairing(const QByteArray &mac, quint64 account) override
+			{
+				consoles.removeIf([&](const StoredConsole &c) { return c.mac == mac && (c.account ? c.account : default_account) == (account ? account : default_account); });
 			}
 			void RemoveConsole(const QByteArray &mac) override
 			{
 				consoles.removeIf([&](const StoredConsole &c) { return c.mac == mac; });
 			}
-			std::optional<StoredSignIn> LoadSignIn() override { return sign_in; }
+			QList<StoredSignIn> LoadSignIns() override { return sign_in ? QList{*sign_in} : QList<StoredSignIn>(); }
 			void SaveSignIn(const StoredSignIn &saved) override { sign_in = saved; }
 			QList<StoredHomeUser> LoadHomeUsers() override { return home_users; }
 			void SaveHomeUser(const StoredHomeUser &user) override { home_users.append(user); }
@@ -251,6 +255,43 @@ class CoreStoresTest : public QObject
 
 			QVERIFY(store.remove_pairing(AccountId{default_account}, id).has_value());
 			QVERIFY(records.consoles.isEmpty());
+		}
+
+		void AConsoleIsPairedForSeveralAccounts()
+		{
+			FakeRecords records;
+			StoredConsole mine = StoredPS5(), other = StoredPS5();
+			other.account = 42;
+			other.rp_key = QByteArray(16, 'o');
+			records.consoles = {mine, other, other};
+			CoreConsoleStore consoles(records);
+			CoreCredentialStore credentials(records);
+			CoreDatacenterStore datacenters;
+			QTemporaryDir directory;
+			libchiaking::platform::DefaultStorageProvider cached(directory.path().toStdString());
+			auto opened = libchiaking::ChiakiNg::open({credentials, consoles, datacenters, nullptr, cached});
+			QVERIFY(opened.has_value());
+			const auto remembered = opened->consoles().remember_saved();
+			QVERIFY(remembered.has_value());
+			QCOMPARE(remembered->rejected, 0u);
+			QCOMPARE(remembered->consoles.size(), 1u);
+			QCOMPARE(remembered->consoles[0]->paired_accounts().size(), 2u);
+
+			// A new name is saved without mixing up the keys
+			records.consoles.removeLast();
+			auto renamed = consoles.load_saved_consoles()->consoles[0];
+			renamed.name = *ConsoleName::create("Bedroom", ConsoleName::Source::renamed);
+			QVERIFY(consoles.save(renamed).has_value());
+			QCOMPARE(records.consoles.size(), 2);
+			for(const StoredConsole &stored : records.consoles)
+			{
+				QCOMPARE(stored.nickname, QString("Bedroom"));
+				QCOMPARE(stored.rp_key, stored.account == 42 ? QByteArray(16, 'o') : rp_key);
+			}
+
+			QVERIFY(consoles.remove_pairing(AccountId{42}, renamed.hardware_id).has_value());
+			QCOMPARE(records.consoles.size(), 1);
+			QCOMPARE(records.consoles[0].account, default_account);
 		}
 
 		void HomeUsersRoundTrip()

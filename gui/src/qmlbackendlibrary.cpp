@@ -68,6 +68,11 @@ void QmlBackend::waitGaveUp()
 
 void QmlBackend::startStream(const ConsoleWait::Request &request)
 {
+    // For what starts a stream by itself: the account the console is paired for goes with it
+    if (const quint64 account = settings->OtherAccountOf(request.mac)) {
+        account_changes->UseHere(account, [this, request] { startStream(request); });
+        return;
+    }
     if (!settings->GetRegisteredHostRegistered(request.mac)) {
         emit error(tr("Couldn't start the stream"), tr("This console isn't registered any more."));
         return;
@@ -110,7 +115,8 @@ void QmlBackend::openLink(const QString &text)
         emit error(tr("Couldn't open the link"), tr("chiaki-ng doesn't know this kind of link."));
         return;
     }
-    const auto registered = settings->GetRegisteredHosts();
+    // Also those of other accounts, which are then taken into use
+    const auto registered = settings->GetConsoles();
     const auto consoles = FindRegisteredConsoles(registered, link->console);
     // What the link says is not repeated: anyone can have written it
     if (consoles.isEmpty()) {
@@ -146,9 +152,7 @@ void QmlBackend::forgetConsolePin(const QString &mac)
 {
     if (!settings->GetRegisteredHostRegistered(MacOf(mac)))
         return;
-    auto host = settings->GetRegisteredHost(MacOf(mac));
-    host.SetConsolePin(host, QString());
-    settings->AddRegisteredHost(host);
+    settings->ChangePairing(settings->GetRegisteredHost(MacOf(mac)), [](RegisteredHost &host) { host.SetConsolePin(host, QString()); });
 }
 
 void QmlBackend::dismissAllInvitations()
@@ -194,8 +198,9 @@ void QmlBackend::loadAccountDetails()
     const auto user = core->PsnAppUser();
     if (!user)
         return;
+    const quint64 account = settings->Accounts().InUse();
     account_stop = {};
-    account_future = QtConcurrent::run([this, user, run = account_run, stop = account_stop.token()] {
+    account_future = QtConcurrent::run([this, user, account, run = account_run, stop = account_stop.token()] {
         QVariantMap details;
         if (const auto profile = user->get_my_profile(stop); profile && profile->avatar_url)
             details.insert("avatar", QString::fromStdString(*profile->avatar_url));
@@ -213,10 +218,12 @@ void QmlBackend::loadAccountDetails()
         }
         if (stop.stop_requested())
             return;
-        QMetaObject::invokeMethod(this, [this, run, details] {
+        QMetaObject::invokeMethod(this, [this, run, account, details] {
             if (run != account_run)
                 return;
             account_details = details;
+            if (const QString picture = details.value("avatar").toString(); !picture.isEmpty())
+                settings->SetAccountPicture(account, picture);
             emit accountDetailsChanged();
         }, Qt::QueuedConnection);
     });

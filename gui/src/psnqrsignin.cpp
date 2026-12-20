@@ -83,6 +83,7 @@ void PsnQrSignIn::Start(CoreLibrary *core, const QString &device_id)
         Update(QStringLiteral("failed"), {}, {}, {}, tr("The PlayStation service is temporarily unavailable."));
         return;
     }
+    library = core;
     stop_source = {};
     running = QtConcurrent::run(&PsnQrSignIn::Run, this, core, device_id, current_run, stop_source.token());
 }
@@ -98,6 +99,8 @@ void PsnQrSignIn::cancel()
     // Whatever the stopped run still reports is dropped, so the next one starts clean
     stop_source.request_stop();
     current_run++;
+    if(library)
+        library->CancelSignIn();
     Update(QStringLiteral("idle"), {}, {}, {}, {});
 }
 
@@ -127,8 +130,10 @@ void PsnQrSignIn::Run(CoreLibrary *core, QString device_id, quint64 run, platfor
             Update(step, url, code, expires, failure);
         });
     };
-    auto signed_in = core->Chiaki().users().sign_in_with_qr(*device, correlation_id, stop, observer,
-            users::QrSignInOptions{}.device_name("chiaki-ng"));
+    Expected<std::shared_ptr<users::PsUser>, users::SignInError> signed_in = unexpected(users::SignInError{users::SignInErrorKind::cancelled});
+    core->SignIn([&] {
+        signed_in = core->Chiaki().users().sign_in_with_qr(*device, correlation_id, stop, observer, users::QrSignInOptions{}.device_name("chiaki-ng"));
+    });
     if(!signed_in)
     {
         const auto kind = signed_in.error().kind();

@@ -2,6 +2,9 @@
 
 #include <settings.h>
 #include "audiodevice.h"
+#include <QCryptographicHash>
+#include <QDir>
+#include <QLockFile>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QFileInfo>
@@ -262,6 +265,39 @@ static void MigrateControllerMappings(QSettings *settings)
 	settings->endArray();
 }
 
+// Saving goes on without the lock after this, so that a copy that hangs doesn't hold up the others
+#define CHANGE_LOCK_WAIT_MS 1000
+
+// Those it was waited for in vain. They aren't waited for again until they were free once, as every change would.
+static QSet<QString> &LocksGivenUp()
+{
+	static QSet<QString> paths;
+	return paths;
+}
+
+// Beside the file where there is one; the registry has none
+static QString ChangeLockPath(const QSettings &settings)
+{
+	const QString file = settings.fileName();
+	if(QFileInfo(file).isAbsolute() && QFileInfo(QFileInfo(file).path()).isWritable())
+		return file + ".accounts.lock";
+	return QDir::temp().filePath("chiaki-ng-" + QString::fromLatin1(QCryptographicHash::hash((QDir::homePath() + file).toUtf8(), QCryptographicHash::Sha256).toHex().first(16)) + ".lock");
+}
+
+static std::unique_ptr<QLockFile> LockForChange(const QSettings &settings)
+{
+	const QString path = ChangeLockPath(settings);
+	auto lock = std::make_unique<QLockFile>(path);
+	if(lock->tryLock(LocksGivenUp().contains(path) ? 0 : CHANGE_LOCK_WAIT_MS))
+		LocksGivenUp().remove(path);
+	else if(!LocksGivenUp().contains(path))
+	{
+		LocksGivenUp().insert(path);
+		CHIAKI_LOGW(NULL, "Another copy of the app keeps the accounts and consoles locked, saving without waiting for it");
+	}
+	return lock;
+}
+
 Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	time_format("yyyy-MM-dd HH:mm:ss t"),
 	settings(QSettings::defaultFormat(), QSettings::UserScope, QCoreApplication::organizationName(), conf.isEmpty() ? QCoreApplication::applicationName() : QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), conf)),
@@ -274,7 +310,31 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	MigrateControllerMappings(&settings);
 	manual_hosts_id_next = 0;
 	settings.setValue("version", SETTINGS_VERSION);
-	LoadRegisteredHosts();
+	{
+		const auto lock = LockForChange(settings);
+		settings.sync();
+		// What a released version registered is the account's that it had in use, which nothing tells any more once
+		// the accounts are in order
+		const bool apart = SavedPairings::SayWhose(settings) || SavedAccounts::HasOthers(settings);
+		const quint64 used_before = SavedAccounts::UsedBefore(settings);
+		if(apart)
+		{
+			pairings.Load(settings, used_before, used_before);
+			pairings.Claim(used_before);
+			pairings.Save(settings, SavedAccounts::HasOthers(settings), used_before);
+		}
+		accounts.emplace(settings);
+		if(apart)
+		{
+			pairings.Save(settings, accounts->HasOthers(), accounts->InFile());
+			accounts->NoteInUse();
+		}
+		settings.sync();
+		LoadRegisteredHosts();
+	}
+	told_account = accounts->InUse();
+	told_accounts = accounts->All();
+	told_sign_in = accounts->Current();
 	LoadHomeUsers();
 	LoadHiddenHosts();
 	LoadManualHosts();
@@ -287,6 +347,8 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	InitializePlaceboSettings(&placebo_settings);
 	MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, &profiles);
 }
+
+Settings::~Settings() = default;
 
 static constexpr const char *psn_app_keys[] = {
 	"settings/psn_app_account", "settings/psn_app_token", "settings/psn_app_token_expiry", "settings/psn_app_refresh_token",
@@ -313,6 +375,16 @@ bool Settings::ExportSettings(QString filepath)
     {
         settings_backup.setValue( *i, settings.value( *i ) );
     }
+	if(accounts->InUse() != accounts->InFile())
+	{
+		// The one that is seen here, whichever the next start uses
+		const SavedAccount shown = accounts->Current();
+		settings_backup.setValue("settings/psn_account_id", SavedAccounts::Base64Of(shown.id));
+		settings_backup.setValue("settings/psn_online_id", shown.name);
+		settings_backup.setValue("settings/psn_auth_token", shown.token);
+		settings_backup.setValue("settings/psn_auth_token_expiry", shown.token_expiry);
+		settings_backup.setValue("settings/psn_refresh_token", shown.refresh_token);
+	}
 	// Without what an older version left behind of removed ones
 	SaveRegisteredHosts(&settings_backup);
 	SaveHomeUsers(&settings_backup);
@@ -322,6 +394,7 @@ bool Settings::ExportSettings(QString filepath)
 	// These reach more of the account than playing needs, so they stay on this computer
 	for(const char *key : psn_app_keys)
 		settings_backup.remove(key);
+	SavedAccounts::LeaveOut(settings_backup);
 	// set hw decoder to auto since it's recommended and a platform specific decoder could cause a crash if imported on another platform
 	settings_backup.setValue("settings/hw_decoder", "auto");
 	settings_backup.setValue("settings/this_profile", GetCurrentProfile());
@@ -375,6 +448,8 @@ bool Settings::ImportSettings(QString filepath)
 	// Every export says which profile it is of
 	if(settings_backup.status() != QSettings::NoError || !settings_backup.contains("settings/this_profile"))
 		return false;
+	// Only a version without them writes them into an export
+	SavedAccounts::LeaveOut(settings_backup);
 	MigrateSettings(&settings_backup);
 	MigrateVideoProfile(&settings_backup);
 	MigrateControllerMappings(&settings_backup);
@@ -399,13 +474,19 @@ bool Settings::ImportSettings(QString filepath)
 	if(profile.isEmpty())
 	{
 		// The default profile also has the list of all, which are those on this computer
-		fill(default_settings);
+		const auto lock = LockForChange(default_settings);
+		default_settings.sync();
+		SavedAccounts::KeepThrough(default_settings, [&] { fill(default_settings); });
+		default_settings.sync();
 		SaveProfiles();
 	}
 	else
 	{
 		QSettings profile_settings(QSettings::defaultFormat(), QSettings::UserScope, QCoreApplication::organizationName(), QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile));
-		fill(profile_settings);
+		const auto lock = LockForChange(profile_settings);
+		profile_settings.sync();
+		SavedAccounts::KeepThrough(profile_settings, [&] { fill(profile_settings); });
+		profile_settings.sync();
 	}
 	SetCurrentProfile(std::move(profile));
 	return true;
@@ -840,10 +921,15 @@ void Settings::SetCustomResolutionHeight(uint length)
 	settings.setValue("settings/custom_resolution_length", length);
 }
 
-RegisteredHost Settings::GetAutoConnectHost() const
+HostMAC Settings::GetAutoConnectMac() const
 {
 	const QByteArray mac = settings.value("settings/auto_connect_mac").toByteArray();
-	return GetRegisteredHost(mac.size() == 6 ? HostMAC((const uint8_t *)mac.constData()) : HostMAC());
+	return mac.size() == 6 ? HostMAC((const uint8_t *)mac.constData()) : HostMAC();
+}
+
+RegisteredHost Settings::GetAutoConnectHost() const
+{
+	return GetRegisteredHost(GetAutoConnectMac());
 }
 
 void Settings::SetAutoConnectHost(const QByteArray &mac)
@@ -991,34 +1077,17 @@ void Settings::SetEchoSuppressLevel(int reduceby)
 
 QString Settings::GetPsnAuthToken() const
 {
-	return settings.value("settings/psn_auth_token").toString();
-}
-
-void Settings::SetPsnAuthToken(QString auth_token)
-{
-	settings.setValue("settings/psn_auth_token", auth_token);
+	return accounts->Current().token;
 }
 
 QString Settings::GetPsnRefreshToken() const
 {
-	return settings.value("settings/psn_refresh_token").toString();
-}
-
-void Settings::SetPsnRefreshToken(QString refresh_token)
-{
-	settings.setValue("settings/psn_refresh_token", refresh_token);
-	emit PsnSignInUpdated();
+	return accounts->Current().refresh_token;
 }
 
 QString Settings::GetPsnAuthTokenExpiry() const
 {
-	return settings.value("settings/psn_auth_token_expiry").toString();
-}
-
-void Settings::SetPsnAuthTokenExpiry(QString expiry_date)
-{
-	settings.setValue("settings/psn_auth_token_expiry", expiry_date);
-	emit PsnSignInUpdated();
+	return accounts->Current().token_expiry;
 }
 
 QString Settings::GetCurrentProfile() const
@@ -1153,48 +1222,18 @@ void Settings::SetStreamMenuShortcut4(uint button) {
 
 QString Settings::GetPsnAccountId() const
 {
-	return settings.value("settings/psn_account_id").toString();
-}
-
-void Settings::SetPsnAccountId(QString account_id)
-{
-	settings.setValue("settings/psn_account_id", account_id);
-	emit PsnSignInUpdated();
+	// As it is there, which can be something that was never an ID
+	return accounts->InUse() == accounts->InFile() ? settings.value("settings/psn_account_id").toString() : SavedAccounts::Base64Of(accounts->InUse());
 }
 
 QString Settings::GetPsnOnlineId() const
 {
-	return settings.value("settings/psn_online_id").toString();
-}
-
-void Settings::SetPsnOnlineId(QString online_id)
-{
-	settings.setValue("settings/psn_online_id", online_id);
-	emit PsnSignInUpdated();
+	return accounts->Current().name;
 }
 
 QString Settings::GetPsnDeviceId() const
 {
-	return settings.value("settings/psn_device_id").toString();
-}
-
-void Settings::SetPsnDeviceId(QString device_id)
-{
-	settings.setValue("settings/psn_device_id", device_id);
-}
-
-void Settings::SetPsnAppAccess(quint64 account, const QString &token, qint64 expires_ms, const QString &refresh_token)
-{
-	settings.setValue("settings/psn_app_account", account);
-	settings.setValue("settings/psn_app_token", token);
-	settings.setValue("settings/psn_app_token_expiry", expires_ms);
-	settings.setValue("settings/psn_app_refresh_token", refresh_token);
-}
-
-void Settings::ClearPsnAppAccess()
-{
-	for(const char *key : psn_app_keys)
-		settings.remove(key);
+	return accounts->Current().device_id;
 }
 
 ChiakiConnectVideoProfile Settings::GetVideoProfileLocalPS4()
@@ -2252,60 +2291,351 @@ void Settings::LoadRegisteredHosts(QSettings *qsettings)
 {
 	if(!qsettings)
 		qsettings = &settings;
-	registered_hosts.clear();
+	const quint64 in_use = SavedAccounts::IdOf(qsettings->value("settings/psn_account_id").toString());
+	pairings.Load(*qsettings, in_use, in_use);
+	IndexNicknames();
+	emit RegisteredHostsUpdated();
+}
+
+void Settings::IndexNicknames()
+{
 	nickname_registered_hosts.clear();
 	ps4s_registered = 0;
-
-	int count = qsettings->beginReadArray("registered_hosts");
-	for(int i=0; i<count; i++)
+	for(const RegisteredHost &host : GetRegisteredHosts())
 	{
-		qsettings->setArrayIndex(i);
-		RegisteredHost host = RegisteredHost::LoadFromSettings(qsettings);
-		registered_hosts[host.GetServerMAC()] = host;
 		nickname_registered_hosts[host.GetServerNickname()] = host;
 		if(!chiaki_target_is_ps5(host.GetTarget()))
 			ps4s_registered++;
 	}
-	qsettings->endArray();
-	emit RegisteredHostsUpdated();
 }
 
 void Settings::SaveRegisteredHosts(QSettings *qsettings)
 {
 	if(!qsettings)
 		qsettings = &settings;
-	qsettings->remove("registered_hosts");
-	qsettings->beginWriteArray("registered_hosts");
-	int i=0;
-	for(const auto &host : registered_hosts)
-	{
-		qsettings->setArrayIndex(i);
-		host.SaveToSettings(qsettings);
-		i++;
-	}
-	qsettings->endArray();
+	pairings.Save(*qsettings, accounts->HasOthers(), SavedAccounts::IdOf(qsettings->value("settings/psn_account_id").toString()));
+}
+
+bool Settings::IsShown(const RegisteredHost &host) const
+{
+	const quint64 account = host.GetAccountId();
+	return !account || account == accounts->InUse() || !accounts->Holds(account);
+}
+
+QList<RegisteredHost> Settings::GetRegisteredHosts() const
+{
+	QList<RegisteredHost> shown;
+	for(const RegisteredHost &host : pairings.registered)
+		if(IsShown(host))
+			shown.append(host);
+	return shown;
+}
+
+bool Settings::GetRegisteredHostRegistered(const HostMAC &mac) const
+{
+	const auto host = pairings.registered.constFind(mac);
+	return host != pairings.registered.constEnd() && IsShown(*host);
+}
+
+RegisteredHost Settings::GetRegisteredHost(const HostMAC &mac) const
+{
+	return GetRegisteredHostRegistered(mac) ? pairings.registered[mac] : RegisteredHost();
 }
 
 void Settings::AddRegisteredHost(const RegisteredHost &host)
 {
-	registered_hosts[host.GetServerMAC()] = host;
-	nickname_registered_hosts[host.GetServerNickname()] = host;
-	SaveRegisteredHosts();
+	{
+		const Change change(*this);
+		pairings.Add(host, *accounts);
+		SaveRegisteredHosts();
+	}
+	TellOfAccounts();
 	emit RegisteredHostsUpdated();
 }
 
-void Settings::RemoveRegisteredHost(const HostMAC &mac)
+bool Settings::ChangePairing(const RegisteredHost &known, const std::function<void(RegisteredHost &)> &change)
 {
-	if(!registered_hosts.contains(mac))
-		return;
-	const QString nickname = registered_hosts.take(mac).GetServerNickname();
-	if(nickname_registered_hosts.value(nickname).GetServerMAC() == mac)
-		nickname_registered_hosts.remove(nickname);
+	bool held = false;
+	{
+		const Change changing(*this);
+		auto host = GetPairing(known.GetServerMAC(), known.GetAccountId());
+		held = host && host->GetRPKey() == known.GetRPKey() && host->GetRPRegistKey() == known.GetRPRegistKey();
+		if(held)
+		{
+			change(*host);
+			pairings.Add(*host, *accounts);
+			SaveRegisteredHosts();
+		}
+	}
+	TellOfAccounts();
+	emit RegisteredHostsUpdated();
+	return held;
+}
+
+void Settings::ForgetConsole(const HostMAC &mac)
+{
+	pairings.Remove(mac);
 	// A console registered again later starts from the defaults
 	SetConsoleTakionVersion(mac, 0);
 	SetConsoleRenamed(mac, false);
 	SaveRegisteredHosts();
+}
+
+void Settings::RemoveRegisteredHost(const HostMAC &mac)
+{
+	{
+		const Change change(*this);
+		if(IsConsoleKnown(mac))
+			ForgetConsole(mac);
+	}
+	TellOfAccounts();
 	emit RegisteredHostsUpdated();
+}
+
+void Settings::RemovePairing(const HostMAC &mac, quint64 account)
+{
+	{
+		const Change change(*this);
+		if(GetPairing(mac, account))
+		{
+			pairings.RemovePairing(mac, account, accounts->InUse());
+			if(IsConsoleKnown(mac))
+				SaveRegisteredHosts();
+			else
+				ForgetConsole(mac);
+		}
+	}
+	TellOfAccounts();
+	emit RegisteredHostsUpdated();
+}
+
+quint64 Settings::OtherAccountOf(const HostMAC &mac) const
+{
+	if(GetRegisteredHostRegistered(mac))
+		return 0;
+	for(const SavedAccount &account : accounts->All())
+		if(account.id != accounts->InUse() && GetPairing(mac, account.id))
+			return account.id;
+	return 0;
+}
+
+Settings::Change::Change(Settings &settings) : settings(settings)
+{
+	if(settings.changes++)
+		return;
+	settings.change_lock = LockForChange(settings.settings);
+	settings.settings.sync();
+	settings.accounts->Settle();
+	settings.ReadPairings();
+}
+
+Settings::Change::~Change()
+{
+	if(--settings.changes)
+		return;
+	settings.accounts->NoteInUse();
+	settings.accounts->Settle();
+	settings.settings.sync();
+	settings.change_lock.reset();
+}
+
+void Settings::ReadPairings()
+{
+	pairings.Load(settings, accounts->InUse(), accounts->InFile());
+}
+
+void Settings::TellOfAccounts(bool anyway)
+{
+	IndexNicknames();
+	const quint64 now = accounts->InUse();
+	const QList<SavedAccount> all = accounts->All();
+	const SavedAccount sign_in = accounts->Current();
+	const bool another = std::exchange(told_account, now) != now;
+	// Another copy of the app can have changed them
+	const bool changed = std::exchange(told_accounts, all) != all || std::exchange(told_sign_in, sign_in) != sign_in;
+	if(another)
+		emit AccountInUseChanged();
+	if(another || changed || anyway)
+	{
+		emit PsnSignInUpdated();
+		emit AccountsUpdated();
+	}
+}
+
+void Settings::ChangeAccounts(const std::function<void()> &change, bool adds)
+{
+	{
+		const Change changing(*this);
+		const quint64 before = accounts->InFile();
+		if(adds && before && !accounts->HasOthers() && !accounts->All().isEmpty())
+		{
+			// A console with no account follows the one in use, until there are several
+			pairings.Claim(before);
+			pairings.Save(settings, true, before);
+		}
+		change();
+		if(accounts->HasOthers())
+			pairings.Claim(before ? before : accounts->InFile());
+		if(accounts->InUse())
+			pairings.Use(accounts->InUse());
+		SaveRegisteredHosts();
+	}
+	TellOfAccounts(true);
+	emit RegisteredHostsUpdated();
+}
+
+bool Settings::SaveAccount(const SavedAccount &account)
+{
+	return ChangeAccount(account.id, [&account](SavedAccount &held) {
+		held = account;
+		return true;
+	});
+}
+
+bool Settings::ChangeAccount(quint64 id, const std::function<bool(SavedAccount &)> &change)
+{
+	const quint64 before = told_account;
+	bool done = false;
+	{
+		const Change changing(*this);
+		const auto held = accounts->Find(id);
+		SavedAccount account = held.value_or(SavedAccount());
+		done = held && change(account);
+		if(done && account != *held)
+			accounts->Save(account);
+	}
+	TellOfAccounts();
+	if(told_account != before)
+		emit RegisteredHostsUpdated();
+	return done;
+}
+
+void Settings::AddAccount(const SavedAccount &account)
+{
+	if(!SaveAccount(account))
+		ChangeAccounts([&] { accounts->Save(account); }, true);
+}
+
+void Settings::SignedIn(const SavedAccount &account)
+{
+	ChangeAccounts([&] {
+		accounts->Save(account);
+		accounts->Use(account.id);
+	}, true);
+}
+
+bool Settings::UseAccount(quint64 id)
+{
+	if(!accounts->Holds(id))
+		return false;
+	if(id != accounts->InUse() || id != accounts->InFile())
+		ChangeAccounts([&] { accounts->Use(id); });
+	else
+		accounts->UseHere(id);
+	return true;
+}
+
+bool Settings::UseAccountHere(quint64 id)
+{
+	if(!accounts->UseHere(id))
+		return false;
+	pairings.Use(id);
+	if(told_account != id)
+	{
+		TellOfAccounts();
+		emit RegisteredHostsUpdated();
+	}
+	return true;
+}
+
+quint64 Settings::AccountOfKey(const QByteArray &regist_key) const
+{
+	if(!regist_key.isEmpty())
+		for(const RegisteredHost &host : GetAllPairings())
+			if(host.GetRPRegistKey() == regist_key && host.GetAccountId())
+				return host.GetAccountId();
+	return accounts->InUse();
+}
+
+void Settings::UseAccountOfKey(const QByteArray &regist_key)
+{
+	for(const RegisteredHost &host : GetAllPairings())
+	{
+		if(host.GetRPRegistKey() != regist_key || GetRegisteredHostRegistered(host.GetServerMAC()))
+			continue;
+		UseAccountHere(host.GetAccountId());
+		return;
+	}
+}
+
+void Settings::RemoveAccount(quint64 id)
+{
+	if(id && !accounts->Holds(id))
+		return;
+	ChangeAccounts([&] { accounts->Remove(id); });
+}
+
+void Settings::AddAccountById(quint64 id, const QString &name)
+{
+	if(!id)
+		return;
+	ChangeAccounts([&] {
+		const SavedAccount account = accounts->Find(id).value_or(SavedAccount{.id = id});
+		if(!account.HasSignIn())
+			accounts->SetKind(id, AccountKind::IdOnly);
+		accounts->Save(account);
+		accounts->Use(id);
+		if(!name.isEmpty())
+			accounts->SetOwnName(id, name);
+	}, true);
+}
+
+bool Settings::HasSignIn(quint64 id, const QString &refresh_token)
+{
+	bool same = false;
+	ChangeAccount(id, [&](SavedAccount &held) {
+		same = held.HasSignIn() && held.refresh_token == refresh_token;
+		return false;
+	});
+	return same;
+}
+
+bool Settings::ExpireAccount(quint64 id, const QString &refused)
+{
+	bool expired = false;
+	ChangeAccounts([&] {
+		const auto held = accounts->Find(id);
+		// Another copy of the app has renewed it since
+		if(!held || held->refresh_token != refused)
+			return;
+		expired = true;
+		if(!accounts->HasOthers())
+		{
+			accounts->Remove(id);
+			return;
+		}
+		accounts->SetKind(id, AccountKind::Expired);
+		accounts->Save({.id = id, .name = held->name, .device_id = held->device_id});
+	});
+	return expired;
+}
+
+void Settings::SetAccountPicture(quint64 id, const QString &address)
+{
+	if(accounts->Picture(id) == address)
+		return;
+	accounts->SetPicture(id, address);
+	emit AccountsUpdated();
+}
+
+void Settings::NameAccount(quint64 id, const QString &name)
+{
+	{
+		const Change changing(*this);
+		accounts->SetOwnName(id, name);
+	}
+	TellOfAccounts();
+	emit AccountsUpdated();
 }
 
 void Settings::LoadHomeUsers(QSettings *qsettings)

@@ -1168,14 +1168,12 @@ class StreamSessionTest : public QObject
 			Fixture f;
 			QVERIFY(f.core->PsnUser() == nullptr);
 
-			f.settings->SetPsnAccountId(QByteArray::fromHex("0900000000000000").toBase64());
-			f.settings->SetPsnAuthToken("access");
-			f.settings->SetPsnRefreshToken("refresh");
-			f.settings->SetPsnAuthTokenExpiry(QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetTimeFormat()));
+			f.settings->SignedIn({.id = 9, .token = "access", .token_expiry = QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetTimeFormat()),
+				.refresh_token = "refresh"});
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() != nullptr, wait_ms);
 			QCOMPARE(f.core->PsnUser()->account_id().value(), 9u);
 
-			f.settings->SetPsnRefreshToken(QString());
+			f.settings->RemoveAccount(9);
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() == nullptr, wait_ms);
 		}
 
@@ -1442,8 +1440,7 @@ class StreamSessionTest : public QObject
 			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, mac, "Den", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 0, QString(), QString()));
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac) != nullptr, wait_ms);
 
-			f.settings->SetPsnAccountId(QByteArray::fromHex("0900000000000000").toBase64());
-			f.settings->SetPsnRefreshToken("refresh");
+			f.settings->SignedIn({.id = 9, .refresh_token = "refresh"});
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() != nullptr, wait_ms);
 
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac)->is_paired_with(*f.core->PsnUser()), wait_ms);
@@ -1457,8 +1454,7 @@ class StreamSessionTest : public QObject
 			sign_in.remote_play.emplace(libchiaking::users::BearerToken{"token"}, expiry);
 			sign_in.remote_play_refresh.emplace(libchiaking::users::RemotePlayRefreshToken{"refresh"});
 
-			f.core->SignInStarts();
-			QVERIFY(f.core->credential_store.save(sign_in));
+			f.core->SignIn([&] { QVERIFY(f.core->credential_store.save(sign_in)); });
 			QCOMPARE(f.settings->GetPsnRefreshToken(), QString("refresh"));
 			QCOMPARE(f.settings->GetPsnAuthToken(), QString("token"));
 			QCOMPARE(f.settings->GetPsnAccountId(), QString(QByteArray::fromHex("0900000000000000").toBase64()));
@@ -1469,9 +1465,210 @@ class StreamSessionTest : public QObject
 			QVERIFY(f.core->credential_store.save(sign_in));
 			QVERIFY(f.settings->GetPsnRefreshToken().isEmpty() && f.settings->GetPsnAccountId().isEmpty());
 
-			f.core->SignInStarts();
-			QVERIFY(f.core->credential_store.save(sign_in));
+			f.core->SignIn([&] { QVERIFY(f.core->credential_store.save(sign_in)); });
 			QCOMPARE(f.settings->GetPsnRefreshToken(), QString("refresh"));
+		}
+
+		static SavedAccount Account(const Fixture &f, quint64 id, const QString &name)
+		{
+			return {id, name, name + "-token", QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetTimeFormat()), name + "-refresh",
+				name + "-device", name + "-app", QDateTime::currentMSecsSinceEpoch() + 3600000, name + "-app-refresh"};
+		}
+
+		static libchiaking::users::SavedSignIn CoreSignIn(quint64 id, const std::string &name, const std::string &token)
+		{
+			libchiaking::users::SavedSignIn sign_in{AccountId{id}, name, libchiaking::users::Npsso{"n"}};
+			const libchiaking::users::SavedSignIn::Time expiry{std::chrono::milliseconds{4102444800000}};
+			sign_in.remote_play.emplace(libchiaking::users::BearerToken{token}, expiry);
+			sign_in.remote_play_refresh.emplace(libchiaking::users::RemotePlayRefreshToken{token + "-refresh"});
+			return sign_in;
+		}
+
+		// Saves as one of the core's own threads does
+		static void SaveElsewhere(Fixture &f, const libchiaking::users::SavedSignIn &sign_in, bool signs_in = false)
+		{
+			std::thread([&] {
+				const auto save = [&] { QVERIFY(f.core->credential_store.save(sign_in)); };
+				if(signs_in)
+					f.core->SignIn(save);
+				else
+					save();
+			}).join();
+		}
+
+		void TheCoreHoldsEveryAccountAndGivesTheOneInUse()
+		{
+			Fixture f;
+			f.settings->SignedIn(Account(f, 9, "nine"));
+			f.settings->SignedIn(Account(f, 10, "ten"));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() && f.core->Chiaki().users().find(AccountId{9}), wait_ms);
+			QCOMPARE(f.core->PsnUser()->account_id().value(), 10u);
+			const auto nine = f.core->Chiaki().users().find(AccountId{9});
+			quint64 seen = 0;
+			connect(&*f.settings, &Settings::AccountInUseChanged, f.core.operator->(), [&] {
+				const auto user = f.core->PsnUser();
+				seen = user ? user->account_id().value() : 0;
+			});
+
+			// At once, as the others wait for nothing before they ask again
+			f.settings->UseAccount(9);
+			QCOMPARE(seen, 9u);
+			QCOMPARE(f.core->PsnUser(), nine);
+			QCOMPARE(f.core->PsnAppUser(), nine);
+			f.core->ReloadSignIn();
+			// Nothing was signed in again for it, which would lose a renewal on its way
+			QCOMPARE(f.core->PsnUser(), nine);
+
+			f.core->SignOut();
+			QCOMPARE(f.core->PsnUser()->account_id().value(), 10u);
+			QVERIFY(!f.core->Chiaki().users().find(AccountId{9}) || !f.core->Chiaki().users().find(AccountId{9})->has_psn_account());
+			f.core->SignOut(10);
+			QVERIFY(!f.core->PsnUser());
+			QCOMPARE(seen, 0u);
+		}
+
+		void WhatTheCoreSavesGoesToItsOwnAccount()
+		{
+			Fixture f;
+			f.settings->SignedIn(Account(f, 9, "nine"));
+			f.settings->SignedIn(Account(f, 10, "ten"));
+			f.core->ReloadSignIn();
+
+			// A renewal of 10 that comes as 9 has taken its place
+			SaveElsewhere(f, CoreSignIn(10, "ten", "renewed"));
+			f.settings->UseAccount(9);
+			QTRY_COMPARE_WITH_TIMEOUT(f.settings->Accounts().Find(10)->token, QString("renewed"), wait_ms);
+			QCOMPARE(f.settings->GetPsnAuthToken(), QString("nine-token"));
+			QCOMPARE(f.settings->GetPsnAccountId(), SavedAccounts::Base64Of(9));
+
+			// One that comes after its account was signed out, even as somebody else signs in
+			SaveElsewhere(f, CoreSignIn(10, "ten", "late"));
+			f.core->SignOut(10);
+			SaveElsewhere(f, CoreSignIn(11, "eleven", "eleven"), true);
+			SaveElsewhere(f, CoreSignIn(10, "ten", "later"));
+			QTest::qWait(50);
+			QVERIFY(!f.settings->Accounts().Holds(10));
+			QVERIFY(f.settings->Accounts().Holds(9) && f.settings->Accounts().Holds(11));
+		}
+
+		void ANewAccountComesOnlyFromTheSignInThatRuns()
+		{
+			Fixture f;
+			f.settings->SignedIn(Account(f, 9, "nine"));
+			f.core->ReloadSignIn();
+			SaveElsewhere(f, CoreSignIn(10, "ten", "ten"));
+			QTest::qWait(50);
+			QVERIFY(!f.settings->Accounts().Holds(10));
+
+			// Cancelled before it got here
+			SaveElsewhere(f, CoreSignIn(10, "ten", "ten"), true);
+			f.core->CancelSignIn();
+			QTest::qWait(50);
+			QVERIFY(!f.settings->Accounts().Holds(10));
+
+			SaveElsewhere(f, CoreSignIn(10, "ten", "ten"), true);
+			QTRY_VERIFY_WITH_TIMEOUT(f.settings->Accounts().Holds(10), wait_ms);
+			// It waits beside until the app takes it, so nothing changes under the one in use
+			QCOMPARE(f.settings->Accounts().InUse(), 9u);
+			QCOMPARE(f.settings->GetPsnAuthToken(), QString("nine-token"));
+		}
+
+		void AConsoleIsPlayedWithThePairingOfTheAccountInUse()
+		{
+			Fixture f;
+			const uint8_t bytes[6] = {1, 2, 3, 4, 5, 6};
+			const HostMAC mac(bytes);
+			f.settings->SignedIn(Account(f, 9, "nine"));
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, mac, "Den", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 9, QString(), QString()));
+			f.settings->SignedIn(Account(f, 10, "ten"));
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, mac, "Den", QByteArray(16, 'c'), QByteArray(16, 'd'), 2, 10, QString(), QString()));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac) && f.core->FindConsole(mac)->paired_accounts().size() == 2, wait_ms);
+			const auto console = f.core->FindConsole(mac);
+			QCOMPARE(f.core->PlayerOf(*console)->account_id().value(), 10u);
+			QCOMPARE(f.core->FindConsoleByKey(QByteArray(16, 'a')), console);
+			f.settings->UseAccount(9);
+			QCOMPARE(f.core->PlayerOf(*console)->account_id().value(), 9u);
+
+			// Hidden from an account that isn't paired with it, and still there for the other
+			const uint8_t other_bytes[6] = {1, 2, 3, 4, 5, 7};
+			const HostMAC other(other_bytes);
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, other, "Attic", QByteArray(16, 'e'), QByteArray(16, 'f'), 2, 10, QString(), QString()));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(other) != nullptr, wait_ms);
+			QVERIFY(!f.settings->GetRegisteredHostRegistered(other));
+			f.settings->RemoveRegisteredHost(mac);
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac) == nullptr, wait_ms);
+			QVERIFY(f.core->FindConsole(other) != nullptr);
+		}
+
+		void ACancelledOrEmptySaveChangesNothing()
+		{
+			Fixture f;
+			f.settings->SignedIn(Account(f, 10, "ten"));
+			f.settings->SignedIn(Account(f, 9, "nine"));
+			f.settings->ExpireAccount(9, f.settings->Accounts().Find(9)->refresh_token);
+			f.core->ReloadSignIn();
+			// An account that is held, whose sign-in expired
+			SaveElsewhere(f, CoreSignIn(9, "nine", "again"), true);
+			f.core->CancelSignIn();
+			QTest::qWait(50);
+			QCOMPARE(f.settings->Accounts().KindOf(9), AccountKind::Expired);
+
+			// Without tokens, as when the core forgets who was signed in
+			f.settings->UseAccount(10);
+			f.core->ReloadSignIn();
+			QVERIFY(f.core->credential_store.save({AccountId{10}, "ten", libchiaking::users::Npsso{"n"}}));
+			QTest::qWait(50);
+			QCOMPARE(f.settings->GetPsnAppRefreshToken(), QString("ten-app-refresh"));
+			QCOMPARE(f.settings->GetPsnRefreshToken(), QString("ten-refresh"));
+		}
+
+		void SigningInAgainIsTold()
+		{
+			Fixture f;
+			f.settings->SignedIn(Account(f, 10, "ten"));
+			f.settings->SignedIn(Account(f, 9, "nine"));
+			f.settings->ExpireAccount(9, f.settings->Accounts().Find(9)->refresh_token);
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->Chiaki().users().find(AccountId{10}) && !f.core->PsnUser(), wait_ms);
+			f.core->ReloadSignIn();
+			QSignalSpy told(&*f.core, &CoreLibrary::PsnUserChanged);
+			// As the core does after a QR code: it saves the sign-in and has its user from then on
+			f.core->SignIn([&] {
+				auto again = CoreSignIn(9, "nine", "again");
+				again.device.emplace(*libchiaking::users::DeviceId::generate(f.core->Platform().random()));
+				QVERIFY(f.core->credential_store.save(again));
+				QVERIFY(f.core->Chiaki().users().sign_out(AccountId{9}));
+				QVERIFY(f.core->Chiaki().users().welcome_back());
+			});
+			f.settings->UseAccount(9);
+			f.core->ReloadSignIn();
+			QTRY_COMPARE_WITH_TIMEOUT(told.size(), 1, wait_ms);
+			QVERIFY(f.core->PsnUser());
+			f.core->ReloadSignIn();
+			QCOMPARE(told.size(), 1);
+		}
+
+		void AStreamIsPlayedByTheAccountOfItsKeys()
+		{
+			Fixture f;
+			const uint8_t bytes[6] = {1, 2, 3, 4, 5, 6};
+			const HostMAC mac(bytes);
+			f.settings->SignedIn(Account(f, 9, "nine"));
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, mac, "Den", QByteArray(16, 'a'), QByteArray(16, 'b'), 2, 9, QString(), QString()));
+			f.settings->SignedIn(Account(f, 10, "ten"));
+			f.settings->AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, mac, "Den", QByteArray(16, 'c'), QByteArray(16, 'd'), 2, 10, QString(), QString()));
+			QTRY_VERIFY_WITH_TIMEOUT(f.core->FindConsole(mac) && f.core->FindConsole(mac)->paired_accounts().size() == 2, wait_ms);
+			const auto info = [&](const QByteArray &key, const QString &duid = QString()) {
+				return StreamSessionConnectInfo(&*f.settings, CHIAKI_TARGET_PS5_1, "192.168.1.20", "Den", key, QByteArray(16, 'x'), QString(), duid, false, false, false, false);
+			};
+			const auto first = info(QByteArray(16, 'a'));
+			QCOMPARE(first.account, 9u);
+			QCOMPARE(info(QByteArray(16, 'c')).account, 10u);
+			QCOMPARE(info(QByteArray(), "duid").account, 10u);
+			QCOMPARE(info(QByteArray(16, 'a'), "duid").account, 9u);
+			// Also while another account is in use
+			QCOMPARE(f.core->PlayerOf(*f.core->FindConsoleByKey(QByteArray(16, 'a')), first.account)->account_id().value(), 9u);
+			QCOMPARE(f.core->PsnUserOf(9)->account_id().value(), 9u);
+			QCOMPARE(f.core->PlayerOf(*f.core->FindConsoleByKey(QByteArray(16, 'a')))->account_id().value(), 10u);
 		}
 
 		void OnlyPlayerOnePlaysWithItsOwnValues()
@@ -1834,6 +2031,11 @@ class StreamSessionTest : public QObject
 			session.HandleKeyboardEvent(&down);
 			QTRY_VERIFY_WITH_TIMEOUT(pressed(seat), wait_ms);
 			QCOMPARE(pressed(first), 0u);
+			// The window loses the focus, and with it the release
+			session.ReleaseKeys();
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(seat), 0u, wait_ms);
+			session.HandleKeyboardEvent(&down);
+			QTRY_VERIFY_WITH_TIMEOUT(pressed(seat), wait_ms);
 			players->leave(1);
 			QTRY_COMPARE_WITH_TIMEOUT(pressed(seat), 0u, wait_ms);
 			session.HandleKeyboardEvent(&up);
@@ -1930,14 +2132,16 @@ class StreamSessionTest : public QObject
 			StreamSession session(f.info);
 			session.Start();
 			QVERIFY(Join(f, session, 1, two.Id(), "9"));
-			QCOMPARE(session.playing, QSet<int>({one.Id(), copy.Id()}));
-
 			const auto both = [&](int button, bool down) { two.SetButton(button, down); copy.SetButton(button, down); };
-			both(0, true);
-			QTRY_COMPARE(session.playing, QSet<int>({one.Id()}));
-			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons && !Last(f, 0).buttons, wait_ms);
-			both(0, false);
-			QTRY_VERIFY_WITH_TIMEOUT(!Last(f, 1).buttons, wait_ms);
+			for(int i = 0; i < 3; i++)
+			{
+				QCOMPARE(session.playing, QSet<int>({one.Id(), copy.Id()}));
+				both(0, true);
+				QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons, wait_ms);
+				both(0, false);
+				QTRY_VERIFY_WITH_TIMEOUT(!Last(f, 1).buttons, wait_ms);
+			}
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
 			both(1, true);
 			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons, wait_ms);
 			QCOMPARE(Last(f, 0).buttons, 0u);
@@ -1964,6 +2168,202 @@ class StreamSessionTest : public QObject
 			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 0).buttons && Last(f, 1).buttons, wait_ms);
 		}
 
+		// Pulling the cable leaves the one over Bluetooth
+		void APlayerGoesOnWithTheCopy()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13);
+			auto two = std::make_unique<VirtualPad>(0x054c, 0x09cc);
+			VirtualPad copy(0x054c, 0x09cc, "Other test pad");
+			if(!two->IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, two.get(), &copy}));
+			// Only one connection reports the last button
+			char *mapping = SDL_GetGamepadMappingForID(copy.Id());
+			const QByteArray fewer = QByteArray(mapping).replace("dpright:b14,", "");
+			SDL_free(mapping);
+			QVERIFY(SDL_SetGamepadMapping(copy.Id(), fewer.constData()));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QVERIFY(Join(f, session, 1, two->Id(), "9"));
+			const uint32_t more = session.controllers[two->Id()]->GetButtons() & ~session.controllers[copy.Id()]->GetButtons();
+			QCOMPARE(more, uint32_t(CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT));
+			for(int i = 0; i < 3; i++)
+			{
+				for(VirtualPad *pad : {two.get(), &copy})
+					pad->SetButton(0, true);
+				QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons, wait_ms);
+				for(VirtualPad *pad : {two.get(), &copy})
+					pad->SetButton(0, false);
+				QTRY_VERIFY_WITH_TIMEOUT(!Last(f, 1).buttons, wait_ms);
+			}
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+			two->SetButton(14, true);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 1).buttons, more, wait_ms);
+			QVERIFY(!players->twins.Waiting());
+			two->SetButton(14, false);
+
+			const size_t asked = f.link->seat_requests().size();
+			two.reset();
+			QTRY_COMPARE(session.controllers.size(), 2);
+			QCOMPARE(players->GetSeats()[1].toMap()["state"].toString(), "ready");
+			QCOMPARE(session.playing, QSet<int>({one.Id()}));
+			copy.SetButton(1, true);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons & CHIAKI_CONTROLLER_BUTTON_MOON, wait_ms);
+			QCOMPARE(Last(f, 0).buttons, 0u);
+			QCOMPARE(f.link->seat_requests().size(), asked);
+			QCOMPARE(copy.player, 1);
+		}
+
+		// Options on it, as long as the list is open, but not on the one that opened it
+		void OptionsChoosesFromTheList()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x09cc), three(0x054c, 0x0ce6);
+			if(!three.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two, &three}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			session.BlockInput(true);
+			const auto holds = [&](const VirtualPad &pad) { return session.controllers[pad.Id()]->GetState().state().buttons != 0; };
+			one.SetButton(0, true);
+			QTRY_VERIFY(holds(one));
+			players->SetPicking(1);
+			one.SetButton(0, false);
+			QTRY_VERIFY(!holds(one));
+			one.SetButton(6, true);
+			QTRY_VERIFY(holds(one));
+			QVERIFY(!players->claims.Waiting());
+			one.SetButton(6, false);
+			QTRY_VERIFY(!holds(one));
+			QTest::qWait(MirroredClaims::window_us / 1000 + 20);
+			QCOMPARE(players->GetPicking(), 1);
+
+			two.SetButton(6, true);
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetChoosingSeat(), 1, wait_ms);
+			QCOMPARE(players->GetPicking(), -1);
+			QCOMPARE(session.playing, QSet<int>({one.Id(), three.Id()}));
+			players->chooseAccount(1, "9");
+			QCOMPARE(players->GetPicking(), -1);
+			// Another player's stays theirs
+			players->SetPicking(2);
+			QCOMPARE(players->GetPicking(), 2);
+			two.SetButton(6, false);
+			QTRY_VERIFY(!holds(two));
+			players->SetPicking(-1);
+			players->SetPicking(2);
+			two.SetButton(6, true);
+			QTRY_VERIFY(holds(two));
+			QVERIFY(!players->claims.Waiting());
+		}
+
+		// Nor the one that opened it a second time
+		void ACopyOfTheOneThatOpenedTheListIsNotChosen()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x09cc), copy(0x054c, 0x09cc);
+			if(!copy.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &copy}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			session.BlockInput(true);
+			const auto holds = [&](const VirtualPad &pad) { return session.controllers[pad.Id()]->GetState().state().buttons != 0; };
+			one.SetButton(0, true);
+			QTRY_VERIFY(holds(one));
+			players->SetPicking(1);
+			const auto both = [&](int button, bool down) {
+				one.SetButton(button, down);
+				copy.SetButton(button, down);
+				return QTest::qWaitFor([&] { return holds(one) == down && holds(copy) == down; }, wait_ms);
+			};
+			QVERIFY(both(0, true) && both(0, false) && both(6, true));
+			QTest::qWait(MirroredClaims::window_us / 1000 + 20);
+			QCOMPARE(players->GetPicking(), 1);
+		}
+
+		void SettingsApplyDuringTheStream()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x0ce6), two(0x054c, 0x0ce6);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			const auto first = controllers::SeatNumber::first(), seat = *controllers::SeatNumber::create(1);
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			const auto save = [&](const char *key, const QVariant &value) {
+				f.settings->SetControllerPreference("0x054c:0x0ce6", key, value);
+				session.SetControllerPreferences(f.settings->GetAllControllerPreferences());
+			};
+			// With something after it that always arrives
+			const auto effect = [&](int color) {
+				f.link->then([=](ScriptedLink &link) {
+					controllers::TriggerEffects effects;
+					effects.left.mode = effects.right.mode = 0x21;
+					link.feed_back({first, effects});
+					link.feed_back({seat, effects});
+					link.feed_back({seat, controllers::Lightbar{{0, 0, static_cast<uint8_t>(color)}}});
+				});
+				return QTest::qWaitFor([&] { return two.led == color; }, wait_ms);
+			};
+			QVERIFY(effect(1));
+			QTRY_COMPARE(one.trigger, 0x21);
+			QCOMPARE(two.trigger, 0x21);
+			save("trigger_strength", static_cast<int>(TriggerStrength::Off));
+			QCOMPARE(one.trigger, 0x05);
+			QCOMPARE(two.trigger, 0x05);
+			QVERIFY(effect(2));
+			QCOMPARE(two.trigger, 0x05);
+			// The same as the console has it
+			save("trigger_strength", static_cast<int>(TriggerStrength::Strong));
+			session.GetPlayers()->SetTriggersOn(false);
+			QVERIFY(effect(3));
+			QCOMPARE(two.trigger, 0x05);
+
+			two.SetAxis(0, 12000);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).left_x > 8000, wait_ms);
+			save("dead_zone", 50);
+			two.SetButton(0, true);
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 1).buttons, wait_ms);
+			QCOMPARE(Last(f, 1).left_x, 0);
+		}
+
+		void ASeatKeepsItsTiltWithAnotherController()
+		{
+			Fixture f;
+			VirtualPad one(0x045e, 0x0b13), two(0x054c, 0x09cc), three(0x054c, 0x0ce6);
+			if(!three.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two, &three}));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			StreamPlayers *players = session.GetPlayers();
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			Controller *before = session.controllers[two.Id()], *after = session.controllers[three.Id()];
+			f.link->then([](ScriptedLink &link) { link.feed_back({*controllers::SeatNumber::create(1), controllers::MotionSettings{.tilt_correction = 0}}); });
+			QTRY_VERIFY_WITH_TIMEOUT(!before->CorrectsTilt(), wait_ms);
+			players->chooseController(1, three.Id());
+			QCOMPARE(players->couch.Routed(1), three.Id());
+			QVERIFY(!after->CorrectsTilt() && before->CorrectsTilt());
+			// The next player starts anew
+			players->leave(1);
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			QVERIFY(before->CorrectsTilt());
+		}
+
 		void OneControllerTwiceAsksForOneSeat()
 		{
 			Fixture f;
@@ -1979,12 +2379,15 @@ class StreamSessionTest : public QObject
 			VirtualPad three(0x054c, 0x09cc), copy(0x054c, 0x09cc);
 			QTRY_COMPARE(session.controllers.size(), 4);
 			// Options
+			int asked = -1;
+			connect(players, &StreamPlayers::Changed, this, [&] { asked = players->GetNewController(); });
 			three.SetButton(6, true);
 			copy.SetButton(6, true);
 			QTRY_COMPARE_WITH_TIMEOUT(players->GetChoosingSeat(), 2, wait_ms);
 			QCOMPARE(players->GetSeats()[3].toMap()["state"].toString(), "open");
 			QCOMPARE(session.playing, QSet<int>({one.Id()}));
 			QCOMPARE(players->GetNewController(), -1);
+			QCOMPARE(asked, -1);
 		}
 
 		// The right stick stands in for a gyro and a touchpad for every player, also while it is held still

@@ -216,19 +216,17 @@ void CouchSeats::Settle()
 		FindPlayerOneAController();
 }
 
-// The next one nobody uses: better of the kind they chose, then one that isn't kept for someone, and only then one
-// that someone is asked about
+// The next one nobody uses: better one that isn't kept for someone, then one that nobody is asked about, then one of the
+// kind they chose
 void CouchSeats::FindPlayerOneAController()
 {
 	const auto rank = [this](const CouchPad &pad) {
 		if(!aside.contains(pad.id) || copies.contains(pad.id))
-			return 4;
-		if(asking.contains(pad.id))
-			return 3;
-		return !player_one_key.isEmpty() && pad.key == player_one_key ? 0 : Reserved(pad.id) ? 2 : 1;
+			return 8;
+		return (Reserved(pad.id) ? 4 : 0) + (asking.contains(pad.id) ? 2 : 0) + (pad.key == player_one_key ? 0 : 1);
 	};
 	const auto best = std::ranges::min_element(pads, {}, rank);
-	if(best == pads.end() || rank(*best) == 4)
+	if(best == pads.end() || rank(*best) == 8)
 		return;
 	aside.remove(best->id);
 	asking.removeAll(best->id);
@@ -257,14 +255,14 @@ void CouchSeats::SetReservedAside()
 	}
 }
 
-CouchOutcome CouchSeats::SetCopies(const QSet<int> &devices)
+CouchOutcome CouchSeats::SetCopies(const QMap<int, int> &devices)
 {
 	if(devices == copies)
 		return {};
 	return Tracked([&] {
 		copies = devices;
-		for(const int device : devices)
-			asking.removeAll(device);
+		for(auto copy = devices.keyBegin(); copy != devices.keyEnd(); ++copy)
+			asking.removeAll(*copy);
 		return CouchOutcome();
 	});
 }
@@ -297,6 +295,15 @@ CouchOutcome CouchSeats::Update(const QList<CouchPad> &next)
 		{
 			if(seats[seat].state == State::Open || seats[seat].device != pad.id)
 				continue;
+			const auto copy = std::ranges::find_if(next, [&](const CouchPad &other) { return copies.value(other.id, nobody) == pad.id; });
+			if(copy != next.end())
+			{
+				seats[seat].device = copy->id;
+				copies.remove(copy->id);
+				aside.remove(copy->id);
+				player_one.remove(copy->id);
+				continue;
+			}
 			outcome.Add(Leave(seat));
 			// Says why, not only that they left
 			outcome.notices.removeIf([seat](const CouchNotice &notice) { return notice.seat == seat && notice.kind == CouchNotice::Kind::Left; });
@@ -352,6 +359,16 @@ CouchOutcome CouchSeats::AnswerNotNow()
 		return {};
 	return Tracked([&] {
 		asking.removeFirst();
+		return CouchOutcome();
+	});
+}
+
+CouchOutcome CouchSeats::DontAsk(int device)
+{
+	if(!asking.contains(device))
+		return {};
+	return Tracked([&] {
+		asking.removeAll(device);
 		return CouchOutcome();
 	});
 }
@@ -696,18 +713,19 @@ CouchOutcome CouchSeats::ConnectionBack()
 	});
 }
 
-void ControllerTwins::Changed(int device, const QString &key, uint32_t buttons, uint64_t now_us)
+void ControllerTwins::Changed(int device, const QString &key, uint32_t has, uint32_t buttons, uint64_t now_us)
 {
 	Tick(now_us);
 	// What it held when it came isn't a press
 	const uint32_t pressed = devices.contains(device) ? buttons & ~devices[device].buttons : 0;
-	devices[device] = {key, buttons};
+	devices[device] = {key, has, buttons};
 	for(auto other = devices.cbegin(); pressed && other != devices.cend(); ++other)
 	{
 		if(other.key() == device || other->key != key)
 			continue;
 		Pair &pair = pairs[Of(device, other.key())];
-		for(uint32_t left = pressed; left && !pair.distinct; left &= left - 1)
+		bool matched = false;
+		for(uint32_t left = pressed & other->has; left && !pair.distinct; left &= left - 1)
 		{
 			const uint32_t button = left & ~(left - 1);
 			const auto same = std::ranges::find_if(pair.open, [=](const Press &press) { return press.device != device && press.button == button; });
@@ -716,9 +734,10 @@ void ControllerTwins::Changed(int device, const QString &key, uint32_t buttons, 
 				pair.open.append({device, button, now_us});
 				continue;
 			}
+			matched = matched || now_us <= same->at + same_us;
 			pair.open.erase(same);
-			pair.matched = true;
 		}
+		pair.matched += matched;
 	}
 }
 
@@ -744,10 +763,10 @@ bool ControllerTwins::Waiting() const
 	return std::ranges::any_of(pairs, [](const Pair &pair) { return !pair.open.isEmpty(); });
 }
 
-bool ControllerTwins::Twins(int one, int other) const
+int ControllerTwins::Matched(int one, int other) const
 {
 	const Pair pair = pairs.value(Of(one, other));
-	return pair.matched && !pair.distinct;
+	return pair.distinct ? 0 : pair.matched;
 }
 
 void MirroredClaims::SeatedPressed(uint64_t now_us)

@@ -23,7 +23,7 @@ class QmlLogsTest : public QObject
 			const uint8_t bytes[6] = {static_cast<uint8_t>(number), 1, 2, 3, 4, 5};
 			settings.AddRegisteredHost(RegisteredHost(CHIAKI_TARGET_PS5_1, HostMAC(bytes), console, QByteArray(16, 'a' + number), QByteArray(16, 'k' + number),
 				2, 0, QString(), QString()));
-			settings.SetPsnOnlineId(online_id);
+			settings.SignedIn({.id = 9, .name = online_id, .refresh_token = "refresh"});
 			settings.SetControllerPreference("0x054c:0x0ce6", "nickname", "Grandma");
 		}
 

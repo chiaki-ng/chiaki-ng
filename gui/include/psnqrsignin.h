@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QFuture>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 class CoreLibrary;
@@ -62,4 +63,5 @@ private:
     // Numbers each sign-in, so news from one that was cancelled or replaced is dropped
     quint64 current_run = 0;
     QFuture<void> running;
+    QPointer<CoreLibrary> library;
 };

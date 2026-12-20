@@ -9,6 +9,8 @@ WaitingView {
     title: failed ? qsTr("Couldn't wake the console") : qsTr("Waking your console")
     text: qsTr("Waiting for it to answer")
     canCancel: false
+    // A sign-in that is needed waits until the stream is over, which would take the screen from it
+    readonly property bool waitsForConsole: true
     // The session that was waiting has ended while something lay over this
     property bool ended: false
     onCancelled: {
@@ -23,7 +25,7 @@ WaitingView {
         onTriggered: view.canCancel = true
     }
 
-    // A sign-in asked for meanwhile lies over this
+    // Something else can have been over this
     StackView.onActivated: {
         if (ended)
             root.showMainView();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "accountchanges.h"
 #include "signinrenewal.h"
 #include "streamlifecycle.h"
 #include "streamsession.h"
@@ -15,7 +16,6 @@
 #include "qmlcontroller.h"
 #include "qmlsettings.h"
 #include "psnqrsignin.h"
-#include "afterleaving.h"
 #include "partyvoice.h"
 #include "psnsocial.h"
 
@@ -121,6 +121,9 @@ class QmlBackend : public QObject
     Q_PROPERTY(PsnSocial *social READ socialObject CONSTANT)
     // The signed-in account: avatar, plus and tier, as far as they are known
     Q_PROPERTY(QVariantMap accountDetails READ accountDetails NOTIFY accountDetailsChanged)
+    // The accounts of this profile in the order they were added: id, name, hasOnlineId, picture, inUse and state,
+    // which is signedIn, idOnly or expired. Without an online ID the name is the one it got here.
+    Q_PROPERTY(QVariantList accounts READ accounts NOTIFY accountsChanged)
 
 public:
 
@@ -153,6 +156,7 @@ public:
     PartyVoiceChat *partyVoice() const { return party_voice.get(); }
     PsnSocial *socialObject() { return &social; }
     QVariantMap accountDetails() const { return account_details; }
+    QVariantList accounts() const;
     QList<QmlController*> qmlControllers() const;
 
     bool discoveryEnabled() const;
@@ -238,6 +242,8 @@ public:
     Q_INVOKABLE void streamConsole(const QString &mac, const QString &route = QString());
     // As streamConsole, for the command line: it goes before a console set to connect at launch
     void launchConsole(const HostMAC &mac, const LaunchOptions &options);
+    // For the console set to connect at launch, when nothing else was asked for
+    void useAccountOfSetConsole();
     // A chiaki-ng:// link from outside: checked here, then asked about by streamLinkRequested
     void openLink(const QString &text);
     Q_INVOKABLE void stopSession(bool sleep);
@@ -277,8 +283,8 @@ public:
     Q_INVOKABLE void controllerMappingQuit();
     Q_INVOKABLE void controllerMappingApply();
     Q_INVOKABLE void autoRegister();
-    // Starts signing in to PSN with a QR code, shown through qrSignIn
-    Q_INVOKABLE void startQrSignIn();
+    // Starts signing in to PSN with a QR code, shown through qrSignIn; adding when it is for another account
+    Q_INVOKABLE void startQrSignIn(bool adding = false);
     // Finds out how open this network is, answered by natTypeChecked
     Q_INVOKABLE void checkNatType();
     // The Takion versions a console of this generation can stream with, newest last, and which the core uses
@@ -304,8 +310,17 @@ public:
     Q_INVOKABLE void movePartyVoice(const QString &mac);
     // The invitations were seen, so the badge counts only ones that arrive later
     Q_INVOKABLE void markInvitationsSeen();
-    // Signs out of PSN: the core drops the account, and its games, trophies and invitations go with it
+    // Signs the account in use out: the core drops it, and its games, trophies and invitations go with it
     Q_INVOKABLE void signOut();
+    Q_INVOKABLE void signOutAccount(const QString &id);
+    // Changes to another account of this profile; false with an error shown while something needs the one in use
+    Q_INVOKABLE bool useAccount(const QString &id);
+    // The answer to otherAccountRequested: changes to the account and streams from the console
+    Q_INVOKABLE void playWithAccount(const QString &id, const QString &console);
+    // An account that only registers consoles with a PIN and never signs in
+    Q_INVOKABLE bool addAccountById(const QString &id, const QString &name);
+    // What an account without a known online ID is called here; empty takes the name away
+    Q_INVOKABLE void nameAccount(const QString &id, const QString &name);
     // The account's trophy summary and titles, answered by trophiesLoaded
     Q_INVOKABLE void loadTrophies();
     // One title's trophies, by its index in the last trophiesLoaded, answered by titleTrophiesLoaded
@@ -338,6 +353,11 @@ signals:
     void hiddenHostsChanged();
     void psnTokenChanged();
     void psnCredsExpired();
+    void accountsChanged();
+    // CoreLibrary::PsnUser() is another one now, or none. What was asked for the one before is dropped already.
+    void accountInUseChanged();
+    // The account in use isn't paired with this console, and the one with this id is
+    void otherAccountRequested(const QString &accountId, const QString &accountName, const QString &mac, const QString &name, const QString &host, bool ps5, const QString &duid);
     void autoConnectChanged();
     void wakeupStartInitiated();
     // Nothing needs the window as the stream had it any more
@@ -404,16 +424,16 @@ private:
     void updateDiscoveryHosts();
     void updatePsnHosts();
     void updatePsnHostsThread(CoreLibrary *library, quint64 run, libchiaking::platform::StopToken stop);
-    void accountSignedIn();
     void forgetAccount();
     // Opens the profile that the settings name now
     void openProfile();
-    // Does this once the voice chat has left, which is at once without one. It belongs to the account that is
-    // signed in until then
-    void onceVoiceLeft(std::function<void()> then);
-    // Only while that account is still the one signed in
-    void signOutNow(const QString &account);
     void joinOnConsole(const QString &key, bool party, const QString &mac);
+    void followAccounts();
+    void tellSignInChanged();
+    // What needs the account in use right now, or nothing; the sign-in that is done itself doesn't count
+    AccountChanges::Busy accountBusy() const;
+    AccountChanges *account_changes = nullptr;
+    QList<AccountWork> accountWork();
     void stopPsnHostsUpdate();
     void listAccountConsolesThread(CoreLibrary *library, bool ps5, quint64 run, libchiaking::platform::StopToken stop);
     void stopAccountConsolesListing();
@@ -449,11 +469,11 @@ private:
     std::unique_ptr<CoreLibrary> core;
     std::shared_ptr<SharedSound> shared_sound = std::make_shared<SharedSound>();
     std::unique_ptr<PartyVoiceChat> party_voice;
-    AfterLeaving after_leaving;
+    // Once the voice chat has left
+    bool opens_profile = false;
     // After the core, which its calls run on
     PsnSocial social;
     void updateSocial();
-    void leaveSocial();
     // Friends are invited to the party whose voice chat runs here
     void followParty();
     void connectAlerts();
@@ -475,11 +495,15 @@ private:
     // Streams again after sleep, once the network is back when that is needed
     void resumeStream();
     // Asks PlayStation for a new sign-in and saves it; false when nobody is signed in
-    bool renewSignIn(const SignInRenewal::Answer &answer);
+    bool renewSignIn(quint64 account, const SignInRenewal::Answer &answer);
     void renewalFailed(const QString &title);
     // Why the last renewal failed
     bool sign_in_expired = false;
-    SignInRenewal sign_in_renewal{[this](const SignInRenewal::Answer &answer) { return renewSignIn(answer); }};
+    // Whose sign-in a stream waits for, or 0 for the account in use
+    quint64 renewed_account = 0;
+    SignInRenewal sign_in_renewal{[this](const SignInRenewal::Answer &answer) {
+        return renewSignIn(renewed_account ? renewed_account : settings->Accounts().InUse(), answer);
+    }};
     bool canRestart() const;
     void endForRestart();
     void resumeFailed();

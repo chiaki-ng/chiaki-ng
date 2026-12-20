@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QLoggingCategory>
 #include <QMetaObject>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QThread>
 #include <QTimer>
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <optional>
 
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
@@ -62,7 +64,7 @@ class SettingsRecords final : public CoreRecords
 				consoles = unsaved_consoles;
 			}
 			const QList<ManualHost> manual_hosts = settings->GetManualHosts();
-			for(const RegisteredHost &host : settings->GetRegisteredHosts())
+			for(const RegisteredHost &host : settings->GetAllPairings())
 			{
 				StoredConsole console;
 				const HostMAC &mac = host.GetServerMAC();
@@ -93,15 +95,32 @@ class SettingsRecords final : public CoreRecords
 			OnSettingsThread([settings = settings, console] {
 				const HostMAC mac(reinterpret_cast<const uint8_t *>(console.mac.constData()));
 				// A sighting queued before the user deleted the host must not bring it back
-				if(!console.new_pairing && !settings->GetRegisteredHostRegistered(mac))
-					return;
 				RegisteredHost host(static_cast<ChiakiTarget>(console.target), mac,
 					console.nickname, console.regist_key, console.rp_key, console.rp_key_type,
 					console.account, console.device_uid, console.address);
-				if(settings->GetRegisteredHostRegistered(mac))
+				if(!console.new_pairing)
+				{
+					if(settings->ChangePairing(host, [&host](RegisteredHost &saved) {
+						host.KeepAppFields(saved);
+						saved = host;
+					}))
+						settings->SetConsoleRenamed(mac, console.renamed);
+					return;
+				}
+				// The login PIN is that of an account, so another one's isn't taken over while both are held
+				if(const auto known = settings->GetPairing(mac, console.account))
+					host.KeepAppFields(*known);
+				else if(!settings->Accounts().HasOthers() && settings->GetRegisteredHostRegistered(mac))
 					host.KeepAppFields(settings->GetRegisteredHost(mac));
 				settings->SetConsoleRenamed(mac, console.renamed);
 				settings->AddRegisteredHost(host);
+			});
+		}
+
+		void RemovePairing(const QByteArray &mac, quint64 account) override
+		{
+			OnSettingsThread([settings = settings, mac, account] {
+				settings->RemovePairing(HostMAC(reinterpret_cast<const uint8_t *>(mac.constData())), account);
 			});
 		}
 
@@ -116,7 +135,7 @@ class SettingsRecords final : public CoreRecords
 		{
 			QMap<quint64, QString> users = settings->GetHomeUsers();
 			users.insert(DefaultAccount(), users.value(DefaultAccount(), unnamed_user_name));
-			for(const RegisteredHost &host : settings->GetRegisteredHosts())
+			for(const RegisteredHost &host : settings->GetAllPairings())
 			{
 				if(host.GetAccountId() && !users.contains(host.GetAccountId()))
 					users.insert(host.GetAccountId(), unnamed_user_name);
@@ -145,73 +164,80 @@ class SettingsRecords final : public CoreRecords
 
 		quint64 PlaceholderAccount() override { return unnamed_account; }
 
-		std::optional<StoredSignIn> LoadSignIn() override
+		QList<StoredSignIn> LoadSignIns() override
 		{
-			const QString refresh_token = settings->GetPsnRefreshToken();
-			const auto account = AccountId::from_base64(settings->GetPsnAccountId().toStdString());
-			if(refresh_token.isEmpty() || !account || !account->value())
-				return std::nullopt;
-			StoredSignIn sign_in;
-			sign_in.account = account->value();
-			sign_in.online_id = settings->GetPsnOnlineId();
-			if(sign_in.online_id.isEmpty())
-				sign_in.online_id = unnamed_user_name;
-			sign_in.token = settings->GetPsnAuthToken();
-			const QDateTime expiry = QDateTime::fromString(settings->GetPsnAuthTokenExpiry(), settings->GetTimeFormat());
-			sign_in.token_expires_ms = expiry.isValid() ? expiry.toMSecsSinceEpoch() : 0;
-			sign_in.refresh_token = refresh_token;
-			sign_in.device_id = settings->GetPsnDeviceId();
-			if(settings->GetPsnAppAccount() == sign_in.account)
-			{
-				sign_in.app_token = settings->GetPsnAppToken();
-				sign_in.app_token_expires_ms = settings->GetPsnAppTokenExpiry();
-				sign_in.app_refresh_token = settings->GetPsnAppRefreshToken();
-			}
-			return sign_in;
+			QList<StoredSignIn> sign_ins;
+			for(const SavedAccount &account : settings->Accounts().All())
+				if(account.HasSignIn())
+					sign_ins.append(StoredOf(account));
+			return sign_ins;
 		}
 
 		void SaveSignIn(const StoredSignIn &sign_in) override
 		{
+			StoredSignIn base;
+			// Without it there is nothing to keep, as when the account is signed out while the core saves
+			if(sign_in.refresh_token.isEmpty())
+				return;
+			const bool signs_in = sign_in_here.has_value();
+			const int run = sign_in_here.value_or(0);
 			{
+				const std::lock_guard lock(sign_ins_mutex);
 				// Settings keeps whole seconds, and this has to match what it reads back
 				StoredSignIn known = sign_in;
 				known.token_expires_ms -= known.token_expires_ms % 1000;
-				const std::lock_guard lock(known_sign_in_mutex);
-				known_sign_in = known;
+				base = known_sign_ins.value(sign_in.account);
+				known_sign_ins.insert(sign_in.account, known);
 			}
-			OnSettingsThread([settings = settings, signed_out = signed_out, sign_in] {
-				// A renewal that was on its way while the user signed out
-				if(signed_out->load())
-					return;
-				const QString expiry = QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(settings->GetTimeFormat());
-				settings->SetPsnDeviceId(sign_in.device_id);
-				settings->SetPsnAppAccess(sign_in.account, sign_in.app_token, sign_in.app_token_expires_ms, sign_in.app_refresh_token);
-				settings->SetPsnAuthToken(sign_in.token);
-				settings->SetPsnRefreshToken(sign_in.refresh_token);
-				settings->SetPsnAuthTokenExpiry(expiry);
-				// The first sign-in. With another account these belong to whoever signs in, who says so afterwards
-				if(settings->GetPsnAccountId().isEmpty())
+			OnSettingsThread([settings = settings, sign_in_run = sign_in_run, base, sign_in, signs_in, run] {
+				const auto merged = [&](const SavedAccount &current) {
+					const SavedAccount before = current.HasSignIn() ? SavedOf(base, settings->GetTimeFormat()) : SavedAccount();
+					return MergedSignIn(before, SavedOf(sign_in, settings->GetTimeFormat()), current);
+				};
+				bool saved = false;
+				if(!signs_in)
+					saved = settings->ChangeAccount(sign_in.account, [&](SavedAccount &held) {
+						if(!held.HasSignIn())
+							return false;
+						held = merged(held);
+						return true;
+					});
+				else if(run == sign_in_run->load())
 				{
-					settings->SetPsnOnlineId(sign_in.online_id);
-					settings->SetPsnAccountId(QByteArray(reinterpret_cast<const char *>(AccountId{sign_in.account}.bytes().data()), sizeof(quint64)).toBase64());
+					settings->AddAccount(merged(settings->Accounts().Find(sign_in.account).value_or(SavedAccount{.id = sign_in.account})));
+					saved = true;
 				}
+				// A renewal that was on its way while its account was signed out, or a sign-in that was cancelled
+				if(!saved)
+					// For the core to forget it as well
+					emit settings->PsnSignInUpdated();
 			});
 		}
 
-		// After signing out nothing the core still saves counts, until somebody signs in
-		void SetSignedOut(bool signed_out) { this->signed_out->store(signed_out); }
-
-		// What the core last had of the sign-in, to tell its own saves from a new login
-		std::optional<StoredSignIn> KnownSignIn()
+		void SignIn(const std::function<void()> &sign_in)
 		{
-			const std::lock_guard lock(known_sign_in_mutex);
-			return known_sign_in;
+			sign_in_here = sign_in_run->load();
+			sign_in();
+			sign_in_here.reset();
 		}
 
-		void NoteSignIn(std::optional<StoredSignIn> sign_in)
+		void CancelSignIn() { sign_in_run->fetch_add(1); }
+
+		bool HasAppAccess(const SavedAccount &account) const { return StoredOf(account).HasAppAccess(); }
+
+		// What the core last had of each sign-in, to tell its own saves from a new login
+		QMap<quint64, StoredSignIn> KnownSignIns()
 		{
-			const std::lock_guard lock(known_sign_in_mutex);
-			known_sign_in = std::move(sign_in);
+			const std::lock_guard lock(sign_ins_mutex);
+			return known_sign_ins;
+		}
+
+		void NoteSignIns(const QList<StoredSignIn> &sign_ins)
+		{
+			const std::lock_guard lock(sign_ins_mutex);
+			known_sign_ins.clear();
+			for(const StoredSignIn &sign_in : sign_ins)
+				known_sign_ins.insert(sign_in.account, sign_in);
 		}
 
 		// Keeps a console for as long as the app runs without saving it
@@ -231,6 +257,20 @@ class SettingsRecords final : public CoreRecords
 		bool SavesPending() const { return pending_saves->load() > 0; }
 
 	private:
+		StoredSignIn StoredOf(const SavedAccount &account) const
+		{
+			const QDateTime expiry = QDateTime::fromString(account.token_expiry, settings->GetTimeFormat());
+			return {account.id, account.name.isEmpty() ? unnamed_user_name : account.name, account.token, expiry.isValid() ? expiry.toMSecsSinceEpoch() : 0,
+				account.refresh_token, account.device_id, account.app_token, account.app_token_expiry, account.app_refresh_token};
+		}
+
+		static SavedAccount SavedOf(const StoredSignIn &sign_in, const QString &time_format)
+		{
+			return {sign_in.account, sign_in.online_id == unnamed_user_name ? QString() : sign_in.online_id, sign_in.token,
+				QDateTime::fromMSecsSinceEpoch(sign_in.token_expires_ms).toString(time_format), sign_in.refresh_token, sign_in.device_id,
+				sign_in.app_token, sign_in.app_token_expires_ms, sign_in.app_refresh_token};
+		}
+
 		template <class Change>
 		void OnSettingsThread(Change change)
 		{
@@ -250,9 +290,11 @@ class SettingsRecords final : public CoreRecords
 		Settings *settings;
 		std::mutex unsaved_consoles_mutex;
 		QList<StoredConsole> unsaved_consoles;
-		std::mutex known_sign_in_mutex;
-		std::optional<StoredSignIn> known_sign_in;
-		std::shared_ptr<std::atomic<bool>> signed_out = std::make_shared<std::atomic<bool>>(false);
+		std::mutex sign_ins_mutex;
+		QMap<quint64, StoredSignIn> known_sign_ins;
+		// Which sign-in this thread is in the middle of. Threads are used again, so it ends with the sign-in.
+		static inline thread_local std::optional<int> sign_in_here;
+		std::shared_ptr<std::atomic<int>> sign_in_run = std::make_shared<std::atomic<int>>(0);
 		std::shared_ptr<std::atomic<int>> pending_saves = std::make_shared<std::atomic<int>>(0);
 };
 
@@ -274,7 +316,9 @@ CoreLibrary::CoreLibrary(Settings *settings, QObject *parent, const QString &rec
 	}
 	chiaki.emplace(std::move(opened.value()));
 
-	records->NoteSignIn(records->LoadSignIn());
+	account_in_use = settings->Accounts().InUse();
+	consoles_follow = records->DefaultAccount();
+	records->NoteSignIns(records->LoadSignIns());
 	const auto users = chiaki->users().welcome_back();
 	if(!users)
 		qCCritical(chiakiGui) << "The core could not read saved users";
@@ -289,6 +333,13 @@ CoreLibrary::CoreLibrary(Settings *settings, QObject *parent, const QString &rec
 
 	connect(settings, &Settings::RegisteredHostsUpdated, this, &CoreLibrary::SyncWithSettings, Qt::QueuedConnection);
 	connect(settings, &Settings::PsnSignInUpdated, this, &CoreLibrary::ReloadSignIn, Qt::QueuedConnection);
+	connect(settings, &Settings::AccountInUseChanged, this, [this] {
+		account_in_use = this->settings->Accounts().InUse();
+		TellOfUser();
+	});
+
+	told_account = account_in_use;
+	told_user = PsnUser();
 
 	auto *log_timer = new QTimer(this);
 	connect(log_timer, &QTimer::timeout, this, &CoreLibrary::DrainLog);
@@ -335,7 +386,7 @@ void CoreLibrary::DrainLog()
 
 std::shared_ptr<consoles::Console> CoreLibrary::FindConsoleByKey(const QByteArray &regist_key)
 {
-	for(const RegisteredHost &registered : settings->GetRegisteredHosts())
+	for(const RegisteredHost &registered : settings->GetAllPairings())
 	{
 		if(registered.GetRPRegistKey() == regist_key)
 			return FindConsole(registered.GetServerMAC());
@@ -404,36 +455,47 @@ std::shared_ptr<consoles::Console> CoreLibrary::ConsoleWithKeys(const QByteArray
 
 std::shared_ptr<users::PsUser> CoreLibrary::PsnAppUser()
 {
-	const auto sign_in = records->LoadSignIn();
-	return sign_in && sign_in->HasAppAccess() ? PsnUser() : nullptr;
+	const auto account = settings->Accounts().Find(settings->Accounts().InUse());
+	return account && account->HasSignIn() && records->HasAppAccess(*account) ? PsnUser() : nullptr;
 }
 
 std::shared_ptr<users::PsUser> CoreLibrary::PsnUser()
 {
-	if(!IsOpen())
+	return PsnUserOf(account_in_use);
+}
+
+std::shared_ptr<users::PsUser> CoreLibrary::PsnUserOf(quint64 account)
+{
+	if(!IsOpen() || !account)
 		return nullptr;
-	for(auto &user : chiaki->users().everyone())
-	{
-		if(user->has_psn_account())
-			return user;
-	}
-	return nullptr;
+	const auto user = chiaki->users().find(AccountId{account});
+	return user && user->has_psn_account() ? user : nullptr;
 }
 
-void CoreLibrary::SignInStarts()
+void CoreLibrary::TellOfUser()
 {
-	records->SetSignedOut(false);
+	const auto user = PsnUser();
+	if(told_account == account_in_use && told_user.lock() == user)
+		return;
+	told_account = account_in_use;
+	told_user = user;
+	emit PsnUserChanged();
 }
 
-void CoreLibrary::SignOut()
+void CoreLibrary::SignIn(const std::function<void()> &sign_in)
 {
-	records->SetSignedOut(true);
-	settings->SetPsnRefreshToken(QString());
-	settings->SetPsnAuthToken(QString());
-	settings->SetPsnAuthTokenExpiry(QString());
-	settings->SetPsnAccountId(QString());
-	settings->SetPsnOnlineId(QString());
-	settings->ClearPsnAppAccess();
+	records->SignIn(sign_in);
+}
+
+void CoreLibrary::CancelSignIn()
+{
+	records->CancelSignIn();
+}
+
+void CoreLibrary::SignOut(quint64 account)
+{
+	// Without an ID there can still be a sign-in, which a released version saved
+	settings->RemoveAccount(account ? account : settings->Accounts().InUse());
 	ReloadSignIn();
 }
 
@@ -441,6 +503,9 @@ void CoreLibrary::ReloadSignIn()
 {
 	if(!IsOpen())
 		return;
+	account_in_use = settings->Accounts().InUse();
+	// Also while it waits, and when nothing is to be done
+	const auto tell = qScopeGuard([this] { TellOfUser(); });
 	// A running session is playing as this user, and a save on its way hasn't reached Settings, so
 	// come back once they are done
 	if(records->SavesPending() || chiaki->play().live())
@@ -457,25 +522,47 @@ void CoreLibrary::ReloadSignIn()
 	}
 	// Refused app access expires the whole account for the core, and playing over the internet with it.
 	// Remote Play has its own tokens, so carry on with those until the next QR code sign-in.
-	if(const auto user = PsnUser(); user && user->is_expired() && settings->GetPsnAppAccount())
+	for(const SavedAccount &account : settings->Accounts().All())
 	{
-		qCWarning(chiakiGui) << "PSN refused the saved app access, forgetting it";
-		settings->ClearPsnAppAccess();
+		const auto user = chiaki->users().find(AccountId{account.id});
+		if(!user || !user->has_psn_account() || !user->is_expired() || (account.app_token.isEmpty() && account.app_refresh_token.isEmpty()))
+			continue;
+		const StoredSignIn refused = records->KnownSignIns().value(account.id);
+		if(settings->ChangeAccount(account.id, [&refused](SavedAccount &held) {
+			// Another copy of the app can have newer access
+			if(held.app_token != refused.app_token || held.app_refresh_token != refused.app_refresh_token)
+				return false;
+			held.app_token.clear();
+			held.app_token_expiry = 0;
+			held.app_refresh_token.clear();
+			held.device_id.clear();
+			return true;
+		}))
+			qCWarning(chiakiGui) << "PSN refused the saved app access, forgetting it";
 	}
-	const auto signed_in = records->LoadSignIn();
-	const auto known = records->KnownSignIn();
-	if(signed_in == known)
-		return;
-	// Signing out only drops the core's user. The tokens are in Settings, for it to load again.
-	for(const auto &sign_in : {known, signed_in})
-	{
-		if(sign_in && !chiaki->users().sign_out(AccountId{sign_in->account}))
+	const auto signed_in = records->LoadSignIns();
+	auto known = records->KnownSignIns();
+	bool changed = false;
+	const auto forget = [&](quint64 account) {
+		// Signing out only drops the core's user. The tokens are in Settings, for it to load again.
+		changed = true;
+		if(!chiaki->users().sign_out(AccountId{account}))
 			qCWarning(chiakiGui) << "The core could not sign out";
+	};
+	for(const StoredSignIn &sign_in : signed_in)
+	{
+		const auto had = known.constFind(sign_in.account);
+		if(had == known.constEnd() || *had != sign_in)
+			forget(sign_in.account);
+		known.remove(sign_in.account);
 	}
-	records->NoteSignIn(signed_in);
-	// Signed in without the core, through the web page
-	if(signed_in)
-		records->SetSignedOut(false);
+	for(const StoredSignIn &gone : std::as_const(known))
+		forget(gone.account);
+	// A home user's ID can be the one in use, and consoles without an account follow it
+	const quint64 consoles_of = std::exchange(consoles_follow, records->DefaultAccount());
+	if(!changed && consoles_of == consoles_follow)
+		return;
+	records->NoteSignIns(signed_in);
 	if(!chiaki->users().welcome_back())
 		qCCritical(chiakiGui) << "The core could not read saved users";
 	// Hosts with no recorded account follow the profile's account
@@ -505,10 +592,13 @@ std::shared_ptr<consoles::Console> CoreLibrary::FindConsole(const HostMAC &mac)
 	return id ? chiaki->consoles().find(*id) : nullptr;
 }
 
-std::shared_ptr<users::PsUser> CoreLibrary::PlayerOf(const consoles::Console &console)
+std::shared_ptr<users::PsUser> CoreLibrary::PlayerOf(const consoles::Console &console, quint64 account)
 {
 	if(!IsOpen())
 		return nullptr;
+	for(const quint64 wanted : {account, account_in_use.load()})
+		if(auto user = wanted ? chiaki->users().find(AccountId{wanted}) : nullptr; user && console.is_paired_with(*user))
+			return user;
 	for(const AccountId account : console.paired_accounts())
 	{
 		if(auto user = chiaki->users().find(account))
@@ -525,7 +615,7 @@ void CoreLibrary::SyncWithSettings()
 	for(const auto &console : chiaki->consoles().everything())
 	{
 		const HostMAC mac = MacOf(*console);
-		if(console->is_saved() && !settings->GetRegisteredHostRegistered(mac) && !records->IsUnsavedConsole(QByteArray(reinterpret_cast<const char *>(mac.GetMAC()), 6)) && !chiaki->consoles().forget(*console))
+		if(console->is_saved() && !settings->IsConsoleKnown(mac) && !records->IsUnsavedConsole(QByteArray(reinterpret_cast<const char *>(mac.GetMAC()), 6)) && !chiaki->consoles().forget(*console))
 			qCWarning(chiakiGui) << "The core could not forget console" << mac.ToString();
 	}
 	if(!chiaki->consoles().remember_saved())

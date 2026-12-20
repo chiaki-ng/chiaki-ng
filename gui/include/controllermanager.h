@@ -36,7 +36,7 @@ class ControllerManager : public QObject
 		bool creating_controller_mapping;
 		bool joystick_allow_background_events;
 		bool is_app_active;
-		bool moved;
+		bool moved = false;
 		bool buttons_by_position = false;
 		uint8_t dualsense_intensity;
 
@@ -170,6 +170,8 @@ class Controller : public QObject
 		bool IsWired();
 		bool HasMotionSensors();
 		bool HasTouchpad();
+		// The buttons there are on it, as in its state
+		uint32_t GetButtons();
 		void resetMotionControls();
 		void CorrectTilt(bool enabled);
 		bool CorrectsTilt() const { return tilt_correction; }

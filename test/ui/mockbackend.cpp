@@ -50,10 +50,8 @@ void MockBackend::firstConsoleRests()
 // Nothing is signed in: the screens only look at whether these settings hold something
 void MockBackend::signInForTest()
 {
-	stored->SetPsnOnlineId("sample_player");
-	settings->setPsnRefreshToken("sample");
-	settings->setPsnAuthToken("sample");
-	settings->setPsnAccountId("c2FtcGxlIQ==");
+	stored->SignedIn({.id = SavedAccounts::IdOf("c2FtcGxlISE="), .name = "sample_player", .token = "sample", .token_expiry = "2030-01-01", .refresh_token = "sample"});
+	TellOfAccounts();
 	// The PS5s an invitation can be joined on
 	const uint8_t macs[][6] = {{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 1}, {0xaa, 0xbb, 0xcc, 0xdd, 0xee, 2}};
 	const char *names[] = {"Living Room PS5", "Bedroom PS5"};
@@ -285,6 +283,110 @@ void MockBackend::messageArrives()
 	social.Messages()->refresh();
 }
 
+void MockBackend::TellOfAccounts()
+{
+	emit settings->psnRefreshTokenChanged();
+	emit settings->psnAuthTokenChanged();
+	emit settings->psnAuthTokenExpiryChanged();
+	emit settings->psnAccountIdChanged();
+	emit accountsChanged();
+	emit accountInUseChanged();
+	emit psnTokenChanged();
+}
+
+void MockBackend::addAccountsForTest()
+{
+	const SavedAccount second{.id = 22, .name = "second_player", .token = "second", .token_expiry = "2030-01-01", .refresh_token = "second"};
+	const SavedAccount third{.id = 33, .name = "a_third_player_with_a_long_name", .token = "third", .token_expiry = "2030-01-01", .refresh_token = "third"};
+	stored->AddAccount(second);
+	stored->AddAccount(third);
+	stored->ExpireAccount(third.id, third.refresh_token);
+	TellOfAccounts();
+}
+
+void MockBackend::askForOtherAccount()
+{
+	hosts[3] = With(hosts[3], {{"otherAccount", true}});
+	emit hostsChanged();
+	emit otherAccountRequested(SavedAccounts::Base64Of(22), "second_player", "aabbccddee04", "PS5-448", "192.168.1.23", true, "");
+}
+
+QVariantList MockBackend::accounts() const
+{
+	QVariantList list;
+	for(const SavedAccount &account : stored->Accounts().All())
+	{
+		const AccountKind kind = stored->Accounts().KindOf(account.id);
+		list.append(QVariantMap{{"id", SavedAccounts::Base64Of(account.id)}, {"name", stored->Accounts().ShownName(account)}, {"hasOnlineId", !account.name.isEmpty()}, {"picture", stored->Accounts().Picture(account.id)},
+			{"inUse", account.id == stored->Accounts().InUse()},
+			{"state", kind == AccountKind::IdOnly ? "idOnly" : kind == AccountKind::Expired ? "expired" : "signedIn"}});
+	}
+	return list;
+}
+
+bool MockBackend::useAccount(const QString &id)
+{
+	const quint64 account = SavedAccounts::IdOf(id);
+	calls << QStringLiteral("useAccount(%1)").arg(account) << "useAccount";
+	if(!stored->UseAccount(account))
+		return false;
+	account_details.clear();
+	emit accountDetailsChanged();
+	TellOfAccounts();
+	if(stored->Accounts().KindOf(account) == AccountKind::Expired)
+		emit psnCredsExpired();
+	return true;
+}
+
+bool MockBackend::addAccountById(const QString &id, const QString &name)
+{
+	calls << QStringLiteral("addAccountById(%1,%2)").arg(id, name) << "addAccountById";
+	stored->AddAccountById(SavedAccounts::IdOf(id), name);
+	TellOfAccounts();
+	return true;
+}
+
+void MockBackend::nameAccount(const QString &id, const QString &name)
+{
+	calls << QStringLiteral("nameAccount(%1,%2)").arg(id, name) << "nameAccount";
+	stored->NameAccount(SavedAccounts::IdOf(id), name);
+	emit accountsChanged();
+}
+
+void MockBackend::expireForTest()
+{
+	stored->ExpireAccount(stored->Accounts().InUse(), stored->Accounts().Current().refresh_token);
+	TellOfAccounts();
+	emit psnCredsExpired();
+}
+
+// Somebody else signs in, or the one given, by the code or the browser, whichever is open
+void MockBackend::signInAsForTest(int account, const QString &online_id)
+{
+	const quint64 id = account ? account : SavedAccounts::IdOf("c2FtcGxlISE=");
+	SavedAccount signed_in = stored->Accounts().Find(id).value_or(SavedAccount{.id = id});
+	signed_in.token = signed_in.refresh_token = "new";
+	signed_in.token_expiry = "2030-01-01";
+	if(!online_id.isEmpty())
+		signed_in.name = online_id;
+	stored->SignedIn(signed_in);
+	TellOfAccounts();
+	if(browser_sign_in.isCallable())
+		browser_sign_in.call({"[I] Signed in", true, true, SavedAccounts::Base64Of(id)});
+	else
+		emit qr.signedIn(online_id, SavedAccounts::Base64Of(id));
+}
+
+void MockBackend::signOut()
+{
+	calls << "signOut";
+	// The screens for one account are looked at as they were
+	if(!stored->Accounts().HasOthers())
+		return;
+	stored->RemoveAccount(stored->Accounts().InUse());
+	TellOfAccounts();
+}
+
 void MockBackend::failRegistration()
 {
 	registration.call({"The console didn't accept the PIN.", false, true});
@@ -349,7 +451,7 @@ void MockBackend::showQrCode()
 // The page this came from is gone by the time its answer shows
 void MockBackend::finishQrSignIn()
 {
-	emit qr.signedIn("sample_player", "c2FtcGxlIQ==");
+	emit qr.signedIn("sample_player", "c2FtcGxlISE=");
 }
 
 void MockBackend::sendUglyError()
@@ -573,7 +675,8 @@ void MockBackend::StartSession(bool connected)
 	session->connected = connected;
 	session->players = new MockPlayers(&calls, stream_profile["ps5"].toBool(), session);
 	session->details = {QVariantMap{{"name", "round trip"}, {"value", "4.2 ms"}}, QVariantMap{{"name", "jitter"}, {"value", "0.8 ms"}}};
-	voice.voice.SetInStream(true);
+	if(!lifecycle.StreamsAgain())
+		voice.voice.NewStream();
 	emit sessionChanged(session);
 }
 
@@ -589,7 +692,6 @@ void MockBackend::EndSession(const QString &title, const QString &text)
 	emit window.loadingTransitionCompleteChanged();
 	session->deleteLater();
 	session = nullptr;
-	voice.voice.SetInStream(false);
 	social.Game()->SetGame({});
 	window.input_grabs = 0;
 	emit sessionChanged(nullptr);

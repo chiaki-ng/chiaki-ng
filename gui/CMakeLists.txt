@@ -54,6 +54,10 @@ set(SOURCE_FILES
 	src/sessionlog.cpp
 	include/settings.h
 	src/settings.cpp
+	include/savedaccounts.h
+	src/savedaccounts.cpp
+	include/accountchanges.h
+	src/accountchanges.cpp
 	include/host.h
 	src/host.cpp
 	res/resources.qrc
@@ -95,6 +99,7 @@ set(SOURCE_FILES
 	include/qmlbackend.h
 	src/qmlbackend.cpp
 	src/qmlbackendlibrary.cpp
+	src/qmlbackendaccounts.cpp
 	include/consolelist.h
 	src/consolelist.cpp
 	include/consolewait.h

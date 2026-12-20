@@ -108,14 +108,24 @@ StreamPlayers::StreamPlayers(const Setup &setup, QObject *parent)
 	claim_timer.setSingleShot(true);
 	claim_timer.setInterval(static_cast<int>(MirroredClaims::window_us / 1000) + 1);
 	connect(&claim_timer, &QTimer::timeout, this, [this] {
+		int claimed = -1;
 		for(const int id : claims.Release(chiaki_time_now_monotonic_us()))
 		{
-			if(!available || couch.Holder(id) != CouchSeats::nobody)
+			if(!available)
 				continue;
-			if(picking >= 0)
+			// One press of the same controller; another one can press again
+			if(claimed >= 0 && twins.Alike(id, claimed))
+			{
+				Apply(couch.DontAsk(id));
+				continue;
+			}
+			if(MayPick(id))
 				chooseController(picking, id);
-			else if(!blocked && couch.MayClaim(id))
+			else if(picking < 0 && !blocked && couch.MayClaim(id))
 				Apply(couch.Claim(id));
+			else
+				continue;
+			claimed = id;
 		}
 		if(claims.Waiting())
 			claim_timer.start();
@@ -130,7 +140,7 @@ void StreamPlayers::SetControllers(const QHash<int, Controller *> &next, const Q
 	std::ranges::sort(ids);
 	QList<CouchPad> pads;
 	for(const int id : std::as_const(ids))
-		twins.Changed(id, controllers[id]->GetVIDPIDString(), controllers[id]->GetState().state().buttons, chiaki_time_now_monotonic_us());
+		twins.Changed(id, controllers[id]->GetVIDPIDString(), controllers[id]->GetButtons(), controllers[id]->GetState().state().buttons, chiaki_time_now_monotonic_us());
 	for(const int id : std::as_const(ids))
 		pads.append(PadOf(id, controllers[id], nicknames.value(controllers[id]->GetVIDPIDString())));
 	const CouchOutcome outcome = couch.SetPads(pads);
@@ -282,7 +292,21 @@ void StreamPlayers::SetPicking(int seat)
 	if(next == picking)
 		return;
 	picking = next;
+	openers.clear();
+	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+		if(it.value()->GetState().state().buttons)
+			openers.insert(it.key());
 	emit Changed();
+}
+
+bool StreamPlayers::MayPick(int id) const
+{
+	if(picking < 0 || couch.Holder(id) > 0)
+		return false;
+	if(std::ranges::any_of(openers, [this, id](int opener) { return id == opener || twins.Alike(id, opener); }))
+		return false;
+	const QList<CouchSeats::Option> options = couch.Options(picking);
+	return std::ranges::any_of(options, [id](const CouchSeats::Option &option) { return option.pad.id == id && option.available; });
 }
 
 void StreamPlayers::SetSettingsSeat(int seat)
@@ -492,17 +516,18 @@ void StreamPlayers::Sync(const QSet<int> &inputs)
 
 void StreamPlayers::CheckCopies()
 {
-	QSet<int> copies;
+	QMap<int, int> copies;
 	for(auto it = controllers.keyBegin(); it != controllers.keyEnd(); ++it)
-		if(couch.Holder(*it) <= 0 && std::ranges::any_of(seated, [this, id = *it](int other) { return twins.Twins(id, other); }))
-			copies.insert(*it);
-	const QSet<int> before = couch.Copies();
+		for(const int other : std::as_const(seated))
+			if(couch.Holder(*it) <= 0 && twins.Twins(*it, other))
+				copies[*it] = other;
+	const QMap<int, int> before = couch.Copies();
 	if(copies == before)
 		return;
 	Apply(couch.SetCopies(copies));
-	for(const int id : before)
-		if(controllers.contains(id) && !IsSeated(id))
-			emit Released(id);
+	for(auto it = before.keyBegin(); it != before.keyEnd(); ++it)
+		if(controllers.contains(*it) && !IsSeated(*it))
+			emit Released(*it);
 }
 
 void StreamPlayers::LetGo(Controller *controller)
@@ -566,7 +591,7 @@ void StreamPlayers::ControllerChanged(int id)
 	if(!controller)
 		return;
 	const ChiakiControllerState state = controller->GetState();
-	twins.Changed(id, controller->GetVIDPIDString(), state.state().buttons, chiaki_time_now_monotonic_us());
+	twins.Changed(id, controller->GetVIDPIDString(), controller->GetButtons(), state.state().buttons, chiaki_time_now_monotonic_us());
 	if(twins.Waiting() && !twins_timer.isActive())
 		twins_timer.start();
 	CheckCopies();
@@ -589,11 +614,11 @@ void StreamPlayers::CheckClaims(int id, const ChiakiControllerState &state)
 	if(!(pressed & CHIAKI_CONTROLLER_BUTTON_OPTIONS) || !available)
 		return;
 	const uint64_t now = chiaki_time_now_monotonic_us();
-	const int holder = couch.Holder(id);
-	if(holder != CouchSeats::nobody)
+	const bool may_pick = MayPick(id);
+	if(!may_pick && couch.Holder(id) != CouchSeats::nobody)
 		claims.SeatedPressed(now);
 	// The one that is being asked about answers the question instead
-	else if( GetNewController() != id && (picking >= 0 || (!blocked && couch.MayClaim(id))))
+	else if(may_pick || (picking < 0 && GetNewController() != id && !blocked && couch.MayClaim(id)))
 	{
 		claims.Hold(id, now);
 		claim_timer.start();

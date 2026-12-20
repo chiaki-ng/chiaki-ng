@@ -94,7 +94,7 @@ emit:signInForTest open:showNotifications focus:Join left focus:ComboBox right f
 emit:signInForTest open:showNotifications up right "focus:Clear All" cross focus:No right cross called:dismissAllInvitations focus:Messages
 emit:signInForTest open:showNotifications square called:dismissInvitation focus:Join square focus:Alerts
 # Account, adding and editing consoles
-emit:signInForTest open:showAccount focus:Refresh audit right*2 "focus:Sign Out" cross focus:No circle "focus:Sign Out"
+emit:signInForTest open:showAccount focus:Refresh audit right*3 "focus:Sign Out" cross focus:No circle "focus:Sign Out"
 open:showAccountConsoles wait:200 focus:Generation down focus:Register r1 wait:200 focus:Generation down "focus:Try Again" cross wait:200 "focus:Try Again" up*2 focus:Back
 open:showAddConsole "focus:On This" cross focus:Field circle "focus:On This" audit
 open:showAddConsole cross audit
@@ -159,7 +159,7 @@ open:showSettingsDialog r1*4 down right focus:Forget cross focus:No right cross 
 # After a new name the focus is on the same controller
 open:showSettingsDialog r1*6 down*4 "js:Chiaki.controllers=[{vidpid:'0x054c:0x0ce6',name:'DualSense'},{vidpid:'0x045e:0x0b13',name:'Xbox'}]" down "js:Chiaki.settings.setControllerPreference('0x054c:0x0ce6','nickname','B')" cross wait:200 "js:Chiaki.settings.setControllerPreference('0x045e:0x0b13','nickname','A')" circle "focus:Controller Settings" down "focus:Every controller"
 # Signing in hides the button that asked for it
-open:showSettingsDialog r1*7 "focus:Sign In" cross "js:Chiaki.settings.psnRefreshToken='a', Chiaki.settings.psnAuthToken='a', Chiaki.settings.psnAuthTokenExpiry='2030-01-01', Chiaki.settings.psnAccountId='AAAAAAAAAAA='" circle "focus:Sign Out" cross circle "focus:Sign Out" cross focus:No right cross called:signOut
+open:showSettingsDialog r1*7 "focus:Sign In" cross emit:signInForTest circle "focus:Sign Out" cross circle "focus:Sign Out" cross focus:No right cross called:signOut
 # L1 and R1 leave the tab alone while a list is open
 open:showSettingsDialog cross r1 "focus:ComboBox \"Ask" l1 circle "focus:ComboBox \"Ask" r1 focus:Fullscreen
 # A size that can't be is not taken
@@ -222,7 +222,7 @@ open:showSettingsDialog "is:stack.currentItem.mainItem.children[0].background.ch
 set:remotePlayAsk=false "js:root.showPSNTokenDialog(false)" wait:700 circle wait:400 focus:Play setting:remotePlayAsk=false
 # An expired sign-in says so, comes after an open question, and comes once
 emit:psnCredsExpired "shows:sign-in expired" emit:psnCredsExpired "focus:I Understand" circle wait:400 focus:Play
-emit:signInForTest open:showAccount right*2 cross focus:No emit:psnCredsExpired focus:No right cross called:signOut wait:900 "focus:I Understand" "shows:sign-in expired" circle wait:400 focus:Play
+emit:signInForTest open:showAccount right*3 cross focus:No emit:expireForTest focus:No right cross called:signOut wait:900 "focus:I Understand" "shows:sign-in expired" circle wait:400 focus:Play
 right cross down*9 "focus:Forget Console" cross focus:No emit:psnCredsExpired right cross wait:900 "focus:I Understand" circle wait:400 "is:stack.depth === 1"
 # A failed code goes to the button that makes another
 "js:root.showSignIn(false)" wait:500 cross emit:failQrSignIn "focus:New Code" right "focus:Web Browser" left down "focus:New Code" audit
@@ -464,6 +464,9 @@ emit:signInForTest emit:longConversation open:showMessages wait:300 cross wait:5
 "js:Chiaki.kept = Qt.createComponent('qrc:/InviteFriends.qml').createObject(root, {invite: Chiaki.social.party, width: 600})" wait:200 "shows:You aren't in a party"
 # What friends send shows up for a moment and takes nothing from whoever plays or chooses
 "emit:alertArrives|message|friend_one" wait:200 "shows:friend_one sent you a message" focus:Play "shows:2" audit emit:leavePsn wait:50 "hides:friend_one sent"
+# An alert leaves what happened to the players to be read
+--session --size 640x480 "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" "emit:alertArrives|game|friend_two" wait:200 "shows:friend_two invited you to play" "is:(f => (a => (b => a.visible && b.visible && b.height > 0 && (a.mapToItem(null, 0, 0).y >= b.mapToItem(null, 0, b.height).y || a.mapToItem(null, 0, a.height).y <= b.mapToItem(null, 0, 0).y))(f(root, 'PlayerNotices')))(f(root, 'AlertToast')))(function f(i, n) { return i.objectName === n ? i : Array.from(i.children).reduce((r, c) => r || f(c, n), null); })" grabs:0 unfocused
+--session --size 1280x800 "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" "emit:alertArrives|game|friend_two" wait:200 "shows:friend_two invited you to play" "is:(f => (a => (b => a.visible && b.visible && b.height > 0 && (a.mapToItem(null, 0, 0).y >= b.mapToItem(null, 0, b.height).y || a.mapToItem(null, 0, a.height).y <= b.mapToItem(null, 0, 0).y))(f(root, 'PlayerNotices')))(f(root, 'AlertToast')))(function f(i, n) { return i.objectName === n ? i : Array.from(i.children).reduce((r, c) => r || f(c, n), null); })" grabs:0 unfocused
 --session "emit:alertArrives|game|friend_two" wait:200 "shows:friend_two invited you to play" shows:Squad grabs:0 unfocused streammenu focus:Picture circle grabs:0 unfocused
 --opengl --session "emit:alertArrives|party|friend_two" wait:200 "shows:friend_two invited you to a party" grabs:0 unfocused
 set:streamerMode=true "emit:alertArrives|game|friend_two" wait:200 "shows:A friend invited you" hides:friend_two hides:Squad open:showNotifications "shows:play a game" hides:friend_ "hides:Sample Game"
@@ -475,3 +478,76 @@ set:streamerMode=true "emit:alertArrives|game|friend_two" wait:200 "shows:A frie
 "js:Chiaki.invitations = []" "emit:alertArrives|message|friend_nine" wait:200 open:showNotifications up right "focus:Clear All" cross right cross wait:200 "shows:Nothing new" focus:Messages
 # Who signs out has no friends to show
 --session emit:leavePsn streammenu r1*6 focus:Players hides:Friends
+# The next player is asked in the same place, with nothing left from the one before
+--session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.chooseController(2,3)" "js:Chiaki.session.players.chooseAccount(2,'3')" "js:Chiaki.session.players.askPasscode(1,false)" "js:Chiaki.session.players.askPasscode(2,false)" focus:1 cross*5 called:enterPasscode(1,1111) grabs:1 focus:1 "shows:joining as Player 3" right cross*5 called:enterPasscode(2,2222) grabs:0 unfocused
+--session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseController(2,3)" focus:Rin cross called:chooseAccount(1,2) "shows:playing as Player 3" focus:Sam cross called:chooseAccount(2,3) grabs:0
+--session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" "is:!Chiaki.session.players.questionOpen" "js:Chiaki.session.players.connectPads('A,B,-,C')" "focus:Player 3" "is:Chiaki.session.players.questionOpen" "js:Chiaki.session.players.drop(1)" "focus:Player 2" circle "is:!Chiaki.session.players.questionOpen"
+--session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" streammenu r1*5 up left up*2 cross focus:Nickname "is:Chiaki.session.players.settingsSeat === 1" streammenu "is:Chiaki.session.players.settingsSeat === -1" grabs:0 unfocused
+--session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" streammenu r1*5 up left up*2 cross focus:Nickname "js:Chiaki.session.players.drop(1)" "is:Chiaki.session.players.settingsSeat === -1" focus:Add grabs:1
+--opengl --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.chooseController(2,3)" "js:Chiaki.session.players.chooseAccount(2,'3')" "js:Chiaki.session.players.askPasscode(1,false)" "js:Chiaki.session.players.askPasscode(2,false)" focus:1 cross*5 called:enterPasscode(1,1111) grabs:1 focus:1 "shows:joining as Player 3" right cross*5 called:enterPasscode(2,2222) grabs:0 unfocused
+--opengl --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseController(2,3)" focus:Rin cross called:chooseAccount(1,2) "shows:playing as Player 3" focus:Sam cross called:chooseAccount(2,3) grabs:0
+--opengl --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" "is:!Chiaki.session.players.questionOpen" "js:Chiaki.session.players.connectPads('A,B,-,C')" "focus:Player 3" "is:Chiaki.session.players.questionOpen" "js:Chiaki.session.players.drop(1)" "focus:Player 2" circle "is:!Chiaki.session.players.questionOpen"
+--opengl --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" streammenu r1*5 up left up*2 cross focus:Nickname "is:Chiaki.session.players.settingsSeat === 1" streammenu "is:Chiaki.session.players.settingsSeat === -1" grabs:0 unfocused
+--opengl --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" streammenu r1*5 up left up*2 cross focus:Nickname "js:Chiaki.session.players.drop(1)" "is:Chiaki.session.players.settingsSeat === -1" focus:Add grabs:1
+# Nobody who watches sees a name or a passcode
+--session set:streamerMode=true "js:Chiaki.session.players.chooseController(1,2)" hides:Rin "shows:Account 2" cross "js:Chiaki.session.players.askPasscode(1,false)" hides:Rin "shows:passcode for Player 2" cross*2 hides:11
+# What happened stays behind a question
+--size 640x480 --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" "shows:Rin joined" "js:Chiaki.session.players.chooseController(2,3)" "hides:Rin joined" circle "shows:Rin joined"
+# Options belongs to the list while it is open
+--session streammenu r1*5 up cross focus:Keyboard key:Menu focus:Keyboard circle key:Menu grabs:0
+# Both connections lost, in either order: the message and the tab wait for the picture of the stream that starts again
+--session emit:signInForTest emit:offerVoice js:Chiaki.partyVoice.startParty() emit:voiceLive emit:voiceLost wait:300 "shows:The voice chat connection was lost. The stream's microphone is muted." "end:Connection stopped|The console stopped answering." "focus:Try Again" "hides:microphone is muted" wait:8500 cross called:restartSession wait:400 "hides:microphone is muted" window:loadingTransitionComplete=true wait:400 "sees:The voice chat connection was lost. The stream's microphone is muted." streammenu r1*7 "focus:Voice Chat" "sees:Rejoin Your Party" wait:8500 "hides:microphone is muted"
+--session emit:signInForTest emit:offerVoice js:Chiaki.partyVoice.startParty() emit:voiceLive "end:Connection stopped|The console stopped answering." "focus:Try Again" emit:voiceLost wait:300 "hides:microphone is muted" cross wait:400 window:loadingTransitionComplete=true wait:400 "sees:The voice chat connection was lost. The stream's microphone is muted." "js:Chiaki.partyVoice.streamNoticeRead()" wait:100 "hides:microphone is muted"
+--opengl --session emit:signInForTest emit:offerVoice js:Chiaki.partyVoice.startParty() emit:voiceLive js:Chiaki.restartSession() emit:voiceLost wait:400 window:loadingTransitionComplete=true wait:400 "sees:The voice chat connection was lost. The stream's microphone is muted." streammenu r1*7 "focus:Voice Chat"
+# Several accounts: changing, adding by sign-in and by ID, signing one out, and one that has to sign in again
+emit:signInForTest emit:addAccountsForTest open:showAccount focus:Refresh audit up focus:sample_player right focus:second_player cross "called:useAccount(22)" focus:second_player "is:Chiaki.accounts[1].inUse" "shows:In use" circle wait:500 shows:second_player
+emit:signInForTest emit:addAccountsForTest open:showAccount up right*2 focus:a_third cross wait:700 "focus:I Understand" "shows:sign-in expired" circle wait:500 focus:a_third circle wait:500 focus:Play
+emit:signInForTest emit:addAccountsForTest open:showAccount right*3 "focus:Sign Out" cross focus:No "shows:Sign out sample_player" right cross called:signOut wait:400 focus:Sign hides:sample_player shows:second_player circle wait:500 focus:Play
+emit:signInForTest open:showAccount right*2 "focus:Add Account" cross wait:600 "focus:I Understand" cross "called:startQrSignIn(1)" "shows:Add a PlayStation account" wait:300 audit right "focus:Account ID" cross wait:600 focus:Field audit cross "type:FgAAAAAAAAA=" key:Return options "called:addAccountById(FgAAAAAAAAA=,)" wait:900 "focus:Add Account" "shows:Only this account's ID"
+emit:signInForTest open:showAccount right*2 cross wait:600 cross right cross wait:600 options circle wait:500 "focus:Account ID" circle wait:500 "focus:Add Account"
+"js:Chiaki.addAccountById('FgAAAAAAAAA=','typed')" right*9 down*9 up focus:typed cross wait:500 "shows:Only this account's ID" audit "focus:Sign In" right*3 "focus:Remove Account" cross focus:No circle
+# A console that only another account is paired with
+emit:signInForTest emit:addAccountsForTest emit:askForOtherAccount "shows:Play as second_player" focus:Cancel right focus:Register right "focus:Play as" cross "called:playWithAccount(FgAAAAAAAAA=,aabbccddee04)" wait:300 "shows:Registered for another account"
+emit:signInForTest emit:addAccountsForTest emit:askForOtherAccount right cross wait:700 "shows:Enter the 8 digits" circle wait:500 focus:Play
+emit:signInForTest emit:addAccountsForTest emit:askForOtherAccount circle wait:300 focus:Play
+emit:signInForTest emit:addAccountsForTest open:showSettingsDialog r1*7 "focus:Show Accounts" audit cross wait:500 focus:Refresh circle wait:500 "focus:Show Accounts"
+set:streamerMode=true emit:signInForTest emit:addAccountsForTest open:showAccount hides:_player audit emit:askForOtherAccount "shows:Play as Account 2" hides:_player
+--size 640x480 emit:signInForTest emit:addAccountsForTest open:showAccount audit fits emit:askForOtherAccount audit fits
+--size 640x480 --long-texts emit:signInForTest emit:addAccountsForTest open:showAccount audit fits
+--size 640x480 open:showAddAccount wait:400 audit fits cross emit:showQrCode wait:400 audit fits right cross wait:600 audit fits
+--size 1920x1080 emit:signInForTest emit:addAccountsForTest open:showAccount audit fits
+open:showAddAccount cross right cross wait:600 focus:Field right "focus:Look Up" cross wait:600 "shows:Find Your Account ID" circle wait:500 "focus:Look Up"
+# An expired sign-in is asked for once the page that adds another account is done, unless it isn't needed any more
+emit:signInForTest open:showAddAccount emit:expireForTest "shows:I Understand" "hides:sign-in expired" circle wait:900 "shows:sign-in expired" "focus:I Understand" circle wait:500 focus:Play
+emit:signInForTest open:showAddAccount emit:expireForTest "js:Chiaki.signInAsForTest(44, 'new_player')" wait:900 focus:OK cross wait:600 "hides:sign-in expired" focus:Play
+emit:signInForTest open:showAddAccount emit:expireForTest "js:Chiaki.signInAsForTest(0, 'sample_player')" wait:900 focus:OK cross wait:600 "hides:sign-in expired" focus:Play
+emit:signInForTest open:showAccount right*2 cross wait:600 emit:expireForTest circle wait:900 "shows:sign-in expired" circle wait:500 focus:Play
+emit:signInForTest open:showAccount right*3 cross wait:300 emit:expireForTest "shows:Not signed in" "hides:Signed In"
+# and after the stream that starts, which closes every page, whichever came first
+emit:signInForTest emit:wakeupStartInitiated emit:expireForTest wait:1700 "hides:sign-in expired" focus:Cancel circle wait:2900 called:stopAutoConnect "shows:sign-in expired" circle wait:500 focus:Play
+emit:signInForTest emit:expireForTest wait:500 "shows:sign-in expired" emit:wakeupStartInitiated wait:1700 "hides:sign-in expired" focus:Cancel circle wait:2900 "shows:sign-in expired" circle wait:500 focus:Play
+emit:signInForTest emit:addAccountsForTest "js:Chiaki.useAccount('FgAAAAAAAAA=')" emit:expireForTest wait:500 circle wait:500 "js:Chiaki.useAccount('c2FtcGxlISE=')" emit:askForOtherAccount "shows:sign-in of second_player has expired" "shows:but not for sample_player"
+# A name for an account whose online ID isn't known, which comes first once it is
+"js:Chiaki.addAccountById('FgAAAAAAAAA=','')" open:showAccount right*2 focus:Rename cross wait:600 focus:Field audit cross type:Benny key:Return down focus:Save cross "called:nameAccount(FgAAAAAAAAA=,Benny)" wait:500 focus:Rename shows:Benny audit circle wait:500 shows:Benny
+"js:Chiaki.addAccountById('FgAAAAAAAAA=','Benny')" open:showAccount shows:Benny "js:Chiaki.signInAsForTest(22, 'real_player')" shows:real_player hides:Benny hides:Rename
+set:streamerMode=true "js:Chiaki.addAccountById('FgAAAAAAAAA=','Benny')" open:showAccount hides:Benny right*2 cross wait:600 hides:Benny
+# What a sign-in did when it wasn't what was asked for
+emit:signInForTest open:showAddAccount "js:Chiaki.signInAsForTest(0, 'sample_player')" wait:900 "shows:sample_player was here already" cross focus:Play
+emit:signInForTest emit:addAccountsForTest open:showAccount up right*2 cross wait:700 "js:Chiaki.signInAsForTest(44, 'other_player')" wait:900 "shows:so other_player was added" "shows:a_third_player_with_a_long_name still has to sign in" cross
+emit:signInForTest open:showAddAccount cross focus:Web cross wait:700 "shows:Use a private window" audit down focus:Address cross type:https://old key:Return "js:Chiaki.signInAsForTest(0, '')" focus:Done "shows:sample_player was here already" cross wait:900 focus:Play
+--size 640x480 open:showAddAccount cross cross wait:700 "shows:Use a private window" audit fits
+# Another code is for another account too
+emit:signInForTest open:showAddAccount cross emit:failQrSignIn calls "focus:New Code" cross "called:startQrSignIn(1)"
+# Cancel registers nothing, and its question leaves nothing behind for the next
+emit:signInForTest emit:addAccountsForTest emit:askForOtherAccount "shows:but not for sample_player" focus:Cancel cross wait:600 "hides:Enter the 8 digits" uncalled:playWithAccount focus:Play open:showAccount right*3 cross focus:No hides:Register "shows:another of your accounts is used"
+emit:signInForTest open:showAccount right*3 cross "shows:registering without a PIN need you"
+# Streamer mode hides every name, first letter and ID
+set:streamerMode=true emit:signInForTest emit:addAccountsForTest open:showAccount "is:!(f => f(f, root))((f, i) => (typeof i.letter === 'string' && i.letter.length > 0) || Array.from(i.children).some(c => f(f, c)))" right*3 cross "shows:Sign out Account 1?" hides:_player
+set:streamerMode=true open:showAddAccount cross right cross wait:600 focus:Field cross "type:FgAAAAAAAAA=" key:Return hides:FgAAAAAAAAA=
+# With several accounts
+emit:signInForTest emit:addAccountsForTest right cross down*9 "focus:Forget Console" cross "shows:for each of your accounts"
+emit:signInForTest emit:addAccountsForTest open:showSettingsDialog r1*7 "shows:3 accounts" "hides:Takes the sign-in off" "hides:Not signed in"
+emit:signInForTest emit:addAccountsForTest open:showAccount cross "js:Chiaki.psnHostsRefreshed(true,2)" "shows:lists 2 PS5s" up right cross "called:useAccount(22)" "hides:lists 2"
+emit:signInForTest emit:addAccountsForTest open:showAccount up focus:sample_player cross uncalled:useAccount focus:sample_player
+# The focus look has room at the side
+emit:signInForTest open:showAccount focus:Refresh "is:(i => { for (let p = i.parent; p; p = p.parent) if (p.clip) return i.mapToItem(p, 0, 0).x >= 1; return false; })(Window.window.activeFocusItem)"

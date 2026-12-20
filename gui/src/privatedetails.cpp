@@ -6,7 +6,7 @@
 LogRedactor RedactorFor(const Settings &settings)
 {
 	LogRedactor result = LogRedactor::Shared();
-	for(const auto &host : settings.GetRegisteredHosts())
+	for(const auto &host : settings.GetAllPairings())
 	{
 		result.AddKnown("console", host.GetServerNickname());
 		result.AddKnown("mac", host.GetServerMAC().ToString());
@@ -32,6 +32,16 @@ LogRedactor RedactorFor(const Settings &settings)
 	result.AddKnown("secret", settings.GetPsnAppToken());
 	result.AddKnown("secret", settings.GetPsnAppRefreshToken());
 	result.AddKnown("secret", settings.GetPsnDeviceId());
+	for(const SavedAccount &account : settings.Accounts().All())
+	{
+		result.AddKnownName("online-id", account.name);
+		result.AddKnownName("online-id", settings.Accounts().OwnName(account.id));
+		result.AddKnown("account", SavedAccounts::Base64Of(account.id));
+		result.AddKnown("account", QString::fromLatin1(QByteArray::fromBase64(SavedAccounts::Base64Of(account.id).toUtf8()).toHex()));
+		result.AddKnown("account", QString::number(account.id));
+		for(const QString &secret : {account.token, account.refresh_token, account.app_token, account.app_refresh_token, account.device_id})
+			result.AddKnown("secret", secret);
+	}
 	const auto users = settings.GetHomeUsers();
 	for(const QString &name : users)
 		result.AddKnownName("online-id", name);

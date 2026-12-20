@@ -18,7 +18,8 @@ class VirtualPad
 				qputenv(hint, "0");
 		}
 
-		VirtualPad(Uint16 vendor, Uint16 product)
+		// SDL keeps one mapping for all of a kind that are called the same
+		VirtualPad(Uint16 vendor, Uint16 product, const char *name = "Test pad")
 		{
 			SDL_VirtualJoystickDesc description;
 			SDL_INIT_INTERFACE(&description);
@@ -28,7 +29,7 @@ class VirtualPad
 			description.nhats = 1;
 			description.vendor_id = vendor;
 			description.product_id = product;
-			description.name = "Test pad";
+			description.name = name;
 			description.userdata = this;
 			description.Rumble = [](void *pad, Uint16 low, Uint16) {
 				static_cast<VirtualPad *>(pad)->rumble = low;

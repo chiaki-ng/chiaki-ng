@@ -24,6 +24,8 @@ Item {
     readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !layers.top && !menuSlides && !(Chiaki.settings.audioVideoDisabled & 0x02)
     readonly property bool menuSlides: menuWindow.visible || menuView.visible
     // Where messages of the app go during a stream, clear of the menu
+    // Where a friend's alert of this height goes
+    function alertTop(height) { return players.roomFor(Math.max(24, messageTop), height); }
     readonly property real messageTop: notices.y + notices.height + (notices.height > 0 ? 10 : 0)
     property int separateMenuX: 0
     property int separateMenuY: 0
@@ -281,34 +283,16 @@ Item {
         // How a party voice chat ended that nobody here left, or that the PS5 has now
         Notice {
             id: voiceNotice
+            text: Chiaki.partyVoice.streamNotice
+            // Starts by itself once it can be read
+            onTextChanged: if (voiceNoticeTimer.running) voiceNoticeTimer.restart()
 
-            Connections {
-                target: Chiaki.partyVoice
-                function onEndedByItself(reason, partyHeard) {
-                    voiceNotice.say(partyHeard ? reason + " " + qsTr("The stream's microphone is muted.") : reason);
-                }
-                function onMovedToConsole() { voiceNotice.say(qsTr("The voice chat is on your PS5 now.")); }
-            }
-            Connections {
-                target: Chiaki
-                function onSessionChanged() { voiceNotice.text = ""; }
-            }
-
-            function say(what) {
-                if (!Chiaki.session)
-                    return;
-                text = what;
-                // Starts by itself once it can be read
-                if (voiceNoticeTimer.running)
-                    voiceNoticeTimer.restart();
-            }
-
-            // Counts only while it can be read
+            // Counts only while it can be read, and again from the start after a reconnect
             Timer {
                 id: voiceNoticeTimer
                 interval: 8000
                 running: voiceNotice.visible
-                onTriggered: voiceNotice.text = ""
+                onTriggered: Chiaki.partyVoice.streamNoticeRead()
             }
         }
     }

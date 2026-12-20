@@ -70,8 +70,7 @@ class SettingsTest : public QObject
 			const QString file = folder->filePath("export.ini");
 			Settings settings{QString()};
 			settings.AddRegisteredHost(Console(1, "One"));
-			settings.SetPsnDeviceId("device");
-			settings.SetPsnAppAccess(9, "token", 1, "refresh");
+			settings.SignedIn({.id = 9, .refresh_token = "refresh", .device_id = "device", .app_token = "token", .app_token_expiry = 1, .app_refresh_token = "refresh"});
 			settings.ExportSettings(file);
 			QVERIFY(QFile::exists(file));
 #ifndef Q_OS_WIN
@@ -117,7 +116,7 @@ class SettingsTest : public QObject
 			}
 			Settings settings{QString()};
 			settings.AddRegisteredHost(Console(1, "One"));
-			settings.SetPsnRefreshToken("refresh");
+			settings.SignedIn({.id = 9, .refresh_token = "refresh"});
 			for(const QString &file : {other, folder->filePath("missing.ini"), folder->path()})
 			{
 				QVERIFY(!settings.ImportSettings(file));
@@ -161,9 +160,12 @@ class SettingsTest : public QObject
 
 		void aBrowserSignInIsSavedWholeOrNotAtAll()
 		{
+			{
+				QSettings file(QSettings::IniFormat, QSettings::UserScope, QCoreApplication::organizationName(), "Test");
+				file.setValue("settings/psn_refresh_token", "old");
+				file.setValue("settings/psn_account_id", "id");
+			}
 			Settings settings{QString()};
-			settings.SetPsnRefreshToken("old");
-			settings.SetPsnAccountId("id");
 			PSNAccountID request(&settings);
 			QSignalSpy failed(&request, &PSNAccountID::AccountIDError);
 			// Without tokens it asks for nothing more
@@ -184,12 +186,16 @@ class SettingsTest : public QObject
 		void aLateRenewalDoesNotBringASignInBack()
 		{
 			const QJsonDocument answer(QJsonObject{{"access_token", "new"}, {"refresh_token", "new refresh"}, {"expires_in", 60}});
+			int sent = 0;
 			Settings settings{QString()};
 			// Answers a renewal that was asked for with "old", without asking PlayStation
 			const auto renew = [&](const QString &now, const QJsonDocument &with) {
-				settings.SetPsnRefreshToken(now);
-				settings.SetPsnAuthToken(now.isEmpty() ? QString() : QString("current"));
+				settings.RemoveAccount(9);
+				if(!now.isEmpty())
+					settings.SignedIn({.id = 9, .token = "current", .refresh_token = now});
 				PSNToken token(&settings);
+				token.send = [&](const QString &) { sent++; };
+				token.account = 9;
 				token.asked_with = "old";
 				QSignalSpy renewed(&token, &PSNToken::PSNTokenSuccess);
 				QSignalSpy finished(&token, &PSNToken::Finished);
@@ -215,9 +221,14 @@ class SettingsTest : public QObject
 		void aRefusedRenewalOnlyCountsForTheSignInInUse()
 		{
 			Settings settings{QString()};
+			int sent = 0;
 			const auto expired = [&](const QString &now) {
-				settings.SetPsnRefreshToken(now);
+				settings.RemoveAccount(9);
+				if(!now.isEmpty())
+					settings.SignedIn({.id = 9, .refresh_token = now});
 				PSNToken token(&settings);
+				token.send = [&](const QString &) { sent++; };
+				token.account = 9;
 				token.asked_with = "old";
 				QSignalSpy unauthorized(&token, &PSNToken::UnauthorizedError);
 				token.handleErrorResponse(QString(), QString(), QNetworkReply::ProtocolInvalidOperationError);
@@ -225,7 +236,88 @@ class SettingsTest : public QObject
 			};
 			QVERIFY(expired("old"));
 			QVERIFY(!expired(QString()));
+			QCOMPARE(sent, 0);
+			// Another copy of the app renewed it, so the new one is tried
 			QVERIFY(!expired("another"));
+			QCOMPARE(sent, 1);
+			QCOMPARE(settings.GetPsnRefreshToken(), QString("another"));
+		}
+
+		static SavedAccount Account(quint64 id, const QString &name)
+		{
+			return {.id = id, .name = name, .token = name + "-token", .token_expiry = "2031-05-06 07:08:09 UTC", .refresh_token = name + "-refresh"};
+		}
+
+		void aRenewalIsSavedForTheAccountItWasAskedFor()
+		{
+			const auto answer = [](const QString &name) {
+				return QJsonDocument(QJsonObject{{"access_token", name + " new"}, {"refresh_token", name + " new refresh"}, {"expires_in", 60}});
+			};
+			Settings settings{QString()};
+			int sent = 0;
+			settings.SignedIn(Account(8, "eight"));
+			settings.SignedIn(Account(9, "nine"));
+			QObject parent;
+			const auto ask = [&](quint64 account) {
+				auto *token = new PSNToken(&settings, &parent);
+				token->send = [&](const QString &) { sent++; };
+				token->account = account;
+				token->asked_with = settings.Accounts().Find(account)->refresh_token;
+				return token;
+			};
+			auto *nine = ask(9);
+			QCOMPARE(PSNToken::Running(&settings, 9, &parent), nine);
+			QCOMPARE(PSNToken::Running(&settings, 8, &parent), nullptr);
+			settings.UseAccount(8);
+			auto *eight = ask(8);
+			QCOMPARE(PSNToken::Running(&settings, 9, &parent), nine);
+
+			// Both answers come late, and in the other order
+			eight->handleAccessTokenResponse(QString(), answer("eight"));
+			nine->handleAccessTokenResponse(QString(), answer("nine"));
+			QCOMPARE(PSNToken::Running(&settings, 9, &parent), nullptr);
+			QCOMPARE(settings.Accounts().InUse(), 8u);
+			QCOMPARE(settings.GetPsnAuthToken(), QString("eight new"));
+			QCOMPARE(settings.Accounts().Find(9)->token, QString("nine new"));
+			QCOMPARE(settings.Accounts().Find(9)->name, QString("nine"));
+
+			// Signed out and refused: neither comes back, and the other isn't touched
+			auto *gone = ask(9);
+			settings.RemoveAccount(9);
+			QSignalSpy unauthorized(gone, &PSNToken::UnauthorizedError);
+			gone->handleErrorResponse(QString(), QString(), QNetworkReply::ProtocolInvalidOperationError);
+			gone->handleAccessTokenResponse(QString(), answer("nine"));
+			QVERIFY(unauthorized.isEmpty());
+			QVERIFY(!settings.Accounts().Holds(9));
+			QCOMPARE(settings.GetPsnAuthToken(), QString("eight new"));
+
+			// Signed in again meanwhile, so the answer to the old sign-in is too late
+			settings.SignedIn(Account(9, "nine"));
+			auto *old = ask(9);
+			SavedAccount again = Account(9, "nine");
+			again.refresh_token = "newest";
+			settings.SignedIn(again);
+			QCOMPARE(PSNToken::Running(&settings, 9, &parent), nullptr);
+			old->handleAccessTokenResponse(QString(), answer("nine"));
+			QCOMPARE(settings.Accounts().Find(9)->refresh_token, QString("newest"));
+		}
+
+		void aBrowserSignInComesBesideTheAccountInUse()
+		{
+			Settings settings{QString()};
+			settings.SignedIn(Account(8, "eight"));
+			SavedAccount known = Account(9, "nine");
+			known.app_refresh_token = "app";
+			settings.AddAccount(known);
+			PSNAccountID request(&settings);
+			request.access_token = "new token";
+			request.refresh_token = "new";
+			request.handUserIDResponse(QString(), QJsonDocument(QJsonObject{{"user_id", "9"}}));
+			QCOMPARE(settings.GetPsnRefreshToken(), QString("eight-refresh"));
+			QCOMPARE(settings.Accounts().Find(9)->refresh_token, QString("new"));
+			QCOMPARE(settings.Accounts().Find(9)->name, QString("nine"));
+			QCOMPARE(settings.Accounts().Find(9)->app_refresh_token, QString("app"));
+			QCOMPARE(settings.Accounts().All().size(), 2);
 		}
 
 		void aDeletedProfileIsEmpty()

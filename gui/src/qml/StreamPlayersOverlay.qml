@@ -19,6 +19,10 @@ Item {
     readonly property int settingsSeat: players ? players.settingsSeat : -1
     readonly property bool streams: streamView.layers.active && !streamView.sessionError
     anchors.fill: parent
+    // Where something this high fits at the top right without covering what happened to whom
+    function roomFor(top, height) {
+        return happened.visible && happened.height > 0 && top + height + 10 > happened.y ? Math.max(top, happened.y + happened.height + 10) : top;
+    }
 
     // At once: with OpenGL the menu's window forgets its focused control when a dialog's window is in front
     onChoosingSeatChanged: update()
@@ -109,7 +113,12 @@ Item {
                 readonly property int seat: Math.max(1, overlay.passcodeSeat)
                 readonly property string account: Chiaki.settings.streamerMode ? "" : overlay.players?.seats[seat]?.account ?? ""
                 // Another player's is another passcode
-                onSeatChanged: value = ""
+                onSeatChanged: {
+                    const focused = activeFocus;
+                    value = "";
+                    if (focused)
+                        Qt.callLater(focusInitialItem);
+                }
                 title: qsTr("Controller passcode")
                 text: (overlay.players?.passcodeRetry ? qsTr("That passcode wasn't right.") + " " : "")
                     + (account ? qsTr("Enter the four-digit user passcode for %1, joining as Player %2.").arg(account).arg(seat + 1)
@@ -151,6 +160,8 @@ Item {
 
     // Beside the picture's middle, where the game's own messages rarely are
     Column {
+        id: happened
+        objectName: "PlayerNotices"
         anchors {
             right: parent.right
             top: parent.top
@@ -159,8 +170,9 @@ Item {
         }
         width: Math.min(340, parent.width - 56)
         spacing: 10
-        // In a small window the menu needs the place, and shows the same in its cards. Settings can be seen through.
-        visible: overlay.streams && !overlay.streamView.sessionLoading && overlay.streamView.layers.top?.rank !== 3
+        // In a small window the menu needs the place, and shows the same in its cards. Settings can be seen through, and
+        // a question can be as large as the window.
+        visible: overlay.streams && !overlay.streamView.sessionLoading && (overlay.streamView.layers.top?.rank ?? 0) < 3
             && !(overlay.streamView.menuSlides && overlay.height - overlay.streamView.streamMenuHeight < y + height)
         onHeightChanged: Chiaki.window.requestOverlayUpdate()
 

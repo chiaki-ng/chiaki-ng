@@ -227,7 +227,7 @@ int real_main(int argc, char *argv[])
 
 	if(args[0] == "list")
 	{
-		for(const auto &host : active_settings->GetRegisteredHosts())
+		for(const auto &host : active_settings->GetConsoles())
 		{
 			printf("Host: %s \n", host.GetServerNickname().toLocal8Bit().constData());
 			printf("    Hardware ID: %s (%s)\n", host.GetServerMAC().ToString().toLocal8Bit().constData(), chiaki_target_is_ps5(host.GetTarget()) ? "PS5" : "PS4");
@@ -249,7 +249,7 @@ int real_main(int argc, char *argv[])
 		// Without an address the app finds the console itself, at home or over the internet
 		if(args.length() == 2 && parser.value(regist_key_option).isEmpty() && parser.value(morning_option).isEmpty())
 		{
-			const auto console = ConsoleToLaunch(active_settings->GetRegisteredHosts(), args[1], &problem);
+			const auto console = ConsoleToLaunch(active_settings->GetConsoles(), args[1], &problem);
 			if(!console)
 			{
 				printf("%s\n", problem.toLocal8Bit().constData());
@@ -270,13 +270,13 @@ int real_main(int argc, char *argv[])
 				parser.showHelp(1);
 
 			QList<HostMAC> at_address;
-			for(const auto &known : active_settings->GetRegisteredHosts())
+			for(const auto &known : active_settings->GetConsoles())
 				if(known.GetLastAddress() == host)
 					at_address.append(known.GetServerMAC());
 			for(const auto &manual : active_settings->GetManualHosts())
 				if(manual.GetRegistered() && manual.GetHost() == host)
 					at_address.append(manual.GetMAC());
-			const auto console = ConsoleToLaunch(active_settings->GetRegisteredHosts(), args[1], &problem, at_address);
+			const auto console = ConsoleToLaunch(active_settings->GetConsoles(), args[1], &problem, at_address);
 			if(!console)
 			{
 				printf("%s\n", problem.toLocal8Bit().constData());
@@ -308,6 +308,7 @@ int real_main(int argc, char *argv[])
 				return 1;
 			}
 		}
+		active_settings->UseAccountOfKey(regist_key);
 		StreamSessionConnectInfo connect_info(
 				active_settings,
 				target,
@@ -346,6 +347,8 @@ int RunMain(QGuiApplication &app, Settings *settings, bool exit_app_on_stream_ex
 	// Before anything can be found for a console set to connect at launch, which this one goes before
 	if(console)
 		main_window.getBackend()->launchConsole(console->GetServerMAC(), options);
+	else if(!links.HasWaiting())
+		main_window.getBackend()->useAccountOfSetConsole();
 	QTimer::singleShot(0, main_window.getBackend(), [&links] { links.Start(); });
 #ifndef Q_OS_MACOS
 	LinkServer link_server;

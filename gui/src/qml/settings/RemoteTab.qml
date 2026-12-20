@@ -4,20 +4,28 @@ import org.streetpea.chiaking
 
 SettingsTab {
     id: tab
+    readonly property bool several: Chiaki.accounts.length > 1
     readonly property bool signedIn: !!(Chiaki.settings.psnRefreshToken && Chiaki.settings.psnAuthToken && Chiaki.settings.psnAuthTokenExpiry && Chiaki.settings.psnAccountId)
 
     SettingsSection {
         title: qsTr("PlayStation Account")
 
         SettingButton {
-            visible: !tab.signedIn
+            visible: tab.several
+            title: qsTr("%1 accounts").arg(Chiaki.accounts.length)
+            detail: qsTr("Change to another account, add one or sign one out")
+            text: qsTr("Show Accounts")
+            onClicked: root.showAccount()
+        }
+        SettingButton {
+            visible: !tab.signedIn && !tab.several
             title: qsTr("Not signed in")
             detail: qsTr("Signing in finds your consoles over the internet and shows your games, trophies and invitations from friends")
             text: qsTr("Sign In")
             onClicked: root.showSignIn(false)
         }
         SettingButton {
-            visible: tab.signedIn
+            visible: tab.signedIn && !tab.several
             title: qsTr("Signed in")
             detail: qsTr("Takes the sign-in off this device")
             text: qsTr("Sign Out")
