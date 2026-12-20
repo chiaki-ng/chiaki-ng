@@ -6,9 +6,13 @@
 
 ## Getting the App
 
-!!! Warning "Currently in beta"
+=== "iPhone and iPad"
 
-    chiaki-ng for Apple is in beta and coming soon to the App Store. This page will link to it once it's available. The same app will run on Mac, iPhone and iPad.
+    Get [chiaki-ng on the App Store](https://apps.apple.com/app/chiaki-ng/id6829672217){target="_blank" rel="noopener"}.
+
+=== "Mac"
+
+    The Mac version is in beta and coming soon to the App Store. This page will link to it once it's available.
 
 !!! Info "Requirements"
 
