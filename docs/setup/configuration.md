@@ -115,7 +115,7 @@
 
                     === "PS5"
 
-                        Go to `Settings -> System -> Remote Play -> Link Device`
+                        Go to `Settings -> System -> Remote Play -> Pair Device`
 
                     === "PS4"
 
@@ -157,7 +157,7 @@
 
                 === "PS5"
 
-                    Go to `Settings -> System -> Remote Play -> Link Device`
+                    Go to `Settings -> System -> Remote Play -> Pair Device`
 
                 === "PS4"
 

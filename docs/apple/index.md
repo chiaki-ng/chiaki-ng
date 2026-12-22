@@ -27,7 +27,7 @@
     - PS4: Settings → Remote Play Connection Settings → Enable Remote Play
 2. **Sign in.** Open chiaki-ng and sign in to PlayStation Network. You can scan the QR code with your phone or sign in with your email. Sign-in happens on PlayStation's own page, so chiaki-ng never sees your password.
 3. **Add your console.** Choose Add console and enter the code your console shows.
-    - PS5: Settings → System → Remote Play → Link Device
+    - PS5: Settings → System → Remote Play → Pair Device
     - PS4: Settings → Remote Play Connection Settings → Add Device
 4. **Play.** Choose Play on your console's card. If the console is in rest mode, chiaki-ng wakes it first.
 
