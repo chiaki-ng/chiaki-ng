@@ -312,6 +312,8 @@ private:
     QFutureWatcher<void> psn_hosts_watcher;
     QFuture<void> psn_hosts_future;
     bool disable_zero_copy = false;
+    // see Settings::GetDropRepeatedFrames; follows the settings, read by the frame thread
+    std::atomic<bool> drop_repeated_frames{false};
     QMutex hw_transfer_state_mutex;
     QSet<int> logged_hw_transfer_formats;
     QSet<int> logged_hw_transfer_failures;

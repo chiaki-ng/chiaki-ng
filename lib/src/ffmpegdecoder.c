@@ -2,8 +2,14 @@
 #include <chiaki/ffmpegdecoder.h>
 #include <chiaki/time.h>
 #include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/pixdesc.h>
+#include <inttypes.h>
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHIAKI_CADENCE_SUMMARY_INTERVAL_US 5000000
 
 static enum AVCodecID chiaki_codec_av_codec_id(ChiakiCodec codec)
 {
@@ -23,6 +29,195 @@ static double chiaki_ffmpeg_decoder_default_frame_duration_us(unsigned int max_f
 	if(fps <= 0.0)
 		fps = 60.0;
 	return 1000000.0 / fps;
+}
+
+static bool env_flag(const char *name)
+{
+	const char *value = getenv(name);
+	return value && *value && strcmp(value, "0") != 0;
+}
+
+static void decoder_cadence_init(ChiakiFfmpegDecoder *decoder)
+{
+	memset(decoder->frame_meta, 0, sizeof(decoder->frame_meta));
+	decoder->frame_meta_next = 0;
+
+	ChiakiCadenceParams params;
+	chiaki_cadence_params_default(&params);
+	chiaki_cadence_detector_init(&decoder->cadence, &params);
+	decoder->cadence_log_frames = env_flag("CHIAKI_CADENCE_LOG");
+	decoder->cadence_last_summary_us = 0;
+	decoder->cadence_summary_frames = 0;
+	decoder->cadence_summary_duplicates = 0;
+	decoder->cadence_by_content = !env_flag("CHIAKI_CADENCE_BY_SIZE");
+	chiaki_frame_diff_init(&decoder->frame_diff);
+	decoder->frame_diff_map = NULL;
+	decoder->frame_diff_time_us = 0;
+	decoder->frame_diff_count = 0;
+}
+
+static void decoder_cadence_fini(ChiakiFfmpegDecoder *decoder)
+{
+	av_frame_free(&decoder->frame_diff_map);
+}
+
+static void decoder_record_packet(ChiakiFfmpegDecoder *decoder, size_t buf_size,
+		int64_t pts, int32_t frames_lost, bool recovered, uint64_t arrival_us)
+{
+	ChiakiFfmpegFrameMeta *meta = &decoder->frame_meta[decoder->frame_meta_next];
+	decoder->frame_meta_next = (decoder->frame_meta_next + 1) % CHIAKI_FFMPEG_FRAME_META_COUNT;
+	meta->pts = pts;
+	meta->encoded_size = buf_size > UINT32_MAX ? UINT32_MAX : (uint32_t)buf_size;
+	meta->arrival_us = arrival_us;
+	meta->discontinuity = frames_lost > 0 || recovered;
+	meta->valid = true;
+}
+
+static ChiakiFfmpegFrameMeta *decoder_find_meta(ChiakiFfmpegDecoder *decoder, int64_t pts)
+{
+	for(unsigned i = 0; i < CHIAKI_FFMPEG_FRAME_META_COUNT; i++)
+	{
+		ChiakiFfmpegFrameMeta *meta = &decoder->frame_meta[i];
+		if(meta->valid && meta->pts == pts)
+			return meta;
+	}
+	return NULL;
+}
+
+// the detector compares integers; scores are in luma levels, typically 0.02-0.3 for a repeat and
+// 0.4-10 for a new picture
+#define CHIAKI_FRAME_DIFF_DETECTOR_SCALE 100.0
+
+static void decoder_content_cadence_off(ChiakiFfmpegDecoder *decoder, const char *why)
+{
+	CHIAKI_LOGW(decoder->log, "[cadence] telling repeats by picture content is not possible (%s), using encoded sizes", why);
+	decoder->cadence_by_content = false;
+	// the detector's history is in score units, which do not mix with sizes
+	ChiakiCadenceParams params = decoder->cadence.params;
+	chiaki_cadence_detector_init(&decoder->cadence, &params);
+}
+
+/**
+ * How much the decoded picture differs from the previous one (framediff.h), or a negative value
+ * when it cannot be told. Hardware frames are mapped for reading, which on VideoToolbox only
+ * locks the picture's memory.
+ */
+static double decoder_frame_diff(ChiakiFfmpegDecoder *decoder, const AVFrame *frame)
+{
+	const uint64_t begin_us = chiaki_time_now_monotonic_us();
+	const AVFrame *readable = frame;
+	if(frame->hw_frames_ctx)
+	{
+		if(!decoder->frame_diff_map)
+			decoder->frame_diff_map = av_frame_alloc();
+		if(!decoder->frame_diff_map)
+			return -1.0;
+		av_frame_unref(decoder->frame_diff_map);
+		decoder->frame_diff_map->format = AV_PIX_FMT_NONE;
+		int r = av_hwframe_map(decoder->frame_diff_map, frame, AV_HWFRAME_MAP_READ);
+		if(r < 0)
+		{
+			char err[AV_ERROR_MAX_STRING_SIZE] = { 0 };
+			av_strerror(r, err, sizeof(err));
+			decoder_content_cadence_off(decoder, err);
+			return -1.0;
+		}
+		readable = decoder->frame_diff_map;
+	}
+	const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(readable->format);
+	double score = -1.0;
+	if(!desc || (desc->flags & AV_PIX_FMT_FLAG_HWACCEL) || desc->comp[0].plane != 0 || desc->comp[0].step > 2)
+		decoder_content_cadence_off(decoder, desc ? desc->name : "unknown pixel format");
+	else
+	{
+		const int bits = desc->comp[0].depth;
+		score = chiaki_frame_diff_push(&decoder->frame_diff, readable->data[0], readable->linesize[0],
+				readable->width, readable->height, bits > 8 ? 2 : 1, desc->comp[0].shift > 0, bits);
+	}
+	if(readable == decoder->frame_diff_map)
+		av_frame_unref(decoder->frame_diff_map);
+
+	decoder->frame_diff_time_us += chiaki_time_now_monotonic_us() - begin_us;
+	if(++decoder->frame_diff_count == 600)
+	{
+		CHIAKI_LOGI(decoder->log, "[cadence] picture comparison takes %.0f us per frame",
+				(double)decoder->frame_diff_time_us / (double)decoder->frame_diff_count);
+		decoder->frame_diff_time_us = 0;
+		decoder->frame_diff_count = 0;
+	}
+	return score;
+}
+
+/**
+ * Run a decoded frame through the cadence detector. Every decoded frame has to pass through
+ * here exactly once and in order, including frames that are dropped before presentation.
+ */
+static ChiakiCadenceResult decoder_account_frame(ChiakiFfmpegDecoder *decoder, const AVFrame *frame,
+		size_t *encoded_size, uint64_t *arrival_us)
+{
+	int64_t pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
+	ChiakiFfmpegFrameMeta *meta = pts != AV_NOPTS_VALUE ? decoder_find_meta(decoder, pts) : NULL;
+	ChiakiCadenceResult result = { 0 };
+	if(!meta)
+	{
+		// without the size the frame cannot be classified, so it is passed on as new
+		result.mode = decoder->cadence.mode;
+		result.repeat = result.mode == CHIAKI_CADENCE_MODE_HALF ? 2 : 1;
+		if(encoded_size)
+			*encoded_size = 0;
+		if(arrival_us)
+			*arrival_us = 0;
+		return result;
+	}
+
+	double score = -1.0;
+	bool discontinuity = meta->discontinuity;
+	size_t measure = meta->encoded_size;
+	if(meta->discontinuity)
+		chiaki_frame_diff_reset(&decoder->frame_diff);
+	if(decoder->cadence_by_content)
+	{
+		score = decoder_frame_diff(decoder, frame);
+		if(decoder->cadence_by_content)
+		{
+			// the first picture after a gap has nothing to be compared with
+			if(score < 0.0)
+				discontinuity = true;
+			measure = score > 0.0 ? (size_t)(score * CHIAKI_FRAME_DIFF_DETECTOR_SCALE + 0.5) : 0;
+		}
+	}
+	result = chiaki_cadence_detector_push(&decoder->cadence, measure, discontinuity);
+	if(encoded_size)
+		*encoded_size = meta->encoded_size;
+	if(arrival_us)
+		*arrival_us = meta->arrival_us;
+	meta->valid = false;
+
+	if(decoder->cadence_log_frames)
+	{
+		CHIAKI_LOGI(decoder->log, "[cadence] pts=%" PRId64 " size=%" PRIu32 " diff=%.3f arrival_us=%" PRIu64 " small=%d dup=%d discontinuity=%d mode=%s ref=%.0f envelope=%.0f",
+				pts, meta->encoded_size, score, meta->arrival_us, result.small ? 1 : 0, result.duplicate ? 1 : 0,
+				meta->discontinuity ? 1 : 0, chiaki_cadence_mode_name(result.mode), decoder->cadence.reference_size,
+				decoder->cadence.envelope);
+	}
+
+	decoder->cadence_summary_frames++;
+	if(result.duplicate)
+		decoder->cadence_summary_duplicates++;
+	if(!decoder->cadence_last_summary_us)
+		decoder->cadence_last_summary_us = meta->arrival_us;
+	else if(meta->arrival_us - decoder->cadence_last_summary_us >= CHIAKI_CADENCE_SUMMARY_INTERVAL_US)
+	{
+		ChiakiLogLevel level = decoder->cadence_log_frames ? CHIAKI_LOG_INFO : CHIAKI_LOG_VERBOSE;
+		chiaki_log(decoder->log, level, "[cadence] summary mode=%s frames=%" PRIu64 " duplicates=%" PRIu64 " ref_size=%.0f envelope=%.0f full=%.2f half=%.2f mode_changes=%" PRIu64,
+				chiaki_cadence_mode_name(decoder->cadence.mode), decoder->cadence_summary_frames, decoder->cadence_summary_duplicates,
+				decoder->cadence.reference_size, decoder->cadence.envelope, decoder->cadence.full_fraction, decoder->cadence.half_fraction,
+				decoder->cadence.mode_changes);
+		decoder->cadence_last_summary_us = meta->arrival_us;
+		decoder->cadence_summary_frames = 0;
+		decoder->cadence_summary_duplicates = 0;
+	}
+	return result;
 }
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *decoder, ChiakiLog *log,
@@ -46,6 +241,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 	decoder->synthetic_candidate_duration_us = decoder->synthetic_frame_duration_us;
 	decoder->synthetic_last_sample_time_us = 0;
 	decoder->synthetic_candidate_count = 0;
+	decoder_cadence_init(decoder);
 
 	decoder->hw_device_ctx = hw_device_ctx ? av_buffer_ref(hw_device_ctx) : NULL;
 	decoder->hw_pix_fmt = AV_PIX_FMT_NONE;
@@ -118,6 +314,7 @@ error_codec_context:
 		av_buffer_unref(&decoder->hw_device_ctx);
 	avcodec_free_context(&decoder->codec_context);
 error_mutex:
+	decoder_cadence_fini(decoder);
 	chiaki_mutex_unlock(&decoder->mutex);
 	chiaki_mutex_fini(&decoder->mutex);
 	return CHIAKI_ERR_UNKNOWN;
@@ -129,6 +326,7 @@ CHIAKI_EXPORT void chiaki_ffmpeg_decoder_fini(ChiakiFfmpegDecoder *decoder)
 	avcodec_free_context(&decoder->codec_context);
 	if(decoder->hw_device_ctx)
 		av_buffer_unref(&decoder->hw_device_ctx);
+	decoder_cadence_fini(decoder);
 	chiaki_mutex_unlock(&decoder->mutex);
 	chiaki_mutex_fini(&decoder->mutex);
 }
@@ -138,6 +336,7 @@ CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t bu
 	ChiakiFfmpegDecoder *decoder = user;
 
 	chiaki_mutex_lock(&decoder->mutex);
+	const uint64_t arrival_us = chiaki_time_now_monotonic_us();
 	decoder->frames_lost += frames_lost;
 	decoder->frame_recovered = frame_recovered;
 	if(decoder->synthetic_last_sample_time_us)
@@ -196,6 +395,7 @@ CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t bu
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 8, 100)
 	packet->time_base = decoder->synthetic_time_base;
 #endif
+	decoder_record_packet(decoder, buf_size, packet->pts, frames_lost, frame_recovered, arrival_us);
 	decoder->synthetic_packet_pts += synthetic_duration_pts;
 	int r;
 send_packet:
@@ -212,6 +412,8 @@ send_packet:
 				goto hell;
 			}
 			r = avcodec_receive_frame(decoder->codec_context, frame);
+			if(r == 0)
+				decoder_account_frame(decoder, frame, NULL, NULL);
 			av_frame_free(&frame);
 			if(r != 0)
 			{
@@ -246,6 +448,11 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 	// always try to pull as much as possible and return only the very last frame
 	AVFrame *frame_last = NULL;
 	AVFrame *frame = NULL;
+	ChiakiCadenceResult cadence = { 0 };
+	bool cadence_known = false;
+	bool dropped_new_frame = false;
+	size_t encoded_size = 0;
+	uint64_t arrival_us = 0;
 	while(true)
 	{
 		AVFrame *next_frame;
@@ -271,7 +478,15 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 			frame = frame_last;
 			break;
 		}
+		// the previous frame of this batch is dropped in favour of this one
+		if(cadence_known && !cadence.duplicate)
+			dropped_new_frame = true;
+		cadence = decoder_account_frame(decoder, frame, &encoded_size, &arrival_us);
+		cadence_known = true;
 	}
+	// a repeat of a new frame that was just dropped carries that frame's content
+	if(cadence.duplicate && dropped_new_frame)
+		cadence.duplicate = false;
 	*frames_lost = decoder->frames_lost;
 	bool recovered = false;
 	if(frame && decoder->frame_recovered)
@@ -289,6 +504,14 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 	ChiakiFfmpegFrame frame_plus_stats = {};
 	frame_plus_stats.frame = frame;
 	frame_plus_stats.recovered = recovered;
+	if(frame && cadence_known)
+	{
+		frame_plus_stats.duplicate = cadence.duplicate && !recovered;
+		frame_plus_stats.cadence_mode = cadence.mode;
+		frame_plus_stats.cadence_repeat = cadence.repeat;
+		frame_plus_stats.encoded_size = encoded_size;
+		frame_plus_stats.arrival_us = arrival_us;
+	}
 	if(frame)
 	{
 		chiaki_ffmpeg_frame_get_timing(
@@ -338,6 +561,13 @@ CHIAKI_EXPORT void chiaki_ffmpeg_frame_get_timing(
 	if(fps <= 0.0)
 		fps = 60.0;
 	*out_duration = 1.0 / fps;
+}
+
+CHIAKI_EXPORT void chiaki_ffmpeg_decoder_get_cadence_stats(ChiakiFfmpegDecoder *decoder, ChiakiCadenceStats *stats)
+{
+	chiaki_mutex_lock(&decoder->mutex);
+	chiaki_cadence_detector_get_stats(&decoder->cadence, stats);
+	chiaki_mutex_unlock(&decoder->mutex);
 }
 
 CHIAKI_EXPORT enum AVPixelFormat chiaki_ffmpeg_decoder_get_pixel_format(ChiakiFfmpegDecoder *decoder)
