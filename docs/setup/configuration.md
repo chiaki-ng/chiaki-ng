@@ -119,7 +119,7 @@
 
                     === "PS4"
 
-                        Go to `Settings -> Remote Play -> Add Device`
+                        Go to `Settings -> Remote Play Connection Settings -> Add Device`
 
                 6. Enter the code from your device in the `Remote Play PIN` field
 
@@ -151,7 +151,7 @@
 
             5. Choose your console type
 
-            6. Enter your PSN Account-ID obtained in step 1 above (if not automatically copied).
+            6. If your `PSN Account-ID` is not filled automatically, use the registration dialog’s `PSN Login` or `Public Lookup` button to obtain it. Use the account belonging to the console user you want to connect as.
 
             7. Get a registration code for remote play
 
@@ -161,7 +161,7 @@
 
                 === "PS4"
 
-                    Go to `Settings -> Remote Play -> Add Device`
+                    Go to `Settings -> Remote Play Connection Settings -> Add Device`
 
             8. Enter the code from your device in the `PIN` field
 
