@@ -55,7 +55,7 @@ jobs:
           submodules: recursive
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: mingw64
+          msystem: clang64
           update: true
           install: git diffutils
           pacboy: >-
@@ -65,6 +65,7 @@ jobs:
             curl:p
             fast_float:p
             fftw:p
+            hidapi:p
             lcms2:p
             libdovi:p
             meson:p
@@ -88,7 +89,6 @@ jobs:
             spirv-cross:p
             vulkan:p
             vulkan-headers:p
-            compiler-rt:p
             
       - name: Install zip
         run: |
@@ -102,18 +102,17 @@ jobs:
         run: |
           curl -LO https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
           unzip ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/bin/." /mingw64/bin
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/include/." /mingw64/include
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/lib/." /mingw64/lib
+          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/bin/." /clang64/bin
+          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/include/." /clang64/include
+          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/lib/." /clang64/lib
 
       - name: Build SDL3
         run: |
-          INSTALL_PREFIX=/mingw64 scripts/build-sdl3.sh .
-          INSTALL_PREFIX=/mingw64 scripts/build-hidapi.sh .
+          INSTALL_PREFIX=/clang64 scripts/build-sdl3.sh .
 
       - name: Build libdatachannel
         run: |
-          INSTALL_PREFIX=/mingw64 scripts/build-libdatachannel.sh build_libdatachannel
+          INSTALL_PREFIX=/clang64 scripts/build-libdatachannel.sh build_libdatachannel
 
       - name: Configure chiaki-ng
         run: |
@@ -125,7 +124,7 @@ jobs:
           
       - name: Deploy chiaki-ng
         run: |
-          ./scripts/deploy-windows-msys2.sh chiaki-ng-Win build/gui/chiaki.exe "${{ github.workspace }}/build/third-party/cpp-steam-tools" /mingw64 gui/src/qml
+          ./scripts/deploy-windows-msys2.sh chiaki-ng-Win build/gui/chiaki.exe "${{ github.workspace }}/build/third-party/cpp-steam-tools" /clang64 gui/src/qml
 
       - name: Package chiaki-ng
         run: |
@@ -224,7 +223,7 @@ jobs:
 
       - name: Build libbplacebo
         run: |
-          scripts/build-libplacebo-windows-arm.sh
+          scripts/build-libplacebo-windows.sh
 
       - name: Setup ffmpeg
         run: |
