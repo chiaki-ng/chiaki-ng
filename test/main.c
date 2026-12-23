@@ -17,6 +17,8 @@ extern MunitTest tests_regist[];
 extern MunitTest tests_aia[];
 #endif
 extern MunitTest tests_bitstream[];
+extern MunitTest tests_cadence[];
+extern MunitTest tests_framediff[];
 #if CHIAKI_LIB_ENABLE_FFMPEG_DECODER
 extern MunitTest tests_ffmpegdecoder[];
 #endif
@@ -104,6 +106,20 @@ static MunitSuite suites[] = {
 	{
 		"/bitstream",
 		tests_bitstream,
+		NULL,
+		1,
+		MUNIT_SUITE_OPTION_NONE
+	},
+	{
+		"/cadence",
+		tests_cadence,
+		NULL,
+		1,
+		MUNIT_SUITE_OPTION_NONE
+	},
+	{
+		"/framediff",
+		tests_framediff,
 		NULL,
 		1,
 		MUNIT_SUITE_OPTION_NONE

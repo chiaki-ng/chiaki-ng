@@ -981,6 +981,32 @@ bool QmlSettings::directFrameMapping() const
     return settings->GetDirectFrameMapping();
 }
 
+bool QmlSettings::dropRepeatedFrames() const
+{
+    return settings->GetDropRepeatedFrames();
+}
+
+void QmlSettings::setDropRepeatedFrames(bool enabled)
+{
+    if (enabled == settings->GetDropRepeatedFrames())
+        return;
+    settings->SetDropRepeatedFrames(enabled);
+    emit dropRepeatedFramesChanged();
+}
+
+bool QmlSettings::frameInterpolation() const
+{
+    return settings->GetFrameInterpolation();
+}
+
+void QmlSettings::setFrameInterpolation(bool enabled)
+{
+    if (enabled == settings->GetFrameInterpolation())
+        return;
+    settings->SetFrameInterpolation(enabled);
+    emit frameInterpolationChanged();
+}
+
 void QmlSettings::setDirectFrameMapping(bool enabled)
 {
     if (enabled == settings->GetDirectFrameMapping())
@@ -1970,6 +1996,8 @@ void QmlSettings::refreshAllKeys()
 void QmlSettings::refreshAllPlaceboKeys()
 {
     emit directFrameMappingChanged();
+    emit dropRepeatedFramesChanged();
+    emit frameInterpolationChanged();
     emit placeboUpscalerChanged();
     emit placeboPlaneUpscalerChanged();
     emit placeboDownscalerChanged();

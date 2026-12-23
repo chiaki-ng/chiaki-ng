@@ -30,4 +30,16 @@
     <file alias="FSRCNNX_x2_8-0-4-1.glsl">shaders/FSRCNNX_x2_8-0-4-1.glsl</file>
     <file alias="FSRCNNX_x2_16-0-4-1.glsl">shaders/FSRCNNX_x2_16-0-4-1.glsl</file>
   </qresource>
+  <qresource prefix="/shaders/framegen">
+    <file alias="common.glsl">shaders/framegen/common.glsl</file>
+    <file alias="luma.glsl">shaders/framegen/luma.glsl</file>
+    <file alias="down.glsl">shaders/framegen/down.glsl</file>
+    <file alias="search_full_cost.glsl">shaders/framegen/search_full_cost.glsl</file>
+    <file alias="search_refine_cost.glsl">shaders/framegen/search_refine_cost.glsl</file>
+    <file alias="finalize_cost.glsl">shaders/framegen/finalize_cost.glsl</file>
+    <file alias="pick.glsl">shaders/framegen/pick.glsl</file>
+    <file alias="stats_rows.glsl">shaders/framegen/stats_rows.glsl</file>
+    <file alias="stats.glsl">shaders/framegen/stats.glsl</file>
+    <file alias="warp.glsl">shaders/framegen/warp.glsl</file>
+  </qresource>
 </RCC>
