@@ -4,6 +4,7 @@
 #define CHIAKI_SETTINGS_H
 
 #include <chiaki/session.h>
+#include <chiaki/gyroaim.h>
 
 #include "host.h"
 
@@ -304,6 +305,20 @@ class Settings : public QObject
 
 		float GetHapticOverride() const 			{ return settings.value("settings/haptic_override", 1.0).toFloat(); }
 		void SetHapticOverride(float override)	{ settings.setValue("settings/haptic_override", override); }
+
+		ChiakiGyroAimActivation GetGyroAimActivation() const;
+		void SetGyroAimActivation(ChiakiGyroAimActivation activation);
+
+		int GetGyroAimSensitivity() const          { return settings.value("settings/gyro_aim_sensitivity", 100).toInt(); }
+		void SetGyroAimSensitivity(int percent)    { settings.setValue("settings/gyro_aim_sensitivity", percent); }
+
+		int GetGyroAimAntiDeadzone() const         { return settings.value("settings/gyro_aim_anti_deadzone", 15).toInt(); }
+		void SetGyroAimAntiDeadzone(int percent)   { settings.setValue("settings/gyro_aim_anti_deadzone", percent); }
+
+		bool GetGyroAimInvertY() const             { return settings.value("settings/gyro_aim_invert_y", false).toBool(); }
+		void SetGyroAimInvertY(bool invert)        { settings.setValue("settings/gyro_aim_invert_y", invert); }
+
+		ChiakiGyroAim GetGyroAim() const;
 
 		ChiakiVideoResolutionPreset GetResolutionLocalPS4() const;
 		ChiakiVideoResolutionPreset GetResolutionRemotePS4() const;

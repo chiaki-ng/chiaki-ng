@@ -9,6 +9,7 @@
 #include <chiaki/session.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/regist.h>
+#include <chiaki/gyroaim.h>
 
 #include <string.h>
 #include <linux/in.h>
@@ -128,6 +129,7 @@ typedef struct android_chiaki_session_t
 {
 	ChiakiSession session;
 	ChiakiLog *log;
+	ChiakiGyroAim gyro_aim;
 	jobject java_session;
 	jclass java_session_class;
 	jmethodID java_session_event_connected_meth;
@@ -279,6 +281,7 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 		goto beach;
 	}
 	memset(session, 0, sizeof(AndroidChiakiSession));
+	chiaki_gyro_aim_init(&session->gyro_aim);
 	session->log = log;
 	err = android_chiaki_video_decoder_init(&session->video_decoder, log, connect_info.video_profile.width, connect_info.video_profile.height,
 			connect_info.ps5 ? connect_info.video_profile.codec : CHIAKI_CODEC_H264);
@@ -450,7 +453,17 @@ JNIEXPORT void JNICALL JNI_FCN(sessionSetControllerState)(JNIEnv *env, jobject o
 	controller_state.orient_y = E->GetFloatField(env, controller_state_java, session->java_controller_state_orient_y);
 	controller_state.orient_z = E->GetFloatField(env, controller_state_java, session->java_controller_state_orient_z);
 	controller_state.orient_w = E->GetFloatField(env, controller_state_java, session->java_controller_state_orient_w);
+	chiaki_gyro_aim_apply(&session->gyro_aim, &controller_state);
 	chiaki_session_set_controller_state(&session->session, &controller_state);
+}
+
+JNIEXPORT void JNICALL JNI_FCN(sessionSetGyroAim)(JNIEnv *env, jobject obj, jlong ptr, jint activation, jfloat sensitivity, jfloat anti_deadzone, jboolean invert_y)
+{
+	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+	session->gyro_aim.activation = (ChiakiGyroAimActivation)activation;
+	session->gyro_aim.sensitivity = sensitivity;
+	session->gyro_aim.anti_deadzone = anti_deadzone;
+	session->gyro_aim.invert_y = invert_y;
 }
 
 JNIEXPORT void JNICALL JNI_FCN(sessionSetLoginPin)(JNIEnv *env, jobject obj, jlong ptr, jstring pin_java)
