@@ -25,6 +25,5 @@ In order to utilize hardware decoding, necessary VA-API component needs to be in
 
 ## Windows
 
-Windows support is reduced to the absolute minimum for maintainability.
-Official Windows builds are done on AppVeyor within MSYS2 using this script, which can also work as a template for building locally: [scripts/appveyor.sh](../scripts/appveyor.sh).
+Official Windows builds are done by the GitHub workflows, with MSYS2 ([build-msys2.yml](../.github/workflows/build-msys2.yml)) and with Visual Studio ([build-windows-x86.yml](../.github/workflows/build-windows-x86.yml)), which can also work as templates for building locally.
 Other methods of building may work, but will not be officially supported.
