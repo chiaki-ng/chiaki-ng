@@ -528,8 +528,13 @@ void QmlBackend::teardownSession()
     chiaki_log_mutex.unlock();
 
     // 1) Stop any new signal deliveries from the session, most importantly the
-    //    frame-thread FfmpegFrameAvailable handler.
+    //    frame-thread FfmpegFrameAvailable handler, and stop the async FFmpeg
+    //    decoder thread before draining the frame thread so no further
+    //    callbacks touch `session` during teardown.
     session->disconnect();
+    if (ChiakiFfmpegDecoder *decoder = session->GetFfmpegDecoder()) {
+        chiaki_ffmpeg_decoder_stop(decoder);
+    }
 
     // 2) Drain the frame thread's already-queued lambdas. QMetaObject::invoke
     //    queues this barrier *after* any in-flight FfmpegFrameAvailable call, so

@@ -123,6 +123,24 @@ CHIAKI_EXPORT bool chiaki_reorder_queue_peek(ChiakiReorderQueue *queue, uint64_t
  */
 CHIAKI_EXPORT void chiaki_reorder_queue_drop(ChiakiReorderQueue *queue, uint64_t index);
 
+/**
+ * Advance queue->begin past any contiguous missing (unset) slots at the head of the queue.
+ * Does not drop any present elements.
+ * @return the number of missing slots skipped (0 if queue is empty or head slot is already present).
+ */
+CHIAKI_EXPORT uint64_t chiaki_reorder_queue_skip_gap(ChiakiReorderQueue *queue);
+
+/**
+ * Check whether pushing seq_num would exceed the current queue window capacity and require
+ * advancing queue->begin. Returns false for outdated, in-window, or ambiguous half-space seq_nums.
+ */
+CHIAKI_EXPORT bool chiaki_reorder_queue_would_overflow(ChiakiReorderQueue *queue, uint64_t seq_num);
+
+/**
+ * Check whether an element with the given sequence number is currently present in the queue.
+ */
+CHIAKI_EXPORT bool chiaki_reorder_queue_contains(ChiakiReorderQueue *queue, uint64_t seq_num);
+
 #ifdef __cplusplus
 }
 #endif
