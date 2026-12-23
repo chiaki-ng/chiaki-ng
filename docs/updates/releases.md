@@ -1,4 +1,4 @@
-# `chiaki-ng` Releases
+# chiaki-ng standalone Releases
 ## Moving to FlatHub
 
 !!! Caution "Legacy Repo Deprecation"
@@ -71,7 +71,7 @@ In order to update your already installed `chiaki-ng` to the newest version, eit
 
 === "Windows/MacOS/Linux Appimage"
 
-     Download the appropriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you can use the App Store app instead <!-- MAINTAINER: the App Store link is missing here -->)
+     Download the appropriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](../apple/index.md), whose Mac version is coming soon)
 
 ## Releases (Newest First)
 

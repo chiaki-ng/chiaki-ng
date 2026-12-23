@@ -28,6 +28,7 @@ jobs:
       with:
         # a tag like v1.10.1-rc1 makes a pre-release, to test the release build before the real tag
         prerelease: ${{ contains(github.ref_name, '-') }}
+        name: chiaki-ng standalone ${{ github.ref_name }}
         allowUpdates: true
         bodyFile: "${{ github.workspace }}/doc/release_notes.md"
         token: "${{ secrets.RELEASE_PAT }}"

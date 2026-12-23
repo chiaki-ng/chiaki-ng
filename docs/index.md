@@ -1,16 +1,23 @@
-# PlayStation Remote Play for Everyone
+# chiaki-ng standalone
 
-!!! Abstract "Site Purpose"
+!!! Abstract "PlayStation Remote Play for everyone"
 
-    This site serves to get you up and running with chiaki-ng!
+    chiaki-ng standalone is the chiaki-ng app for Linux (including the Steam Deck), Windows and macOS. It streams your own PS5 or PS4 at home or over the internet, and it's free and open source. This site gets you up and running with it.
 
 ## Getting Started
 
-!!! Tip "On a Mac, iPhone or iPad?"
+Start by visiting the [Setup section](setup/index.md) and following each of the subsections to learn how to set up chiaki-ng standalone.
 
-    chiaki-ng for Apple, a native app for Mac, iPhone and iPad, is now [on the App Store](https://apps.apple.com/app/chiaki-ng/id6829672217){target="_blank" rel="noopener"} for iPhone and iPad. The Mac version is in beta and coming soon. See [chiaki-ng for Apple](apple/index.md) to get started.
+## The chiaki-ng Apps
 
-Start by visiting the [Setup section](setup/index.md){target="_blank" rel="noopener"} and following each of the subsections to learn how to setup `chiaki-ng`.
+| App | For | Where to get it |
+|---|---|---|
+| **chiaki-ng standalone** (this site) | Linux, Steam Deck, Windows, and macOS 12 or later on Intel and Apple Silicon | [Installation](setup/installation.md) |
+| [**chiaki-ng-swift**](apple/index.md) | iPhone and iPad; the Mac version is coming soon | [App Store](https://apps.apple.com/app/chiaki-ng/id6829672217){target="_blank" rel="noopener"} |
+| [**chiaki-ng-kt**](android/index.md) | Android | Coming soon |
+| [**akira**](switch/index.md) | Nintendo Switch and Switch 2 | [GitHub](https://github.com/chiaki-ng/akira/releases){target="_blank" rel="noopener"} |
+
+All of them are built on the [chiaki-ng core](https://github.com/chiaki-ng/chiaki-ng-core){target="_blank" rel="noopener"}, the Remote Play protocol as a library of its own. Android forks and other apps can use it too under the terms of its license, the AGPL v3. See [chiaki-ng-kt](android/index.md#building-on-the-chiaki-ng-core) for more.
 
 ## Supporting
 
@@ -18,7 +25,7 @@ Start by visiting the [Setup section](setup/index.md){target="_blank" rel="noope
 
 ## Getting Updates
 
-Visit [chiaki-ng Releases](updates/releases.md){target="_blank" rel="noopener"} for instructions on updating to the newest release, with notes for each release.
+Visit [chiaki-ng standalone releases](updates/releases.md) for instructions on updating to the newest release, with notes for each release.
 
 ## Additional Information
 
@@ -28,11 +35,11 @@ Visit [chiaki-ng Releases](updates/releases.md){target="_blank" rel="noopener"} 
 
 ### About `chiaki-ng`
 
-`chiaki-ng` aims to serve as a next generation of Chiaki bringing new features and changes to the existing project which is now in maintenance mode. It is available on Linux, Windows, and MacOS.
+`chiaki-ng` aims to serve as a next generation of Chiaki bringing new features and changes to the existing project which is now in maintenance mode. chiaki-ng standalone is available on Linux, Windows, and macOS, and the [apps above](#the-chiaki-ng-apps) bring chiaki-ng to Apple devices, Android and the Nintendo Switch.
 
-!!! Question "Where is `chiaki-ng` available?"
+!!! Question "Where is chiaki-ng standalone available?"
 
-    There is a flatpak on flathub for Linux (https://flathub.org/apps/io.github.streetpea.Chiaki4deck){target="_blank" rel="noopener"} as well as packages for Linux, Windows, and macOS 12 (Monterey) or later on Intel and Apple Silicon on the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"}. Apple Silicon Macs with macOS 26 (Tahoe) or later can also use the App Store app. <!-- MAINTAINER: the App Store link is missing here --> See the [Installation section](setup/installation.md){target="_blank" rel="noopener"} to get started.
+    There is a flatpak on flathub for Linux (https://flathub.org/apps/io.github.streetpea.Chiaki4deck){target="_blank" rel="noopener"} as well as packages for Linux, Windows, and macOS 12 (Monterey) or later on Intel and Apple Silicon on the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"}. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](apple/index.md), whose Mac version is coming soon. See the [Installation section](setup/installation.md){target="_blank" rel="noopener"} to get started.
     
 For users that want to build from source, I have also provided the updated source code on the accompanying GitHub repo (the link to the GitHub is on the top right [top left menu on mobile] of the site banner you see if you scroll to the top of any page). Instructions for this are in the [DIY section](diy/buildit.md){target="_blank" rel="noopener"}. As it stands, a lot of the documentation applies to the general Chiaki flatpak in addition to the `chiaki-ng` flatpak, but instructions are specifically tailored to `chiaki-ng` and the updates included therein. To use this documentation with the Chiaki flatpak replace `io.github.streetpea.Chiaki4deck` with `re.chiaki.Chiaki` where applicable and note that the features listed in the [Updates section](updates/done.md){target="_blank" rel="noopener"} will not work with that version (they only work with `chiaki-ng` until the main `Chiaki` flatpak gets an update.)
 

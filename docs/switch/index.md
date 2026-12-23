@@ -1,6 +1,6 @@
-# chiaki-ng for Switch/2
+# akira: chiaki-ng for Switch/2
 
-Switch and Switch 2 releases are maintained within the chiaki-ng organization under the akira repositories.
+akira brings chiaki-ng to the Nintendo Switch and Switch 2. Its releases are maintained within the chiaki-ng organization in the akira repositories, and it is built on the [chiaki-ng core](https://github.com/chiaki-ng/chiaki-ng-core){target="_blank" rel="noopener"}.
 
 <table align="center">
   <tr>

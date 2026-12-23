@@ -1,3 +1,5 @@
+chiaki-ng standalone for Linux, Windows and macOS. For iPhone and iPad see [chiaki-ng-swift](https://chiaki-ng.github.io/chiaki-ng/apple/), for the Nintendo Switch [akira](https://chiaki-ng.github.io/chiaki-ng/switch/), and for Android [chiaki-ng-kt](https://chiaki-ng.github.io/chiaki-ng/android/) (coming soon).
+
 ## System Pre-requisites
 
 ### All Systems
@@ -5,7 +7,7 @@
 
 ### MacOS
 - macOS 12 (Monterey) or later, on an Intel or Apple Silicon Mac
-- On Apple Silicon with macOS 26 (Tahoe) or later you can use the App Store app instead <!-- MAINTAINER: the App Store link is missing here -->
+- On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](https://chiaki-ng.github.io/chiaki-ng/apple/), whose Mac version is coming soon
 
 ### Linux Flatpak
 - pipewire
@@ -38,9 +40,9 @@
   ```
  - Attached releases (installer and portable)
 
-## Switch:
+## Switch and Switch 2:
 
-Please see akira releases here: https://github.com/xlanor/akira/releases
+Please see akira releases here: https://github.com/chiaki-ng/akira/releases (Switch) and https://github.com/chiaki-ng/akira-ounce/releases (Switch 2)
 
 ## Additional Notes
 Note: Pipewire required for appimage. For Linux, pipewire is required for DualSense haptics.
