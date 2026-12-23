@@ -3032,6 +3032,20 @@ DialogView {
                             Material.roundedScale: Material.SmallScale
                         }
 
+                    C.CheckBox {
+                        text: qsTr("Group accounts under consoles (unchecked)")
+                        checked: Chiaki.settings.groupAccountsByConsole
+                        onToggled: Chiaki.settings.groupAccountsByConsole = checked
+                    }
+
+                    C.TextField {
+                        visible: Chiaki.settings.groupAccountsByConsole
+                        placeholderText: qsTr("Name for the default profile")
+                        text: Chiaki.settings.defaultProfileName
+                        onEditingFinished: Chiaki.settings.defaultProfileName = text.trim()
+                        Layout.preferredWidth: 400
+                    }
+
                     C.Button {
                         id: exportButton
                         text: qsTr("Export settings to file")

@@ -276,6 +276,11 @@ class Settings : public QObject
 		bool GetStreamerMode() const		{ return settings.value("settings/streamer_mode", false).toBool(); }
 		void SetStreamerMode(bool enabled)	{ settings.setValue("settings/streamer_mode", enabled); }
 
+		bool GetGroupAccountsByConsole() const		{ return default_settings.value("settings/group_accounts_by_console", false).toBool(); }
+		void SetGroupAccountsByConsole(bool enabled)	{ default_settings.setValue("settings/group_accounts_by_console", enabled); }
+		QString GetDefaultProfileName() const		{ return default_settings.value("settings/default_profile_name").toString(); }
+		void SetDefaultProfileName(const QString &name)	{ default_settings.setValue("settings/default_profile_name", name); }
+
 		bool GetButtonsByPosition() const 		{ return settings.value("settings/buttons_by_pos", false).toBool(); }
 		void SetButtonsByPosition(bool enabled) { settings.setValue("settings/buttons_by_pos", enabled); }
 

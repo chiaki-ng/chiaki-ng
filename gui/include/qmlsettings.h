@@ -32,6 +32,8 @@ class QmlSettings : public QObject
 #endif
     Q_PROPERTY(bool showStreamStats READ showStreamStats WRITE setShowStreamStats NOTIFY showStreamStatsChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
+    Q_PROPERTY(bool groupAccountsByConsole READ groupAccountsByConsole WRITE setGroupAccountsByConsole NOTIFY groupAccountsByConsoleChanged)
+    Q_PROPERTY(QString defaultProfileName READ defaultProfileName WRITE setDefaultProfileName NOTIFY defaultProfileNameChanged)
     Q_PROPERTY(float hapticOverride READ hapticOverride WRITE setHapticOverride NOTIFY hapticOverrideChanged)
     Q_PROPERTY(int displayTargetContrast READ displayTargetContrast WRITE setDisplayTargetContrast NOTIFY displayTargetContrastChanged)
     Q_PROPERTY(int displayTargetPeak READ displayTargetPeak WRITE setDisplayTargetPeak NOTIFY displayTargetPeakChanged)
@@ -182,6 +184,11 @@ public:
 
     bool streamerMode() const;
     void setStreamerMode(bool enabled);
+
+    bool groupAccountsByConsole() const;
+    void setGroupAccountsByConsole(bool enabled);
+    QString defaultProfileName() const;
+    void setDefaultProfileName(const QString &name);
 
     int displayTargetContrast() const;
     void setDisplayTargetContrast(int contrast);
@@ -642,6 +649,8 @@ signals:
     void audioVideoDisabledChanged();
     void showStreamStatsChanged();
     void streamerModeChanged();
+    void groupAccountsByConsoleChanged();
+    void defaultProfileNameChanged();
     void fpsLocalPS4Changed();
     void fpsRemotePS4Changed();
     void fpsLocalPS5Changed();
