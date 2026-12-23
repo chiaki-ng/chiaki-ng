@@ -4,6 +4,8 @@ site_url: https://chiaki-ng.github.io/chiaki-ng/
 edit_uri: edit/main/docs
 nav:
   - Home: index.md
+  - chiaki-ng for Apple: apple/index.md
+  - chiaki-ng for Switch/2: switch/index.md
   - Setup:
     - Setup Overview: setup/index.md
     - Installation: setup/installation.md

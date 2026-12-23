@@ -6,6 +6,10 @@
 
 ## Getting Started
 
+!!! Tip "On a Mac, iPhone or iPad?"
+
+    chiaki-ng for Apple, a native app for Mac, iPhone and iPad, is now [on the App Store](https://apps.apple.com/app/chiaki-ng/id6829672217){target="_blank" rel="noopener"} for iPhone and iPad. The Mac version is in beta and coming soon. See [chiaki-ng for Apple](apple/index.md) to get started.
+
 Start by visiting the [Setup section](setup/index.md){target="_blank" rel="noopener"} and following each of the subsections to learn how to setup `chiaki-ng`.
 
 ## Supporting
@@ -64,3 +68,5 @@ Please submit general issues to the [chiaki-ng GitHub](https://github.com/chiaki
 * [Joni Bimbashi](https://github.com/jonibim){target="_blank" rel="noopener"}
 * [David Rosca](https://github.com/nowrep){target="_blank" rel="noopener"}
 * [Street Pea](https://github.com/streetpea){target="_blank" rel="noopener"}
+* [xlanor](https://github.com/xlanor){target="_blank" rel="noopener"}
+* [kyogre404](https://github.com/kyogre404){target="_blank" rel="noopener"}
