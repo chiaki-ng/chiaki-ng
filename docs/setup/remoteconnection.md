@@ -72,6 +72,7 @@ The remote connection via PSN uses PSN servers as an initial go-between to excha
         1. Make sure the console is registered via the standard local registration
         2. Make sure the console doesn't appear on your chiaki-ng menu (i.e., make sure it's not available locally)
         3. Hit the button to `Refresh PSN hosts` to query the PSN network again for the console.
+        4. If you renamed your PS5 and have one registered PS5 and one PS5 on PSN, confirm the prompt to show it under its saved name. Select it to connect. This may wake the console. Chiaki checks the hardware address against your registration before streaming. After a successful connection, Chiaki remembers the verified association for future refreshes and auto-connect.
 
 4. Wait for the connection to load
 5. Play

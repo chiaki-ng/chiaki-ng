@@ -539,6 +539,16 @@ Item {
             root.showPSNTokenDialog(true);
         }
 
+        function onPsnRenameRequested(duid) {
+            if (Chiaki.autoConnect) {
+                Chiaki.stopAutoConnect();
+                root.showMainView();
+            }
+            root.showConfirmDialog(qsTr("Did you rename your PS5?"),
+                qsTr("PSN found one PS5 with a different name. Show it under the saved name?\nConnecting may wake it. Chiaki will check its hardware address before streaming."),
+                () => Chiaki.confirmPsnRename(duid));
+        }
+
         function onError(title, text) {
             errorTitleLabel.text = title;
             errorTextLabel.text = text;

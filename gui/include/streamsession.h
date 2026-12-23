@@ -116,6 +116,7 @@ class SdeckHapticsWorker;
 		int32_t echo_suppress_level;
 #endif
 		QString duid;
+		HostMAC expected_server_mac;
 		QString psn_token;
 		QString psn_account_id;
 		uint16_t dpad_touch_increment;
