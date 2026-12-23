@@ -329,6 +329,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->duid = std::move(duid);
 	this->auto_regist = auto_regist;
 	this->dpad_touch_increment = settings->GetDpadTouchEnabled() ? settings->GetDpadTouchIncrement(): 0;
+	this->touchpad_click_only = settings->GetTouchpadClickOnly();
 	this->dpad_touch_shortcut1 = settings->GetDpadTouchShortcut1();
 	if(this->dpad_touch_shortcut1 > 0)
 		this->dpad_touch_shortcut1 = 1 << (this->dpad_touch_shortcut1 - 1);
@@ -520,6 +521,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	chiaki_controller_state_set_idle(&dpad_touch_state);
 	dpad_touch_value = QPair<uint16_t, uint16_t>(0,0);
 	dpad_touch_increment = connect_info.dpad_touch_increment;
+	touchpad_click_only = connect_info.touchpad_click_only;
 	dpad_touch_timer = new QTimer(this);
 	connect(dpad_touch_timer, &QTimer::timeout, this, &StreamSession::DpadSendFeedbackState);
 	dpad_touch_timer->setInterval(DPAD_TOUCH_UPDATE_INTERVAL_MS);
@@ -1316,8 +1318,25 @@ void StreamSession::DpadSendFeedbackState()
 		if(dpad_touch_id >= 0 && !dpad_touch_stop_timer->isActive())
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
+	if(touchpad_click_only)
+		DropTouchesUnlessClicked(&state);
 	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
 	chiaki_session_set_controller_state(&session, &state);
+}
+
+// The PS5 treats a Remote Play touch on the touchpad as a touchpad click (chiaki-ng #894).
+// With touchpad_click_only set, touches only reach the console while the touchpad is clicked,
+// so resting a finger on it does nothing and a click still carries its position.
+void StreamSession::DropTouchesUnlessClicked(ChiakiControllerState *state)
+{
+	if(state->buttons & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD)
+		return;
+	for(size_t i = 0; i < CHIAKI_CONTROLLER_TOUCHES_MAX; i++)
+	{
+		state->touches[i].id = -1;
+		state->touches[i].x = 0;
+		state->touches[i].y = 0;
+	}
 }
 
 void StreamSession::SendFeedbackState()
@@ -1372,6 +1391,8 @@ void StreamSession::SendFeedbackState()
 		if(dpad_touch_id >= 0 && !dpad_touch_stop_timer->isActive())
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
+	if(touchpad_click_only)
+		DropTouchesUnlessClicked(&state);
 	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
 	chiaki_session_set_controller_state(&session, &state);
 }

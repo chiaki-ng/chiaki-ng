@@ -83,6 +83,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool mouseTouchEnabled READ mouseTouchEnabled WRITE setMouseTouchEnabled NOTIFY mouseTouchEnabledChanged)
     Q_PROPERTY(bool keyboardEnabled READ keyboardEnabled WRITE setKeyboardEnabled NOTIFY keyboardEnabledChanged)
     Q_PROPERTY(bool dpadTouchEnabled READ dpadTouchEnabled WRITE setDpadTouchEnabled NOTIFY dpadTouchEnabledChanged)
+    Q_PROPERTY(bool touchpadClickOnly READ touchpadClickOnly WRITE setTouchpadClickOnly NOTIFY touchpadClickOnlyChanged)
     Q_PROPERTY(bool iDROnFECFailureEnabled READ iDROnFECFailureEnabled WRITE setIDROnFECFailureEnabled NOTIFY iDROnFECFailureEnabledChanged)
     Q_PROPERTY(uint16_t dpadTouchIncrement READ dpadTouchIncrement WRITE setDpadTouchIncrement NOTIFY dpadTouchIncrementChanged)
     Q_PROPERTY(uint dpadTouchShortcut1 READ dpadTouchShortcut1 WRITE setDpadTouchShortcut1 NOTIFY dpadTouchShortcut1Changed)
@@ -552,6 +553,8 @@ public:
 
     bool dpadTouchEnabled() const;
     void setDpadTouchEnabled(bool enabled);
+    bool touchpadClickOnly() const;
+    void setTouchpadClickOnly(bool enabled);
 
     uint16_t dpadTouchIncrement() const;
     void setDpadTouchIncrement(uint16_t increment);
@@ -683,6 +686,7 @@ signals:
     void mouseTouchEnabledChanged();
     void keyboardEnabledChanged();
     void dpadTouchEnabledChanged();
+    void touchpadClickOnlyChanged();
     void dpadTouchIncrementChanged();
     void dpadTouchShortcut1Changed();
     void dpadTouchShortcut2Changed();
