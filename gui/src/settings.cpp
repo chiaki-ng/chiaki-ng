@@ -752,6 +752,17 @@ void Settings::SetPacketLossReportedMax(float reported_max)
 	settings.setValue("settings/packet_loss_reported_max", QString("%1").arg(reported_max, 0, 'f', 2));
 }
 
+int Settings::GetJitterBufferMs() const
+{
+	int ms = settings.value("settings/jitter_buffer_ms", CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_DEFAULT).toInt();
+	return qBound(CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_DEFAULT, ms, CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_MAX);
+}
+
+void Settings::SetJitterBufferMs(int ms)
+{
+	settings.setValue("settings/jitter_buffer_ms", qBound(CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_DEFAULT, ms, CHIAKI_TAKION_AV_REORDER_TIMEOUT_MS_MAX));
+}
+
 static const QMap<WindowType, QString> window_type_values = {
 	{ WindowType::SelectedResolution, "Selected Resolution" },
 	{ WindowType::CustomResolution, "Custom Resolution"},

@@ -87,6 +87,7 @@ class SdeckHapticsWorker;
 		QString initial_login_pin;
 		ChiakiConnectVideoProfile video_profile;
 		double packet_loss_max;
+		unsigned int av_reorder_timeout_ms = 0;
 		unsigned int audio_buffer_size;
 		int audio_volume;
 		bool fullscreen;
