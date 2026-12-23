@@ -27,7 +27,7 @@ public:
     QString GetVIDPID() const;
 
 private:
-    void sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    void sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier, bool autorep = false);
 
     QObject *target = {};
     uint32_t escape_shortcut = 0;
