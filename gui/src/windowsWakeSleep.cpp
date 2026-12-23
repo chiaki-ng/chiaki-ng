@@ -92,6 +92,13 @@ WindowsWakeState WindowsWakeSleep::getWakeState()
     return this->wake_state;
 }
 
+void WindowsWakeSleep::simulateUserActivity()
+{
+    // Windows does not count controller input as user activity, so reset the display and system idle timers
+    if (SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) == 0)
+        qCWarning(chiakiGui) << "Failed sending controller activity to Windows";
+}
+
 void WindowsWakeSleep::awake()
 {
     emit wokeUp();
