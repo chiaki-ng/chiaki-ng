@@ -98,6 +98,59 @@ class ControllerMapperTest : public QObject
 			QCOMPARE(mapper.Inputs()["a"], (QStringList{"b22", "b20"}));
 		}
 
+		// A player's own buttons: SDL's names of the controller's buttons, behind "g:"
+		static void LoadPlayer(ControllerMapper &mapper)
+		{
+			ControllerInputs standard;
+			const QStringList only = {"a", "b", "x", "y", "start", "leftshoulder", "lefttrigger"};
+			for(const QString &control : only)
+				standard.insert(control, {"g:" + control});
+			mapper.Load("0x054c:0x0ce6", "Controller", standard, standard, true, only, 2);
+		}
+
+		void showsOnlyAPlayersButtons()
+		{
+			ControllerMapper mapper;
+			LoadPlayer(mapper);
+			QVERIFY(mapper.ForPlayer());
+			QCOMPARE(mapper.Player(), 2);
+			QCOMPARE(mapper.ControlCount(), 7);
+			QCOMPARE(mapper.Controls().size(), 7);
+			QCOMPARE(Find(mapper, "a")["inputs"].toStringList(), QStringList{"Cross"});
+			// A stick is never a player's
+			mapper.listen("leftx", 0);
+			QVERIFY(mapper.Listening().isEmpty());
+			mapper.Assign("leftx", "g:a", 0);
+			QVERIFY(mapper.IsDefault());
+		}
+
+		void aPlayersButtonsTrade()
+		{
+			ControllerMapper mapper;
+			LoadPlayer(mapper);
+			mapper.Assign("a", "g:b", 0);
+			QCOMPARE(mapper.Inputs()["a"], QStringList{"g:b"});
+			QCOMPARE(mapper.Inputs()["b"], QStringList{"g:a"});
+			QCOMPARE(mapper.Notice(), "The Circle button is now Cross. Circle took the Cross button in return.");
+			mapper.Assign("lefttrigger", "g:leftshoulder", 0);
+			QCOMPARE(mapper.Inputs()["lefttrigger"], QStringList{"g:leftshoulder"});
+			QCOMPARE(mapper.Inputs()["leftshoulder"], QStringList{"g:lefttrigger"});
+		}
+
+		void aPlayerWithoutMenuButtonsIsNotAsked()
+		{
+			ControllerMapper mapper;
+			LoadPlayer(mapper);
+			mapper.clear("a");
+			mapper.clear("start");
+			// The menus keep the controller's buttons
+			QVERIFY(mapper.Question().isEmpty());
+			QVERIFY(mapper.Inputs().value("a").isEmpty());
+			mapper.restoreDefaults();
+			QVERIFY(mapper.IsDefault());
+			QCOMPARE(mapper.Notice(), "All buttons do what they do on the controller again.");
+		}
+
 		void tradesButtons()
 		{
 			ControllerMapper mapper;

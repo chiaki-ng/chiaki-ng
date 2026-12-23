@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "mockbackend.h"
+#include "playerbuttons.h"
 
 #include <QLoggingCategory>
 #include <QTimer>
@@ -17,7 +18,10 @@ MockBackend::MockBackend(QmlSettings *settings, Settings *stored, QObject *paren
 	});
 	connect(&mapper, &ControllerMapper::saveWanted, this, [this] {
 		calls << "saveMapping";
-		saved_mappings[mapped_controller] = mapper.Inputs();
+		if(mapper.ForPlayer())
+			this->stored->SetPlayerButtons(mapper.Player() - 1, mapper.IsDefault() ? QString() : PlayerButtons::Saved(PlayerButtons::FromMapper(mapper.Inputs())));
+		else
+			saved_mappings[mapped_controller] = mapper.Inputs();
 	});
 	connect(this, &MockBackend::enableAnalogStickMappingChanged, this, [this] { mapper.SetSticks(stick_mapping); });
 }
@@ -660,7 +664,14 @@ void MockBackend::ChooseController(const QString &vidpid, const QString &name)
 	controller_type = name;
 	mapping_running = true;
 	mapped_controller = vidpid;
-	mapper.Load(vidpid, name, saved_mappings.value(vidpid, inputs), inputs, true);
+	if(mapping_seat >= 0)
+	{
+		const QString saved = stored->GetPlayerButtons(mapping_seat);
+		mapper.Load(vidpid, name, PlayerButtons::ForMapper(saved.isEmpty() ? PlayerButtons::Standard() : PlayerButtons::Read(saved)),
+			PlayerButtons::ForMapper(PlayerButtons::Standard()), true, PlayerButtons::Controls(), mapping_seat + 1);
+	}
+	else
+		mapper.Load(vidpid, name, saved_mappings.value(vidpid, inputs), inputs, true);
 	emit currentControllerTypeChanged();
 	emit controllerMappingInProgressChanged();
 }
@@ -774,6 +785,7 @@ void MockBackend::controllerMappingQuit()
 	calls << "controllerMappingQuit";
 	mapper.Flush();
 	mapper.Unload();
+	mapping_seat = -1;
 	mapping_running = false;
 	emit controllerMappingInProgressChanged();
 }

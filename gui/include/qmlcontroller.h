@@ -36,6 +36,7 @@ public:
     void setNavigates(bool n) { navigates = n; }
     QString GetGUID() const;
     QString GetVIDPID() const;
+    Controller *GetController() const { return controller; }
 
 private:
     void sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier);

@@ -895,6 +895,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		// Keys that type on the console press nothing
 		.keyboard = keyboard_controller_enabled && !keyboard_types ? std::function([this] { return KeyboardState(); }) : nullptr,
 	}, this);
+	if(Settings *settings = connect_info.settings)
+	{
+		LoadPlayerButtons(settings);
+		// Changed during the stream, in a player's controls
+		connect(settings, &Settings::PlayerButtonsChanged, this, [this, settings] { LoadPlayerButtons(settings); });
+	}
 	connect(players, &StreamPlayers::RoutingChanged, this, &StreamSession::UpdatePlaying);
 	connect(players, &StreamPlayers::Released, this, &StreamSession::TakeBack);
 	connect(players, &StreamPlayers::PressedLate, this, &StreamSession::PressLate);
@@ -2036,6 +2042,15 @@ void StreamSession::RetryHaptics(quint64 generation)
 	QTimer::singleShot(retry_delays_ms[haptics_retry_attempt++], this, [this, generation] { RetryHaptics(generation); });
 }
 
+void StreamSession::LoadPlayerButtons(const Settings *settings)
+{
+	player_buttons.clear();
+	for(int seat = 0; seat < PlayerButtons::players; seat++)
+		if(const QString saved = settings->GetPlayerButtons(seat); !saved.isEmpty())
+			player_buttons.insert(seat, PlayerButtons::Read(saved));
+	players->SetPlayerButtons(player_buttons);
+}
+
 ChiakiControllerState StreamSession::ControllersState()
 {
 	ChiakiControllerState merged;
@@ -2055,6 +2070,8 @@ ChiakiControllerState StreamSession::ControllersState()
 				continue;
 			held_controllers.remove(it.key());
 		}
+		if(const auto own = player_buttons.constFind(0); own != player_buttons.cend())
+			PlayerButtons::Apply(*own, state);
 		AdjustSticks(state, tunings[it.key()].sticks);
 		merged = merged.merged(stick.Apply(state, now));
 		tick = tick || stick.NeedsTick();

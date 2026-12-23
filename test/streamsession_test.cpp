@@ -3,6 +3,7 @@
 #include "corelibrary.h"
 #include "partyvoice.h"
 #include "partyvoicestream.h"
+#include "playerbuttons.h"
 #include "settings.h"
 #include "streamsession.h"
 #include "virtualpad.h"
@@ -2928,6 +2929,82 @@ class StreamSessionTest : public QObject
 			session.BlockInput(false);
 			two.SetButton(1, false);
 			two.SetAxis(2, 0);
+		}
+
+		void EveryPlayerHasTheirOwnButtons()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x0ce6), two(0x045e, 0x0b13);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			ControllerInputs swapped = PlayerButtons::Standard();
+			swapped["a"] = {"b"};
+			swapped["b"] = {"a"};
+			f.settings->SetPlayerButtons(0, PlayerButtons::Saved(swapped));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			QVERIFY(Join(f, session, 1, two.Id(), "9"));
+			constexpr uint32_t cross = CHIAKI_CONTROLLER_BUTTON_CROSS, circle = CHIAKI_CONTROLLER_BUTTON_MOON;
+
+			// Player one's Cross is Circle for them
+			one.SetButton(0, true);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, circle, wait_ms);
+			one.SetButton(0, false);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, 0u, wait_ms);
+			one.SetButton(1, true);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, cross, wait_ms);
+			one.SetButton(1, false);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, 0u, wait_ms);
+
+			// Player two plays with the controller's
+			two.SetButton(0, true);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 1).buttons, cross, wait_ms);
+			two.SetButton(0, false);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 1).buttons, 0u, wait_ms);
+
+			// and is given buttons of their own during the stream: Cross pulls R2 and nothing else
+			ControllerInputs trigger = PlayerButtons::Standard();
+			trigger.remove("a");
+			trigger["righttrigger"] = {"a"};
+			f.settings->SetPlayerButtons(1, PlayerButtons::Saved(trigger));
+			two.SetButton(0, true);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 1).r2, uint8_t(255), wait_ms);
+			QCOMPARE(Last(f, 1).buttons, 0u);
+			QCOMPARE(Last(f, 0).r2, uint8_t(0));
+			two.SetButton(0, false);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 1).r2, uint8_t(0), wait_ms);
+
+			// Back to the controller's
+			f.settings->SetPlayerButtons(1, {});
+			two.SetButton(0, true);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 1).buttons, cross, wait_ms);
+			QCOMPARE(Last(f, 1).r2, uint8_t(0));
+			two.SetButton(0, false);
+		}
+
+		void OptionsClaimsASeatWhateverItsButtonDoes()
+		{
+			Fixture f;
+			VirtualPad one(0x054c, 0x0ce6), two(0x045e, 0x0b13);
+			if(!two.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY(Here({&one, &two}));
+			// Options presses nothing for every player
+			ControllerInputs without = PlayerButtons::Standard();
+			without.remove("start");
+			for(int seat = 0; seat < PlayerButtons::players; seat++)
+				f.settings->SetPlayerButtons(seat, PlayerButtons::Saved(without));
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			session.Start();
+			StreamPlayers *players = session.GetPlayers();
+			QTRY_VERIFY_WITH_TIMEOUT(players->IsAvailable(), wait_ms);
+			players->SetPicking(1);
+			two.SetButton(6, true);
+			QTRY_COMPARE_WITH_TIMEOUT(players->GetChoosingSeat(), 1, wait_ms);
+			two.SetButton(6, false);
 		}
 
 		void EverySeatHasItsTiltAndLight()

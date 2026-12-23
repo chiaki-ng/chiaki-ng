@@ -6,6 +6,7 @@
 #include "chiakitypes.h"
 #include "controllerpreferences.h"
 #include "couchseats.h"
+#include "playerbuttons.h"
 #include "stickinput.h"
 
 #include <QHash>
@@ -105,6 +106,10 @@ class StreamPlayers : public QObject
 
 		// What the user calls them, by vid:pid
 		void SetNicknames(const QHash<QString, QString> &names) { nicknames = names; }
+		// The players' own buttons by seat, as PlayerButtons has them; a seat that isn't there plays with its controller's
+		void SetPlayerButtons(const QMap<int, ControllerInputs> &buttons) { player_buttons = buttons; }
+		// The controller a seat plays with, or -1
+		int SeatDevice(int seat) const { return seat > 0 && seat < seats ? routes[seat].device : -1; }
 		void SetControllers(const QHash<int, Controller *> &controllers, const QMap<int, ControllerTuning> &tunings);
 		// Before the controller is deleted
 		void Forget(int id);
@@ -224,6 +229,7 @@ class StreamPlayers : public QObject
 		const Setup setup;
 		CouchSeats couch;
 		QHash<QString, QString> nicknames;
+		QMap<int, ControllerInputs> player_buttons;
 		QHash<int, Controller *> controllers;
 		QMap<int, ControllerTuning> tunings;
 		Route routes[seats];

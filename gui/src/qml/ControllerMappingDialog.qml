@@ -16,12 +16,15 @@ DialogView {
     property int selected: 0
     property bool quitting: false
 
-    title: Chiaki.currentControllerType
-    header: qsTr("What each button does on the console. Changes are saved right away")
+    title: mapper.forPlayer ? qsTr("Player %1's Buttons").arg(mapper.player) : Chiaki.currentControllerType
+    header: mapper.forPlayer ? qsTr("What each button of %1 does for this player in the stream. Changes are saved right away").arg(Chiaki.currentControllerType)
+        : qsTr("What each button does on the console. Changes are saved right away")
     buttonVisible: false
     recover: () => board.chipAt(selected).forceActiveFocus(Qt.TabFocusReason)
 
     Component.onDestruction: {
+        // The end of the mapping that this asks for mustn't close the page under it as well
+        quitting = true;
         if (Chiaki.controllerMappingInProgress)
             Chiaki.controllerMappingQuit();
     }
@@ -473,13 +476,13 @@ DialogView {
                     Action {
                         id: defaultsButton
                         visible: !dialog.listening && !dialog.asking
-                        text: qsTr("Defaults")
+                        text: dialog.mapper.forPlayer ? qsTr("Controller's Buttons") : qsTr("Defaults")
                         onClicked: dialog.mapper.restoreDefaults()
                     }
                     C.CheckBox {
                         id: stickCheck
                         readonly property bool beside: false
-                        visible: !dialog.listening && !dialog.asking
+                        visible: !dialog.listening && !dialog.asking && !dialog.mapper.forPlayer
                         text: qsTr("Sticks can be mapped")
                         font.pixelSize: Theme.fontCallout
                         checked: Chiaki.enableAnalogStickMapping

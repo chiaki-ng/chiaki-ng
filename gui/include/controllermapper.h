@@ -58,7 +58,11 @@ class ControllerMapper : public QObject
 	Q_PROPERTY(double aspect READ Aspect NOTIFY controllerChanged)
 	// {key, label, symbol, inputs, symbols, placed, x, y, changed}, always in the same order
 	Q_PROPERTY(QVariantList controls READ Controls NOTIFY mappingChanged)
-	Q_PROPERTY(int controlCount READ ControlCount CONSTANT)
+	Q_PROPERTY(int controlCount READ ControlCount NOTIFY controllerChanged)
+	// A player's own buttons are changed, on top of the controller's: only buttons and triggers, and the menus keep the controller's
+	Q_PROPERTY(bool forPlayer READ ForPlayer NOTIFY controllerChanged)
+	// Whose they are, from 1 for player one, or 0
+	Q_PROPERTY(int player READ Player NOTIFY controllerChanged)
 	// The controls whose button is held right now
 	Q_PROPERTY(QStringList pressed READ Pressed NOTIFY pressedChanged)
 	Q_PROPERTY(QString listening READ Listening NOTIFY listeningChanged)
@@ -82,7 +86,9 @@ class ControllerMapper : public QObject
 
 		explicit ControllerMapper(QObject *parent = nullptr);
 
-		void Load(const QString &vidpid, const QString &name, const ControllerInputs &inputs, const ControllerInputs &defaults, bool by_label);
+		// With only some controls, those are the ones that can be changed, for a player's own buttons
+		void Load(const QString &vidpid, const QString &name, const ControllerInputs &inputs, const ControllerInputs &defaults, bool by_label,
+			const QStringList &only = {}, int player = 0);
 		void Unload();
 		// A change that still waits for the buttons to be let go of is saved now
 		void Flush();
@@ -118,6 +124,8 @@ class ControllerMapper : public QObject
 		QString Question() const { return question; }
 		bool CanUndo() const { return can_undo; }
 		bool IsDefault() const { return inputs == defaults; }
+		bool ForPlayer() const { return player > 0; }
+		int Player() const { return player; }
 		// The controller's buttons are meant for the mapper and not for the screen
 		bool Busy() const { return state != State::Idle; }
 
@@ -145,6 +153,8 @@ class ControllerMapper : public QObject
 		// What SDL goes by is loaded, which is also what is saved
 		ControllerInputs inputs, defaults, loaded, before;
 		bool by_label = false;
+		QStringList only;
+		int player = 0;
 		QStringList held, pressed, changed;
 		// Held though nobody presses them, so nothing waits for these to be let go of
 		QStringList stuck;
@@ -168,6 +178,7 @@ class ControllerMapper : public QObject
 		void UpdatePressed();
 		bool Released() const;
 		QString Spot(const QString &input) const;
+		bool Offered(const QString &control) const;
 };
 
 #endif // CHIAKI_CONTROLLERMAPPER_H

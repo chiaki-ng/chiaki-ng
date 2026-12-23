@@ -1,6 +1,7 @@
 #include "partyvoicecore.h"
 #include "partyvoicestream.h"
 #include "qmlbackend.h"
+#include "playerbuttons.h"
 #include "invitationlist.h"
 #include "keepuntil.h"
 #include "consolelist.h"
@@ -456,10 +457,15 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(&controller_mapper, &ControllerMapper::mappingChanged, this, &QmlBackend::controllerMappingEdited);
     connect(&controller_mapper, &ControllerMapper::saveWanted, this, &QmlBackend::controllerMappingSave);
     controller_mapper.SetInputHeld([this](const QString &input) {
+        if(controller_mapping_seat >= 0)
+            return player_mapping_held.contains(input.mid(PlayerButtons::MapperInput({}).size()));
         return controller_mapping_controller && controller_mapping_controller->IsInputHeld(input);
     });
     connect(&controller_mapper, &ControllerMapper::inputWanted, this, [this](bool wanted) {
-        if(controller_mapping_controller)
+        // A player's buttons are the controller's, as SDL names them, and not its own numbers
+        if(controller_mapping_seat >= 0)
+            player_mapping_wanted = wanted;
+        else if(controller_mapping_controller)
             controller_mapping_controller->IsUpdatingMappingButton(wanted);
     });
     connect(&controller_mapper, &ControllerMapper::busyChanged, this, [this] {
@@ -2362,6 +2368,39 @@ void QmlBackend::creatingControllerMapping(bool creating_controller_mapping)
     ControllerManager::GetInstance()->creatingControllerMapping(creating_controller_mapping);
 }
 
+// What the held buttons press for the player. One that presses nothing is still waited for to be let go of
+QStringList QmlBackend::PlayerMappingHeld() const
+{
+    QStringList held = PlayerButtons::Pressing(player_mapping_saved, player_mapping_held);
+    for(const QString &button : player_mapping_held)
+        if(std::ranges::none_of(player_mapping_saved, [&button](const QStringList &buttons) { return buttons.contains(button); }))
+            held.append(PlayerButtons::MapperInput(button));
+    return held;
+}
+
+bool QmlBackend::mapPlayerButtons(int seat, const QString &vidpid)
+{
+    if(controller_mapping_in_progress || seat < 0 || seat >= PlayerButtons::players)
+        return false;
+    QmlController *chosen = session ? controllers.value(session->GetPlayers()->SeatDevice(seat)) : nullptr;
+    for(auto it = controllers.cbegin(); !chosen && it != controllers.cend(); ++it)
+        if(it.value()->GetVIDPID() == vidpid)
+            chosen = it.value();
+    if(!chosen)
+        return false;
+    controller_mapping_seat = seat;
+    controllerMappingUpdate(chosen->GetController());
+    if(!controller_mapping_in_progress)
+        controller_mapping_seat = -1;
+    return controller_mapping_in_progress;
+}
+
+void QmlBackend::beginPlayerMapping(int seat)
+{
+    controller_mapping_seat = std::clamp(seat, 0, PlayerButtons::players - 1);
+    beginControllerMapping(false);
+}
+
 void QmlBackend::beginControllerMapping(bool reset_mapping)
 {
     controller_mapping_reset_requested = reset_mapping;
@@ -2379,6 +2418,11 @@ void QmlBackend::controllerMappingEdited()
 {
     if(!controller_mapping_in_progress)
         return;
+    if(controller_mapping_seat >= 0)
+    {
+        setControllerMappingAltered(PlayerButtons::FromMapper(controller_mapper.Inputs()) != player_mapping_saved);
+        return;
+    }
     ControllerInputs next = controller_mapping_swapped ? SwapFaceButtons(controller_mapper.Inputs()) : controller_mapper.Inputs();
     // What isn't a button, such as the platform, stays as it was
     for(auto it = controller_mapping_applied_controller_mappings.cbegin(); it != controller_mapping_applied_controller_mappings.cend(); ++it)
@@ -2393,6 +2437,14 @@ void QmlBackend::controllerMappingSave()
 {
     if(!controller_mapping_in_progress)
         return;
+    if(controller_mapping_seat >= 0)
+    {
+        // The same buttons as the controller's are the controller's
+        player_mapping_saved = PlayerButtons::FromMapper(controller_mapper.Inputs());
+        settings->SetPlayerButtons(controller_mapping_seat, controller_mapper.IsDefault() ? QString() : PlayerButtons::Saved(player_mapping_saved));
+        setControllerMappingAltered(false);
+        return;
+    }
     if(controller_mapper.IsDefault())
         restoreOriginalControllerMapping();
     else
@@ -2408,7 +2460,8 @@ void QmlBackend::controllerMappingUpdate(Controller *controller)
     if(controller_mapping_in_progress)
         return;
     controller_mapping_controller = controller;
-    if(controller->IsSteamVirtual() && !controller_mapping_reset_requested)
+    // A player's own buttons don't change what Steam made of the controller
+    if(controller->IsSteamVirtual() && !controller_mapping_reset_requested && controller_mapping_seat < 0)
     {
         controllerMappingQuit();
         emit controllerMappingSteamControllerSelected();
@@ -2460,10 +2513,38 @@ void QmlBackend::controllerMappingUpdate(Controller *controller)
         inputs = SwapFaceButtons(inputs);
         defaults = SwapFaceButtons(defaults);
     }
-    controller_mapper.Load(controller_mapping_controller_vid_pid, controller_mapping_controller_type + ' ' + controller->GetType(), inputs, defaults, by_label);
-    connect(controller, &Controller::StateChanged, &controller_mapper, [this, controller] {
-        controller_mapper.SetHeld(HeldControls(controller->GetState()));
-    });
+    if(controller_mapping_seat >= 0)
+    {
+        const QString saved = settings->GetPlayerButtons(controller_mapping_seat);
+        player_mapping_saved = saved.isEmpty() ? PlayerButtons::Standard() : PlayerButtons::Read(saved);
+        player_mapping_held = HeldControls(controller->GetState());
+        player_mapping_wanted = false;
+        controller_mapper.Load(controller_mapping_controller_vid_pid, controller_mapping_controller_type + ' ' + controller->GetType(),
+            PlayerButtons::ForMapper(player_mapping_saved), PlayerButtons::ForMapper(PlayerButtons::Standard()), by_label,
+            PlayerButtons::Controls(), controller_mapping_seat + 1);
+        controller_mapper.SetHeld(PlayerMappingHeld());
+        connect(controller, &Controller::StateChanged, &controller_mapper, [this, controller] {
+            const QStringList held = HeldControls(controller->GetState());
+            for(const QString &control : held)
+            {
+                if(!player_mapping_wanted || player_mapping_held.contains(control) || !PlayerButtons::Controls().contains(control))
+                    continue;
+                player_mapping_wanted = false;
+                player_mapping_held = held;
+                controller_mapper.InputPressed(PlayerButtons::MapperInput(control));
+                break;
+            }
+            player_mapping_held = held;
+            controller_mapper.SetHeld(PlayerMappingHeld());
+        });
+    }
+    else
+    {
+        controller_mapper.Load(controller_mapping_controller_vid_pid, controller_mapping_controller_type + ' ' + controller->GetType(), inputs, defaults, by_label);
+        connect(controller, &Controller::StateChanged, &controller_mapper, [this, controller] {
+            controller_mapper.SetHeld(HeldControls(controller->GetState()));
+        });
+    }
     emit currentControllerTypeChanged();
     setControllerMappingInProgress(true);
 }
@@ -2505,6 +2586,10 @@ void QmlBackend::controllerMappingQuit()
     else
         creatingControllerMapping(false);
     controller_mapping_reset_requested = false;
+    controller_mapping_seat = -1;
+    player_mapping_saved.clear();
+    player_mapping_held.clear();
+    player_mapping_wanted = false;
     setEnableAnalogStickMapping(false);
     if(controller_mapping_controller)
         disconnect(controller_mapping_controller, &Controller::StateChanged, &controller_mapper, nullptr);

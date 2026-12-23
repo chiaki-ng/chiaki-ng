@@ -327,6 +327,10 @@ class Settings : public QObject
 		// What the players who join chose, by seat from 1 to 3
 		QMap<int, QString> GetPlayerControllers() const;
 		void SetPlayerController(int seat, const QString &vidpid);
+		// A player's own buttons, by seat from 0 for player one to 3, as PlayerButtons saves them; empty for the
+		// controller's own
+		QString GetPlayerButtons(int seat) const;
+		void SetPlayerButtons(int seat, const QString &saved);
 		int GetStickDeadZone() const { return settings.value("settings/stick_dead_zone", 0).toInt(); }
 		void SetStickDeadZone(int value) { settings.setValue("settings/stick_dead_zone", value); }
 		bool GetInvertRightStick() const { return settings.value("settings/invert_right_stick", false).toBool(); }
@@ -910,6 +914,7 @@ class Settings : public QObject
 		void HiddenHostsUpdated();
 		void ManualHostsUpdated();
 		void ControllerMappingsUpdated();
+		void PlayerButtonsChanged(int seat);
 		void CurrentProfileChanged();
 		void ProfilesUpdated();
 		void PlaceboSettingsUpdated();

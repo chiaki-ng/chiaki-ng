@@ -18,6 +18,8 @@ Item {
     readonly property int newController: players ? players.newController : -1
     readonly property int settingsSeat: players ? players.settingsSeat : -1
     readonly property bool streams: streamView.layers.active && !streamView.sessionError
+    // A player's own buttons are shown over their controls
+    property bool buttonsWanted: false
     anchors.fill: parent
     // Where something this high fits at the top right without covering what happened to whom
     function roomFor(top, height) {
@@ -44,6 +46,9 @@ Item {
 
     function update() {
         show(settingsDialog, streams && settingsSeat >= 0);
+        if (settingsSeat < 0 || !streams)
+            closeButtons();
+        show(buttonsDialog, streams && settingsSeat >= 0 && buttonsWanted);
         show(accountDialog, streams && choosingSeat > 0);
         show(passcodeDialog, streams && choosingSeat === 0 && passcodeSeat > 0);
         show(controllerDialog, streams && choosingSeat === 0 && passcodeSeat === 0 && newController >= 0
@@ -51,8 +56,24 @@ Item {
         if (players) {
             players.questionOpen = controllerDialog.shown;
             const top = streamView.layers.top;
-            players.covered = top !== null && !["playerSettings", "account", "passcode", "newController"].includes(top.name);
+            players.covered = top !== null && !["playerSettings", "playerButtons", "account", "passcode", "newController"].includes(top.name);
         }
+    }
+
+    function openButtons(seat, vidpid) {
+        if (Chiaki.mapPlayerButtons(seat, vidpid)) {
+            buttonsWanted = true;
+            update();
+        }
+    }
+
+    function closeButtons() {
+        if (!buttonsWanted)
+            return;
+        buttonsWanted = false;
+        if (Chiaki.controllerMappingInProgress)
+            Chiaki.controllerMappingQuit();
+        buttonsDialog.close();
     }
 
     function closeSettings() {
@@ -78,10 +99,30 @@ Item {
                     title = qsTr("Player %1 controls").arg(seat.seat + 1);
                     header = seat.controllers > 1 ? qsTr("%1 controllers").arg(seat.controllers) : seat.controller;
                 }
+                // A keyboard's buttons are its keys
+                player: seat.keyboard ? -1 : seat.seat
                 overStream: true
                 implicitWidth: Math.min(1060, overlay.width - 48)
                 implicitHeight: Math.min(560, overlay.height - 48)
                 closer: overlay.closeSettings
+                onButtonsWanted: overlay.openButtons(seat.seat, seat.vidpid)
+            }
+        }
+    }
+
+    StreamDialogHost {
+        id: buttonsDialog
+        name: "playerButtons"
+        parent: overlay.streamView
+        streamView: overlay.streamView
+        separate: overlay.separate
+        settings: true
+        content: Component {
+            ControllerMappingDialog {
+                overStream: true
+                implicitWidth: Math.min(1240, overlay.width - 48)
+                implicitHeight: Math.min(780, overlay.height - 48)
+                closer: overlay.closeButtons
             }
         }
     }

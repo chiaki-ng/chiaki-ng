@@ -66,6 +66,7 @@ set(SOURCE_FILES
 	include/controllerartwork.h
 	include/controllermapper.h
 	include/controllerpreferences.h
+	include/playerbuttons.h
 	include/errorreport.h
 	include/language.h
 	include/loghistory.h
@@ -75,6 +76,7 @@ set(SOURCE_FILES
 	src/controllerartwork.cpp
 	src/controllermapper.cpp
 	src/controllerpreferences.cpp
+	src/playerbuttons.cpp
 	src/errorreport.cpp
 	src/language.cpp
 	src/loghistory.cpp

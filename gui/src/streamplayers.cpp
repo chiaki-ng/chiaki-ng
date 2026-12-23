@@ -615,6 +615,8 @@ void StreamPlayers::Send(int seat)
 	}
 	else if(!keyboard)
 	{
+		if(const auto own = player_buttons.constFind(seat); own != player_buttons.cend())
+			PlayerButtons::Apply(*own, state);
 		AdjustSticks(state, tunings.value(route.device).sticks);
 		state = route.stick.Apply(state, chiaki_time_now_monotonic_us());
 		if(route.stick.NeedsTick() && !stick_timer.isActive())

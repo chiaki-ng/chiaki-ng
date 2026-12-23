@@ -367,6 +367,9 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		StreamPlayers *players = nullptr;
 		// Came to player one with something held that isn't for the game, until it's let go of
 		QSet<int> held_controllers;
+		// The players' own buttons, by seat from 0 for player one
+		QMap<int, ControllerInputs> player_buttons;
+		void LoadPlayerButtons(const Settings *settings);
 		uint32_t late_buttons = 0;
 		QTimer *late_timer = nullptr;
 		int keyboard_seat = 0;

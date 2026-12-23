@@ -278,6 +278,10 @@ public:
     Q_INVOKABLE void psnCancel(bool stop_thread);
     Q_INVOKABLE void refreshPsnToken();
     Q_INVOKABLE void beginControllerMapping(bool reset_mapping);
+    // The next controller that is pressed shows a player's own buttons, by seat from 0 for player one
+    Q_INVOKABLE void beginPlayerMapping(int seat);
+    // A player's own buttons in a stream, on the controller they play with
+    Q_INVOKABLE bool mapPlayerButtons(int seat, const QString &vidpid);
     Q_INVOKABLE void creatingControllerMapping(bool creating_controller_mapping);
     Q_INVOKABLE void controllerMappingReset();
     Q_INVOKABLE void controllerMappingQuit();
@@ -589,6 +593,14 @@ private:
     ControllerMapper controller_mapper;
     QMap<QString, QString> controller_mapping_original_controller_mappings = {};
     bool controller_mapping_reset_requested = false;
+    // Whose own buttons the mapper shows, or -1 for the controller's
+    int controller_mapping_seat = -1;
+    // What that player's buttons were when last saved, which the controller's buttons press outside the stream
+    QMap<QString, QStringList> player_mapping_saved;
+    // SDL's names of the controller's buttons that were held, to tell a new press
+    QStringList player_mapping_held;
+    bool player_mapping_wanted = false;
+    QStringList PlayerMappingHeld() const;
     bool controller_mapping_in_progress = false;
     bool enable_analog_stick_mapping = false;
     bool settings_allocd = false;

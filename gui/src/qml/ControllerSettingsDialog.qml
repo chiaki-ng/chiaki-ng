@@ -13,6 +13,9 @@ DialogView {
     property var own: Chiaki.settings.controllerPreferences(vidpid)
     readonly property var connected: Chiaki.controllers.find((c) => c.vidpid === vidpid) ?? null
     readonly property bool dualSense: vidpid === "0x054c:0x0ce6" || vidpid === "0x054c:0x0df2"
+    // A player's in a stream, from 0 for player one, whose own buttons can be changed here; -1 for none
+    property int player: -1
+    signal buttonsWanted()
 
     title: own.nickname || model || qsTr("Controller")
     header: connected ? qsTr("Connected") : qsTr("Not connected")
@@ -56,6 +59,18 @@ DialogView {
                     maximumLength: 40
                     Component.onCompleted: text = dialog.own.nickname ?? ""
                     onEdited: (text) => dialog.save("nickname", text.trim() || undefined)
+                }
+            }
+
+            S.SettingsSection {
+                title: qsTr("Buttons")
+                visible: dialog.player >= 0
+                S.SettingButton {
+                    readonly property bool own: Chiaki.settings.playerOwnButtons[dialog.player] ?? false
+                    title: qsTr("This player's buttons")
+                    detail: own ? qsTr("Has buttons of their own") : qsTr("Uses the controller's buttons")
+                    text: qsTr("Change Buttons")
+                    onClicked: dialog.buttonsWanted()
                 }
             }
 

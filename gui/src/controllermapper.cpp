@@ -216,8 +216,11 @@ ControllerMapper::ControllerMapper(QObject *parent)
 	connect(&timer, &QTimer::timeout, this, &ControllerMapper::Tick);
 }
 
-void ControllerMapper::Load(const QString &vidpid, const QString &name, const ControllerInputs &new_inputs, const ControllerInputs &new_defaults, bool label)
+void ControllerMapper::Load(const QString &vidpid, const QString &name, const ControllerInputs &new_inputs, const ControllerInputs &new_defaults, bool label,
+	const QStringList &new_only, int new_player)
 {
+	only = new_only;
+	player = new_player;
 	artwork = ControllerArtwork::For(vidpid, name);
 	by_label = label;
 	inputs = loaded = before = new_inputs;
@@ -260,7 +263,12 @@ void ControllerMapper::Flush()
 
 int ControllerMapper::ControlCount() const
 {
-	return std::size(all_controls);
+	return static_cast<int>(std::ranges::count_if(all_controls, [this](const Control &control) { return Offered(QLatin1String(control.key)); }));
+}
+
+bool ControllerMapper::Offered(const QString &control) const
+{
+	return IsControl(control) && (only.isEmpty() || only.contains(control));
 }
 
 QString ControllerMapper::ControlLabel(const QString &control)
@@ -323,6 +331,8 @@ QVariantList ControllerMapper::Controls() const
 	for(const Control &control : all_controls)
 	{
 		const QString key = QLatin1String(control.key);
+		if(!Offered(key))
+			continue;
 		const QStringList own = inputs.value(key);
 		QStringList labels, symbols;
 		for(const QString &input : own)
@@ -355,8 +365,11 @@ void ControllerMapper::Change(ControllerInputs next, const QStringList &new_chan
 		{"dpleft", QT_TR_NOOP("only the left stick moves through the app's menus")},
 		{"dpright", QT_TR_NOOP("only the left stick moves through the app's menus")}};
 	QStringList lost, reasons;
+	// A player's own buttons are only for the stream
 	for(const auto &[key, reason] : needed)
 	{
+		if(ForPlayer())
+			break;
 		if(loaded.value(key).isEmpty() || !inputs.value(key).isEmpty())
 			continue;
 		lost.append(ControlLabel(key));
@@ -387,7 +400,7 @@ void ControllerMapper::SetHint(const QString &text)
 
 void ControllerMapper::Assign(const QString &control, const QString &given, int slot)
 {
-	if(!IsControl(control) || given.isEmpty() || !question.isEmpty())
+	if(!Offered(control) || given.isEmpty() || !question.isEmpty())
 		return;
 	const bool stick = IsStick(control);
 	// A button on a stick would hold it at one end, and so would a trigger
@@ -468,12 +481,12 @@ void ControllerMapper::keep()
 void ControllerMapper::restoreDefaults()
 {
 	if(!IsDefault() && question.isEmpty())
-		Change(defaults, {}, tr("All buttons are back to how the controller came."));
+		Change(defaults, {}, ForPlayer() ? tr("All buttons do what they do on the controller again.") : tr("All buttons are back to how the controller came."));
 }
 
 void ControllerMapper::listen(const QString &control, int slot)
 {
-	if(Busy() || !IsControl(control) || !question.isEmpty())
+	if(Busy() || !Offered(control) || !question.isEmpty())
 		return;
 	target = control;
 	target_slot = slot;

@@ -359,6 +359,8 @@ class MockBackend : public QObject
 		// What was saved for each controller
 		QHash<QString, ControllerInputs> saved_mappings;
 		QString mapped_controller;
+		// Whose own buttons the mapper shows, or -1
+		int mapping_seat = -1;
 		// As in qmlcontroller.h
 		quint32 controller_scan_code = 0x7fff0000;
 		bool discovery = true, auto_connect = false, mapping_default = true, mapping_running = false, mapping_altered = false, stick_mapping = false, psn_pages = false;
@@ -394,6 +396,14 @@ class MockBackend : public QObject
 		Q_INVOKABLE void psnCancel(bool stop_thread) { calls << "psnCancel"; }
 		Q_INVOKABLE void refreshPsnToken() { calls << "refreshPsnToken"; }
 		Q_INVOKABLE void beginControllerMapping(bool reset_mapping) { calls << "beginControllerMapping"; }
+		Q_INVOKABLE void beginPlayerMapping(int seat) { calls << "beginPlayerMapping"; mapping_seat = seat; }
+		Q_INVOKABLE bool mapPlayerButtons(int seat, const QString &vidpid)
+		{
+			calls << "mapPlayerButtons";
+			mapping_seat = seat;
+			ChooseController(vidpid, "DualSense Wireless Controller");
+			return true;
+		}
 		Q_INVOKABLE void creatingControllerMapping(bool creating_controller_mapping) { calls << "creatingControllerMapping"; }
 		Q_INVOKABLE void controllerMappingReset() ;
 		Q_INVOKABLE void controllerMappingQuit() ;

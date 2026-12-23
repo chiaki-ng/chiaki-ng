@@ -57,7 +57,7 @@ SettingsTab {
             title: qsTr("What each button does")
             detail: qsTr("Shows your controller and lets you give its buttons another job")
             text: qsTr("Change Controller Mapping")
-            onClicked: chooser.show(false)
+            onClicked: chooser.show(false, -1, button)
         }
         SettingButton {
             id: reset
@@ -65,7 +65,7 @@ SettingsTab {
             title: qsTr("Start over")
             detail: result || qsTr("Gives a controller the buttons it came with")
             text: qsTr("Reset Controller Mapping")
-            onClicked: chooser.show(true)
+            onClicked: chooser.show(true, -1, button)
         }
         SettingCheck {
             title: qsTr("Buttons by position")
@@ -131,6 +131,24 @@ SettingsTab {
                 model: choices.map((c) => c.title)
                 currentIndex: Math.max(0, choices.findIndex((c) => c.vidpid === Chiaki.settings.playerControllers[index]))
                 onActivated: (choice) => Chiaki.settings.setPlayerController(index + 1, choices[choice].vidpid)
+            }
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("Each Player's Buttons")
+        detail: qsTr("A player can have buttons of their own in the stream, on top of what the controller's mapping does. The app's menus keep the controller's buttons")
+
+        Repeater {
+            id: playerButtons
+            model: 4
+            SettingButton {
+                required property int index
+                readonly property bool own: Chiaki.settings.playerOwnButtons[index] ?? false
+                title: index === 0 ? qsTr("Player one") : qsTr("Player %1").arg(index + 1)
+                detail: own ? qsTr("Has buttons of their own") : qsTr("Uses the controller's buttons")
+                text: qsTr("Change Buttons")
+                onClicked: chooser.show(false, index, button)
             }
         }
     }
@@ -251,22 +269,34 @@ SettingsTab {
     CaptureDialog {
         id: chooser
         property bool resetting: false
+        // Whose own buttons are changed, from 0 for player one, or -1 for the controller's
+        property int seat: -1
+        // The button that opened it, which gets the focus back
+        property Item origin: null
         // answered: a controller was chosen, so that closing doesn't end its mapping
         title: resetting ? qsTr("Reset Controller Mapping") : qsTr("Choose a Controller")
         seconds: 15
         message: resetting ? qsTr("Press any button on the controller that should get its first buttons back. You are asked before anything changes.")
+            : seat >= 0 ? qsTr("Press any button on the controller player %1 plays with. It shows their buttons.").arg(seat + 1)
             : qsTr("Press any button on the controller you want to change.")
 
-        function show(reset) {
+        function show(reset, player, from) {
             resetting = reset;
+            seat = player;
+            origin = from;
             tab.forgetResult();
             open();
         }
-        onOpened: Chiaki.beginControllerMapping(resetting)
+        onOpened: {
+            if (seat >= 0)
+                Chiaki.beginPlayerMapping(seat);
+            else
+                Chiaki.beginControllerMapping(resetting);
+        }
         onClosed: {
             if (!answered) {
                 Chiaki.controllerMappingQuit();
-                (resetting ? reset : change).button.forceActiveFocus(Qt.TabFocusReason);
+                chooser.origin?.forceActiveFocus(Qt.TabFocusReason);
             }
         }
         // A controller's own press chooses it
@@ -283,13 +313,11 @@ SettingsTab {
         onTriggered: {
             chooser.answered = true;
             chooser.close();
-            if (chooser.resetting) {
-                reset.button.forceActiveFocus(Qt.TabFocusReason);
+            chooser.origin?.forceActiveFocus(Qt.TabFocusReason);
+            if (chooser.resetting)
                 tab.askToReset(Chiaki.currentControllerType);
-            } else {
-                change.button.forceActiveFocus(Qt.TabFocusReason);
+            else
                 root.showControllerMappingDialog();
-            }
         }
     }
 
@@ -318,7 +346,7 @@ SettingsTab {
         function onControllerMappingSteamControllerSelected() {
             chooser.answered = true;
             chooser.close();
-            steam.restoreFocusItem = (chooser.resetting ? reset : change).button;
+            steam.restoreFocusItem = chooser.origin;
             steam.open();
         }
     }

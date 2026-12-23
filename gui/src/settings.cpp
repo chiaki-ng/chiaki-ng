@@ -2687,6 +2687,25 @@ QMap<int, QString> Settings::GetPlayerControllers() const
 	return chosen;
 }
 
+QString Settings::GetPlayerButtons(int seat) const
+{
+	if(seat < 0 || seat > 3)
+		return {};
+	return settings.value(QStringLiteral("settings/player_%1_buttons").arg(seat + 1)).toString();
+}
+
+void Settings::SetPlayerButtons(int seat, const QString &saved)
+{
+	if(seat < 0 || seat > 3 || saved == GetPlayerButtons(seat))
+		return;
+	const QString key = QStringLiteral("settings/player_%1_buttons").arg(seat + 1);
+	if(saved.isEmpty())
+		settings.remove(key);
+	else
+		settings.setValue(key, saved);
+	emit PlayerButtonsChanged(seat);
+}
+
 void Settings::SetPlayerController(int seat, const QString &vidpid)
 {
 	if(seat < 1 || seat > 3)

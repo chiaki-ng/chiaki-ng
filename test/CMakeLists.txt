@@ -22,6 +22,8 @@ chiaki_test(chiaki-haptics-test haptics_test.cpp ../gui/src/hapticrumble.cpp)
 chiaki_test(chiaki-stickinput-test stickinput_test.cpp ../gui/src/stickinput.cpp ../gui/src/hidkeyboard.cpp ../gui/src/chiakitypes.cpp)
 chiaki_test(chiaki-controllermapper-test controllermapper_test.cpp ../gui/src/controllermapper.cpp ../gui/src/controllerartwork.cpp
 	../gui/src/chiakitypes.cpp ../gui/include/controllermapper.h)
+# A player's own buttons, on top of the controller's
+chiaki_test(chiaki-playerbuttons-test playerbuttons_test.cpp ../gui/src/playerbuttons.cpp ../gui/src/chiakitypes.cpp ../gui/include/playerbuttons.h)
 chiaki_test(chiaki-controllerpreferences-test controllerpreferences_test.cpp ../gui/src/controllerpreferences.cpp)
 chiaki_test(chiaki-logredactor-test logredactor_test.cpp ../gui/src/logredactor.cpp ../gui/src/loghistory.cpp ../gui/src/errorreport.cpp)
 chiaki_test(chiaki-hapticroute-test hapticroute_test.cpp ../gui/src/hapticroute.cpp)
@@ -82,6 +84,7 @@ chiaki_test(chiaki-streamsession-test streamsession_test.cpp
 	../gui/src/controllerartwork.cpp
 	../gui/src/controllermapper.cpp
 	../gui/src/controllerpreferences.cpp
+	../gui/src/playerbuttons.cpp
 	../gui/src/loghistory.cpp
 	../gui/src/logredactor.cpp
 	../gui/src/privatedetails.cpp
@@ -211,6 +214,7 @@ add_executable(chiaki-ui-harness
 	../gui/src/controllerartwork.cpp
 	../gui/src/controllermapper.cpp
 	../gui/src/controllerpreferences.cpp
+	../gui/src/playerbuttons.cpp
 	../gui/src/errorreport.cpp
 	../gui/src/language.cpp
 	../gui/src/loghistory.cpp

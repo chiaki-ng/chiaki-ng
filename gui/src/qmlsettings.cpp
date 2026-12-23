@@ -71,6 +71,7 @@ QmlSettings::QmlSettings(Settings *settings, QObject *parent)
 
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlSettings::registeredHostsChanged);
     connect(settings, &Settings::ProfilesUpdated, this, &QmlSettings::profilesChanged);
+    connect(settings, &Settings::PlayerButtonsChanged, this, &QmlSettings::controllerPreferencesChanged);
 }
 
 bool QmlSettings::remotePlayAsk() const
@@ -190,6 +191,19 @@ QStringList QmlSettings::playerControllers() const
 {
     const QMap<int, QString> chosen = settings->GetPlayerControllers();
     return {chosen.value(1), chosen.value(2), chosen.value(3)};
+}
+
+QVariantList QmlSettings::playerOwnButtons() const
+{
+    QVariantList own;
+    for (int seat = 0; seat < 4; seat++)
+        own.append(!settings->GetPlayerButtons(seat).isEmpty());
+    return own;
+}
+
+void QmlSettings::usePlayerControllerButtons(int seat)
+{
+    settings->SetPlayerButtons(seat, {});
 }
 
 void QmlSettings::setPlayerController(int seat, const QString &vidpid)
@@ -2092,6 +2106,7 @@ void QmlSettings::setSettings(Settings *new_settings)
     qml_logs.setSettings(settings);
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlSettings::registeredHostsChanged);
     connect(settings, &Settings::ProfilesUpdated, this, &QmlSettings::profilesChanged);
+    connect(settings, &Settings::PlayerButtonsChanged, this, &QmlSettings::controllerPreferencesChanged);
     refreshAllKeys();
 }
 
