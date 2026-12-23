@@ -18,6 +18,9 @@ Only download chiaki-ng from these sources:
 
 Other websites offering chiaki-ng downloads, such as chiaki-ng.com, are not run by this project, and we can't vouch for the files they serve.
 
+## Code signing policy
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Starting with chiaki-ng 2.0, the Windows releases are signed, and Windows shows SignPath Foundation as their publisher. See the [Code signing policy](https://chiaki-ng.github.io/chiaki-ng/code-signing-policy/) and the [Privacy Policy](https://chiaki-ng.github.io/chiaki-ng/privacy/).
+
 ## Disclaimer
 This project is not endorsed or certified by Sony Interactive Entertainment LLC.
 

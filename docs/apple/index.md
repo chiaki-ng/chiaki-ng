@@ -69,6 +69,7 @@ Open the stream menu during a stream to change the picture, colour, sound and mi
 
 - **Bug reports and feature requests:** [chiaki-ng-swift issues](https://github.com/chiaki-ng/chiaki-ng-swift/issues){target="_blank" rel="noopener"}
 - **Questions and community:** [chiaki-ng Discord](https://discord.gg/tAMbRuwXDH){target="_blank" rel="noopener"}
+- **Privacy:** [chiaki-ng for Apple privacy policy](privacy.md)
 
 !!! Note "Not affiliated with Sony"
 

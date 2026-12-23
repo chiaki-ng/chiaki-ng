@@ -16,6 +16,10 @@ Start by visiting the [Setup section](setup/index.md){target="_blank" rel="noope
 
 [Buy me a coffee](https://buymeacoffee.com/streetpea){target="_blank" rel="noopener"}
 
+## Code Signing Policy
+
+Starting with chiaki-ng 2.0, the Windows releases are signed. Free code signing provided by [SignPath.io](https://about.signpath.io/){target="_blank" rel="noopener"}, certificate by [SignPath Foundation](https://signpath.org/){target="_blank" rel="noopener"}. See the [Code signing policy](code-signing-policy.md) and the [Privacy Policy](privacy.md).
+
 ## Getting Updates
 
 Visit [chiaki-ng Releases](updates/releases.md){target="_blank" rel="noopener"} for instructions on updating to the newest release, with notes for each release.

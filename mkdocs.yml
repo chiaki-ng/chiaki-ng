@@ -14,6 +14,10 @@ nav:
     - Automation: setup/automation.md
     - Game (Mode) Time: setup/steaming.md
     - Controller Options: setup/controlling.md
+  - Policies:
+    - Code Signing Policy: code-signing-policy.md
+    - Privacy Policy: privacy.md
+    - chiaki-ng for Apple Privacy Policy: apple/privacy.md
   - Updates:
     - Updates Overview: updates/index.md
     - Releases: updates/releases.md
