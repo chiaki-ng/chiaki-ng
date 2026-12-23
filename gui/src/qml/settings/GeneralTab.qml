@@ -40,6 +40,19 @@ SettingsTab {
     }
 
     SettingsSection {
+        title: qsTr("Library")
+
+        SettingCombo {
+            title: qsTr("Menu position")
+            detail: qsTr("The side of the window the library's menu is on")
+            defaultText: qsTr("Left")
+            model: [qsTr("Left"), qsTr("Right")]
+            currentIndex: Chiaki.settings.railEdge === "right" ? 1 : 0
+            onActivated: (index) => Chiaki.settings.railEdge = index === 1 ? "right" : "left"
+        }
+    }
+
+    SettingsSection {
         title: qsTr("During a Stream")
 
         SettingCheck {

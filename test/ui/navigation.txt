@@ -65,7 +65,7 @@ open:showPlaceboSettingsDialog r1 focus:EwaLanczos cross r1 circle focus:EwaLanc
 --session window:pictureAnalysis=1 streammenu r1*4 up focus:Measure cross focus:Done right up hold:down circle focus:Measure circle*2 grabs:0 unfocused
 --session window:pictureAnalysis=1 window:measuresBrightness=false streammenu r1*4 up focus:Brightness
 # The library: every control of a card, the route, and focus kept while consoles come and go
-right focus:Edit right focus:Wake left left focus:Play right*9 down*9 up*9 left*9
+set:railEdge=right right focus:Edit right focus:Wake left left focus:Play right*9 down*9 up*9 left*9
 up focus:Home right focus:Internet cross down left focus:Play cross "called:connectToHost(aabbccddee01,1)"
 emit:loseFirstConsole focus:Button circle focus:No circle focus:Button
 emit:firstConsoleRests "focus:Wake and Play" circle focus:No circle "focus:Wake and Play"
@@ -133,8 +133,8 @@ open:showAddConsole "js:(root.closeDialog(), root.showInfoDialog('A', 'B'))" wai
 emit:wakeupStartInitiated "js:root.showInfoDialog('A', 'B')" wait:1700 focus:OK circle wait:300 focus:Cancel
 --first-run wait:300 focus:No right focus:Later right "focus:Add to Steam" circle wait:300 focus:No right*2 "focus:Sign In" cross wait:300 "focus:I Understand"
 # The rail gets the focus back, and quitting asks
-emit:signInForTest right*9 down*3 "focus:Add Console" cross wait:300 circle "focus:Add Console" left focus:Edit
-right*9 down*9 focus:Quit cross focus:No circle focus:Quit
+set:railEdge=right emit:signInForTest right*9 down*3 "focus:Add Console" cross wait:300 circle "focus:Add Console" left focus:Edit
+set:railEdge=right right*9 down*9 focus:Quit cross focus:No circle focus:Quit
 open:showAddConsole quick:circle*12 "is:!confirmDialog.visible" wait:500 circle "is:confirmDialog.visible" quick:circle*12 "is:!confirmDialog.visible"
 # Text from outside is never a page
 emit:sendUglyError "is:errorTextLabel.textFormat === Text.PlainText && errorTextLabel.lineCount > 1"
@@ -149,7 +149,7 @@ open:showSettingsDialog focus:ComboBox circle focus:Play
 open:showManualHostDialog circle focus:Play
 open:showProfileDialog focus:ComboBox cross down cross wait:200 down focus:TextField up focus:ComboBox circle focus:Play
 open:showSettingsDialog r1*6 down*4 "focus:Controller Settings" cross wait:200 focus:TextField down cross down*2 cross wait:200 "focus:ComboBox \"5%" down*3 left "focus:Slider" down*5 "focus:Clear These" cross wait:200 focus:TextField down "focus:ComboBox \"As all" circle "focus:Controller Settings"
-right*9 down*3 "focus:Steam Shortcut" cross wait:200 "focus:TextField \"chiaki" down*2 "focus:Choose Folder" circle "focus:Steam Shortcut"
+set:railEdge=right right*9 down*3 "focus:Steam Shortcut" cross wait:200 "focus:TextField \"chiaki" down*2 "focus:Choose Folder" circle "focus:Steam Shortcut"
 open:showControllerMappingDialog focus:L2 cross circle focus:L2 cross wait:200 press:b9 focus:L2 called:saveMapping down focus:Create square hold:b0 wait:1200 press:b9 focus:Create "js:Chiaki.controllerMappingQuit()" focus:Play
 open:showControllerMappingDialog triangle circle called:controllerMappingQuit focus:Play
 open:showSettingsDialog r1*2 right left wait:100 down "focus:ComboBox \"1080p" down "focus:ComboBox \"60 fps"
@@ -236,7 +236,7 @@ right cross down*2 cross "type:a b" circle circle "shows:can't be an address" fo
 # Tiles are gone through as they are seen
 open:showAddConsole down "focus:On This" up focus:Back down "focus:On This" right "focus:By Address" right "focus:Through" down "focus:Through"
 # A small window shows everything: the first game is in the row below when the card has no room for it
---size 800x600 emit:signInForTest hides:CONTINUE fits down*9 left*2 "focus:Sample Game" audit
+--size 800x600 set:railEdge=right emit:signInForTest hides:CONTINUE fits down*9 left*2 "focus:Sample Game" audit
 --size 800x600 emit:signInForTest open:showTrophies audit cross wait:300 "focus:Trophy 1" audit
 --size 800x600 "js:root.showSignIn(true)" wait:500 audit cross emit:showQrCode audit
 --size 800x600 "js:root.showPSNTokenDialog(true)" wait:700 audit
@@ -265,7 +265,7 @@ set:streamerMode=true "is:root.shownPath('/Users/me/Library/Logs') === '~/Librar
 emit:sendUglyError down focus: down focus: down focus: "is:errorPopup.x + errorPopup.width < root.width - 80"
 emit:sendUglyError open:showSettingsDialog emit:sendUglyError down*6 focus:
 # The rail's Consoles goes to them, and a console to be deleted is named
-right*9 up*9 focus:Consoles cross focus:Play "is:stack.currentItem.focusedCard.host.name === 'Living Room PS5'"
+set:railEdge=right right*9 up*9 focus:Consoles cross focus:Play "is:stack.currentItem.focusedCard.host.name === 'Living Room PS5'"
 emit:makeAwkward right*2 square "shows:Delete Living Room PS5?" focus:No right focus:Delete
 # The main action of a dialog is past its last control
 "js:root.showSteamShortcutDialog(false)" wait:500 down*2 "focus:Choose Folder" down focus:Add up "focus:Choose Folder" options focus:OK "shows:Restart Steam" cross wait:500 focus:Play
@@ -311,7 +311,7 @@ emit:signInForTest open:showAccount cross called:refreshPsnToken "shows:Refreshi
 --size 640x480 open:showNotifications "is:(f => f(f, root))((f, i) => i.text === 'friend_one' ? !i.truncated : Array.from(i.children).some(c => f(f, c)))"
 --size 640x480 open:showNotifications "is:(f => f(f, root))((f, i) => i.text === 'Invited you to play Sample Game' ? !i.truncated : Array.from(i.children).some(c => f(f, c)))"
 --size 1920x1080 emit:signInForTest emit:showCovers wait:800 "is:(f => f(f, root))((f, i) => i.showsArt === true || Array.from(i.children).some(c => f(f, c)))" set:streamerMode=true "is:!(f => f(f, root))((f, i) => i.showsArt === true || Array.from(i.children).some(c => f(f, c)))"
---size 640x480 --empty "is:(f => f(f, root))((f, i) => String(i.text).startsWith('Turn on your') ? i.mapToItem(root, i.width, 0).x < root.width - 104 : Array.from(i.children).some(c => f(f, c)))"
+--size 640x480 --empty set:railEdge=right "is:(f => f(f, root))((f, i) => String(i.text).startsWith('Turn on your') ? i.mapToItem(root, i.width, 0).x < root.width - 104 : Array.from(i.children).some(c => f(f, c)))"
 --size 800x600 open:showSettingsDialog r1*5 down*10 wait:300 focus:MappingChip "is:(i => { const y = i.mapToItem(root, 0, 0).y; return y >= 170 && y + i.height <= root.height; })(Window.window.activeFocusItem)"
 --size 800x600 open:showSettingsDialog r1*5 down*11 wait:300 focus:MappingChip "is:(i => { const y = i.mapToItem(root, 0, 0).y; return y >= 170 && y + i.height <= root.height; })(Window.window.activeFocusItem)"
 # A sign-in that expires while connecting isn't closed by the failure behind it, and what is behind it is the library
@@ -555,7 +555,7 @@ emit:signInForTest open:showTrophies cross wait:300 "focus:Trophy 1" calls js:st
 emit:signInForTest emit:addAccountsForTest open:showAccountConsoles wait:200 down focus:Register calls "js:Chiaki.useAccount('FgAAAAAAAAA=')" wait:300 called:listAccountConsoles focus:Generation down focus:Register circle focus:Play
 emit:signInForTest open:showAccount right*2 "focus:Add Account" cross wait:600 "focus:I Understand" cross "called:startQrSignIn(1)" "shows:Add a PlayStation account" wait:300 audit right "focus:Account ID" cross wait:600 focus:Field audit cross "type:FgAAAAAAAAA=" key:Return options "called:addAccountById(FgAAAAAAAAA=,)" wait:900 "focus:Add Account" "shows:Only this account's ID"
 emit:signInForTest open:showAccount right*2 cross wait:600 cross right cross wait:600 options circle wait:500 "focus:Account ID" circle wait:500 "focus:Add Account"
-"js:Chiaki.addAccountById('FgAAAAAAAAA=','typed')" right*9 down*9 up focus:typed cross wait:500 "shows:Only this account's ID" audit "focus:Sign In" right*3 "focus:Remove Account" cross focus:No circle
+set:railEdge=right "js:Chiaki.addAccountById('FgAAAAAAAAA=','typed')" right*9 down*9 up focus:typed cross wait:500 "shows:Only this account's ID" audit "focus:Sign In" right*3 "focus:Remove Account" cross focus:No circle
 # A console that only another account is paired with
 emit:signInForTest emit:addAccountsForTest emit:askForOtherAccount "shows:Play as second_player" focus:Cancel right focus:Register right "focus:Play as" cross "called:playWithAccount(FgAAAAAAAAA=,aabbccddee04)" wait:300 "shows:Registered for another account"
 emit:signInForTest emit:addAccountsForTest emit:askForOtherAccount right cross wait:700 "shows:Enter the 8 digits" circle wait:500 focus:Play
@@ -636,3 +636,12 @@ emit:signInForTest emit:offerVoice js:Chiaki.partyVoice.startParty() emit:voiceL
 --size 640x480 --empty "js:Chiaki.signOut('c2FtcGxlISE=')" wait:700 "focus:Add Console" "is:(b => b.mapToItem(null, 0, b.height).y <= 480)(Window.window.activeFocusItem)" audit
 # Scrolled with the mouse wheel, the library stays there when a message takes room or goes away again
 --size 640x480 wait:400 wheel:200,240,12 "is:(v => v.contentY > v.height)(Array.from(stack.currentItem.children).find(c => c.flick && c.contentY !== undefined))" "js:Chiaki.error('Could not start the stream', 'Another profile is opening.')" wait:600 "shows:Another profile is opening" "is:(v => v.contentY > v.height)(Array.from(stack.currentItem.children).find(c => c.flick && c.contentY !== undefined))"
+# The rail is on the left unless the settings put it on the right; the arrow towards it enters it and the other one leaves
+left*9 focus:Consoles audit right focus:Edit left*9 down*9 focus:Quit circle focus:Play
+set:railEdge=right right*9 focus:Consoles left focus:Edit
+set:railEdge=left left*9 "is:Window.activeFocusItem.mapToItem(root, 0, 0).x < 120" right "is:Window.activeFocusItem.mapToItem(root, 0, 0).x > 100"
+--size 640x480 --empty "is:(f => f(f, root))((f, i) => String(i.text).startsWith('Turn on your') ? i.mapToItem(root, 0, 0).x > 104 : Array.from(i.children).some(c => f(f, c)))"
+# Until something is pressed, consoles found later don't take the library down with the first one
+--size 1000x700 emit:shuffleConsoles wait:400 "is:stack.currentItem.firstPlay().activeFocus" "is:stack.currentItem.focusedCard === stack.currentItem.cardFor(Chiaki.hosts.filter(h => h.display)[0].id)" "is:Window.activeFocusItem.mapToItem(root, 0, 0).y > 0" "is:Window.activeFocusItem.mapToItem(root, 0, 0).y < root.height"
+--size 1000x700 down emit:shuffleConsoles wait:400 "is:!stack.currentItem.firstPlay().activeFocus"
+open:showSettingsDialog down*3 "focus:ComboBox \"Left" cross down cross "setting:railEdge=right" circle*2 right*9 focus:Consoles

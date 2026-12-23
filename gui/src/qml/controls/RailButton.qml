@@ -23,6 +23,8 @@ AbstractButton {
     hoverEnabled: true
     // Told to give focus back to the library
     signal leave()
+    // Whether the rail is on the window's left, so Right goes back to the cards
+    property bool onLeft: false
 
     // The visible rail entries around this one
     function step(by) {
@@ -38,7 +40,8 @@ AbstractButton {
         switch (event.key) {
         case Qt.Key_Up: step(-1); break;
         case Qt.Key_Down: step(1); break;
-        case Qt.Key_Left:
+        case Qt.Key_Left: if (!onLeft) leave(); break;
+        case Qt.Key_Right: if (onLeft) leave(); break;
         case Qt.Key_Escape: leave(); break;
         case Qt.Key_Return:
         case Qt.Key_Enter: clicked(); break;

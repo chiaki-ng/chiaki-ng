@@ -456,7 +456,7 @@ Item {
         focus: false
         closePolicy: Popup.NoAutoClose
         z: 10
-        x: Math.round((root.width - kept - width) / 2)
+        x: Math.round((root.width - kept - width) / 2) + (stack.currentItem?.messageMarginLeft ? kept : 0)
         // A stream has its menu at the bottom and says where there is room
         y: overStream ? stack.currentItem.messageTop : root.height - height - 16
         padding: 16

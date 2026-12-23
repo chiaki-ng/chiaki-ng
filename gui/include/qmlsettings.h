@@ -49,6 +49,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool reconnectAfterDrop READ reconnectAfterDrop WRITE setReconnectAfterDrop NOTIFY reconnectAfterDropChanged)
     Q_PROPERTY(bool detailedStreamStats READ detailedStreamStats WRITE setDetailedStreamStats NOTIFY detailedStreamStatsChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
+    Q_PROPERTY(QString railEdge READ railEdge WRITE setRailEdge NOTIFY railEdgeChanged)
     Q_PROPERTY(float hapticOverride READ hapticOverride WRITE setHapticOverride NOTIFY hapticOverrideChanged)
     Q_PROPERTY(int displayTargetContrast READ displayTargetContrast WRITE setDisplayTargetContrast NOTIFY displayTargetContrastChanged)
     Q_PROPERTY(int displayTargetPeak READ displayTargetPeak WRITE setDisplayTargetPeak NOTIFY displayTargetPeakChanged)
@@ -249,6 +250,8 @@ public:
     void setShowStreamStats(bool enabled);
 
     bool streamerMode() const;
+    QString railEdge() const;
+    void setRailEdge(const QString &edge);
     void setStreamerMode(bool enabled);
 
     int displayTargetContrast() const;
@@ -739,6 +742,7 @@ signals:
     void reconnectAfterDropChanged();
     void detailedStreamStatsChanged();
     void streamerModeChanged();
+    void railEdgeChanged();
     void fpsLocalPS4Changed();
     void fpsRemotePS4Changed();
     void fpsLocalPS5Changed();

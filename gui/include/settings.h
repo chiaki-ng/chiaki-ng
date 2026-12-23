@@ -340,6 +340,9 @@ class Settings : public QObject
 		void SetShowStreamStats(bool enabled)      { settings.setValue("settings/show_stream_stats", enabled); }
 
 		bool GetStreamerMode() const		{ return settings.value("settings/streamer_mode", false).toBool(); }
+		// The edge of the window the library's rail is on: left, as in the macOS app, or right
+		QString GetRailEdge() const		{ return settings.value("settings/rail_edge").toString() == "right" ? "right" : "left"; }
+		void SetRailEdge(const QString &edge)	{ settings.setValue("settings/rail_edge", edge == "right" ? "right" : "left"); }
 		void SetStreamerMode(bool enabled)	{ settings.setValue("settings/streamer_mode", enabled); }
 
 		bool GetButtonsByPosition() const 		{ return settings.value("settings/buttons_by_pos", false).toBool(); }

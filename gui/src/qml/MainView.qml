@@ -22,6 +22,7 @@ FocusScope {
 
     // What the rail covers, for messages at the bottom of the window
     readonly property int messageMargin: rail.collapsedWidth + 32
+    readonly property bool messageMarginLeft: rail.onLeft
     // Both the cards and the rows of games go by it: the last game is in the one or the other
     readonly property real cardWidth: (grid.width - (columns - 1) * grid.columnSpacing) / columns
     readonly property bool cardsContinue: cardWidth >= 660
@@ -61,8 +62,15 @@ FocusScope {
         }
     }
 
+    // The first console's Play, or the first thing its card shows when it has no Play to show
     function firstPlay() {
-        return cards.count > 0 && cards.itemAt(0) ? cards.itemAt(0).focusEntry : firstAdd;
+        const card = cards.count > 0 ? cards.itemAt(0) : null;
+        if (!card)
+            return firstAdd;
+        if (mover.isStop(card.focusEntry))
+            return card.focusEntry;
+        const shown = mover.stops().filter(stop => mover.groupInside(stop, card));
+        return shown.length > 0 ? shown[0] : card.focusEntry;
     }
 
     // The rail's entry that opened the page now over the library
@@ -161,10 +169,21 @@ FocusScope {
         id: mover
         area: scroller
         scope: library
-        preferred: cards.count > 0 && cards.itemAt(0) ? cards.itemAt(0).focusEntry : firstAdd
+        preferred: library.firstPlay()
     }
 
     Component.onCompleted: syncCards()
+    // Once moved cards are in their new places, back to the first console at the top
+    Timer {
+        id: toTop
+        interval: 50
+        onTriggered: {
+            if (library.touched || scroller.scrolled || library.wanted || railScope.activeFocus || !library.activeFocus)
+                return;
+            mover.take(library.firstPlay());
+            scroller.contentY = 0;
+        }
+    }
     Connections {
         target: Chiaki
         function onHostsChanged() {
@@ -172,8 +191,10 @@ FocusScope {
             library.syncCards();
             if (library.wanted)
                 Qt.callLater(library.seek);
-            if (before === 0 && cardModel.count > 0 && !library.touched && library.activeFocus && !railScope.activeFocus)
-                Qt.callLater(() => mover.take(library.firstPlay()));
+            // Also when consoles found later go before the first one, so the library doesn't scroll after it
+            if (cardModel.count > 0 && !library.touched && !scroller.scrolled && !library.wanted && library.activeFocus && !railScope.activeFocus
+                    && (before === 0 || mover.focused !== library.firstPlay()))
+                toTop.restart();
         }
         function onTitleStartProgress(mac, step, error) {
             library.titleError = error;
@@ -229,8 +250,8 @@ FocusScope {
         case Qt.Key_Down:
         case Qt.Key_Left:
         case Qt.Key_Right:
-            // At the right edge, Right enters the rail
-            if (!mover.move(event.key) && event.key === Qt.Key_Right)
+            // At the edge the rail is on, the arrow towards it enters the rail
+            if (!mover.move(event.key) && event.key === (rail.onLeft ? Qt.Key_Left : Qt.Key_Right))
                 railScope.enter();
             event.accepted = true;
             break;
@@ -282,7 +303,8 @@ FocusScope {
     Flickable {
         id: scroller
         anchors.fill: parent
-        anchors.rightMargin: rail.collapsedWidth + 40
+        anchors.leftMargin: rail.onLeft ? rail.collapsedWidth + 40 : 0
+        anchors.rightMargin: rail.onLeft ? 0 : rail.collapsedWidth + 40
         anchors.bottomMargin: root.messageHeight
         contentWidth: width
         contentHeight: column.height
@@ -525,12 +547,14 @@ FocusScope {
         Behavior on opacity { NumberAnimation { duration: Theme.motion } }
     }
 
-    // The rail, along the right edge; it opens on hover to show its labels
+    // The rail, along the left or right edge as chosen in the settings; it opens on hover to show its labels
     C.GlassPanel {
         id: rail
         readonly property int collapsedWidth: 64
+        readonly property bool onLeft: Chiaki.settings.railEdge !== "right"
         readonly property bool expanded: (railHover.hovered && railOpenTimer.done) || railScope.activeFocus
-        anchors.right: parent.right
+        anchors.left: onLeft ? parent.left : undefined
+        anchors.right: onLeft ? undefined : parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.margins: 16
@@ -574,6 +598,7 @@ FocusScope {
 
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 selected: true
@@ -588,6 +613,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 visible: library.signedIn
@@ -599,6 +625,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 visible: library.signedIn
@@ -608,6 +635,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 iconName: "plus"
@@ -616,6 +644,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 isSwitch: true
@@ -628,6 +657,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 visible: !!Chiaki.settings.psnAuthToken
@@ -637,6 +667,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 visible: typeof Chiaki.createSteamShortcut === "function"
@@ -654,6 +685,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 iconName: "settings"
@@ -662,6 +694,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 iconName: "person"
@@ -672,6 +705,7 @@ FocusScope {
             }
             C.RailButton {
                 Layout.fillWidth: true
+                onLeft: rail.onLeft
                 expanded: rail.expanded
                 onLeave: library.restoreFocus()
                 iconName: "quit"

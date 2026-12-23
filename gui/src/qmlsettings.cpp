@@ -263,6 +263,19 @@ void QmlSettings::setStreamerMode(bool enabled)
     emit streamerModeChanged();
 }
 
+QString QmlSettings::railEdge() const
+{
+    return settings->GetRailEdge();
+}
+
+void QmlSettings::setRailEdge(const QString &edge)
+{
+    if (edge == railEdge())
+        return;
+    settings->SetRailEdge(edge);
+    emit railEdgeChanged();
+}
+
 float QmlSettings::hapticOverride() const
 {
     return settings->GetHapticOverride();
@@ -2114,6 +2127,7 @@ void QmlSettings::refreshAllKeys()
     emit reconnectAfterDropChanged();
     emit detailedStreamStatsChanged();
     emit streamerModeChanged();
+    emit railEdgeChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     emit verticalDeckChanged();
     emit steamDeckHapticsChanged();
