@@ -6755,6 +6755,10 @@ void QmlMainWindow::render()
     const double present_interval_s = refresh_interval_s;
     const bool stream_active = stream_session_active.loadAcquire() != 0;
     const bool timer_owned_playback = stream_active && mixer_active;
+    // Direct mapping has already picked the latest frame by the time we
+    // submit. Optionally let the swapchain pace it instead of sleeping here.
+    static const bool arrival_requested = qgetenv("CHIAKI_PRESENT_ON_ARRIVAL") == "1";
+    const bool present_on_arrival = arrival_requested && stream_active && bypass_frame_queue;
     const double present_submit_interval_s = timer_owned_playback
         ? present_interval_s
         : stream_interval_s;
@@ -7067,7 +7071,7 @@ void QmlMainWindow::render()
     if (render_entry_us_local > 0 && render_to_start_frame_us >= render_entry_us_local)
         logLatencyStats("render_to_start_frame", render_to_start_frame_us - render_entry_us_local);
     // Submit immediately and let the swapchain / render path enforce pacing.
-    auto close_started_frame = [this, timer_owned_playback, present_interval_us, start_frame_us, depth_limit, pending_frame_waiting, pending_overflow_waiting, snapshotQueueDepth, snapshotRenderScheduleState, present_submit_interval_s](bool present) -> bool {
+    auto close_started_frame = [this, timer_owned_playback, present_interval_us, start_frame_us, depth_limit, pending_frame_waiting, pending_overflow_waiting, snapshotQueueDepth, snapshotRenderScheduleState, present_submit_interval_s, present_on_arrival](bool present) -> bool {
         const qint64 submit_ready_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         const int queue_depth_now = snapshotQueueDepth();
         if (detailedVerboseTelemetryEnabled()) {
@@ -7118,7 +7122,7 @@ void QmlMainWindow::render()
             deferred_swap_thread &&
             deferred_present_in_flight.loadAcquire() == 0;
         if (!use_deferred_swap) {
-            if (present) {
+            if (present && !present_on_arrival) {
                 const double pace_multiplier = pending_overflow_waiting
                     ? 0.80
                     : (present_backpressure_active.loadAcquire() != 0 ? 0.90 : 1.0);
@@ -7131,13 +7135,16 @@ void QmlMainWindow::render()
         bool async_present_completion = false;
         qint64 present_complete_us = submit_ready_us;
         if (use_deferred_swap) {
+            // A zero interval tells the swap thread to skip its pacing wait.
+            const qint64 submit_interval_us = present_on_arrival ? 0
+                : static_cast<qint64>(qMax(1.0, present_submit_interval_s * 1000000.0) + 0.5);
             const bool async_enqueued = enqueueDeferredSwap(submit_ready_us,
                                                             queue_depth_now,
                                                             depth_limit,
                                                             pending_frame_waiting,
                                                             pending_overflow_waiting,
                                                             present_interval_us,
-                                                            static_cast<qint64>(qMax(1.0, present_submit_interval_s * 1000000.0) + 0.5));
+                                                            submit_interval_us);
             if (async_enqueued) {
                 async_present_completion = true;
                 present_complete_us = submit_ready_us;
