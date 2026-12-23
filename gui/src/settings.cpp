@@ -997,6 +997,16 @@ void Settings::SetMouseTouchEnabled(bool enabled)
 }
 
 
+bool Settings::GetTouchpadClickOnly() const
+{
+	return settings.value("settings/touchpad_click_only", false).toBool();
+}
+
+void Settings::SetTouchpadClickOnly(bool enabled)
+{
+	settings.setValue("settings/touchpad_click_only", enabled);
+}
+
 bool Settings::GetDpadTouchEnabled() const
 {
 	return settings.value("settings/dpad_touch_enabled", true).toBool();
