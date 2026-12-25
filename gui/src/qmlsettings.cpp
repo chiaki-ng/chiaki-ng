@@ -140,6 +140,19 @@ void QmlSettings::setAudio3d(bool value)
     emit audio3dChanged();
 }
 
+int QmlSettings::touchpadTapClicks() const
+{
+    return static_cast<int>(settings->GetTouchpadTapClicks());
+}
+
+void QmlSettings::setTouchpadTapClicks(int value)
+{
+    if (value == touchpadTapClicks() || value < 0 || value > static_cast<int>(TapClicks::Off))
+        return;
+    settings->SetTouchpadTapClicks(static_cast<TapClicks>(value));
+    emit touchpadTapClicksChanged();
+}
+
 bool QmlSettings::dropTouchesUnlessClicked() const
 {
     return settings->GetDropTouchesUnlessClicked();
@@ -2205,6 +2218,7 @@ void QmlSettings::refreshAllKeys()
     emit showStreamStatsChanged();
     emit audio3dChanged();
     emit dropTouchesUnlessClickedChanged();
+    emit touchpadTapClicksChanged();
     emit touchpadClickOnlyOfferedChanged();
     emit stickDeadZoneChanged();
     emit invertRightStickChanged();

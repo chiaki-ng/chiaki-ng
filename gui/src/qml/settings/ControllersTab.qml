@@ -190,6 +190,14 @@ SettingsTab {
             checked: Chiaki.settings.dropTouchesUnlessClicked
             onToggled: (checked) => Chiaki.settings.dropTouchesUnlessClicked = checked
         }
+        SettingCombo {
+            title: qsTr("Tap to click")
+            detail: qsTr("On a touch screen, a quick tap clicks the touchpad there and a long press holds the click. Automatic: only while the controller can't click the touchpad itself, so a resting finger doesn't click by mistake")
+            defaultText: qsTr("Automatic")
+            model: [qsTr("Automatic"), qsTr("Always"), qsTr("Off")]
+            currentIndex: Chiaki.settings.touchpadTapClicks
+            onActivated: (index) => Chiaki.settings.touchpadTapClicks = index
+        }
     }
 
     SettingsSection {

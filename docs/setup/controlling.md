@@ -89,11 +89,11 @@ The easiest way to configure all of the necessary shortcuts for `chiaki-ng` is t
 
 Use native gestures and swiping the touchscreen to perform touchpad actions. Please keep in mind that the touchscreen is mapping to the PlayStation touchpad (that is what the PlayStation console / games expect) so it behaves like a touchpad (i.e., cursor position moves based on your gesture relative to the current cursor position instead of snapping to your finger location). This is important to note for games with a cursor such as *Chicory: A Colorful Tale* as it can seem weird when using a touchscreen but is actually correct / desired in this case.
 
-Use the edges of the touchscreen (top, bottom, left, or right 5% of the screen) to activate touch click. 
+With `Tap to click` in Settings->Controllers, a quick tap on the touchscreen clicks the touchpad where you tapped, and a long press holds the click until you lift your finger. A finger that moves only touches, and so do two fingers. `Automatic` clicks only while your controller can't click the touchpad itself, so a resting finger doesn't click by mistake. The Steam Deck's controls can, so choose `Always` there to click with the touchscreen.
 
-!!! Note "Games with Region-Based Touchpad Click" 
-    
-    For games that separate the PlayStation touchpad into 3 regions, you can use a left edge touchscreen tap for left touchpad click, right edge touchscreen tap for right touchpad click and top or bottom middle of the touchscreen tap for middle touchpad click.
+!!! Note "Games with Region-Based Touchpad Click"
+
+    For games that separate the PlayStation touchpad into regions, tap the part of the touchscreen that matches the part of the touchpad you want to click, such as the left side for a left touchpad click.
 
 #### Default `chiaki-ng` Layout Trackpad Mapping
 
@@ -141,7 +141,7 @@ You can create your own controller profile by mapping the relevant buttons in St
 | `Full Screen` | ++f11++ / `Double Click` | Toggle between full screen and regular mode (Note: Double click for fullscreen toggle needs to be enabled in video settings.)|
 | `PlayStation Button`| ++esc++ | The PlayStation / home button as it normally functions on a PlayStation controller |
 | `Share Button` | ++f++ | The Share button on the PS5 controller used for taking screenshots, videos, etc. stored on your PS5 and uploaded to the PlayStation app on your phone if you so choose. |
-| `Touchpad Click` | ++t++, mouse ++right-button++, tapping border (top, bottom, left or right 5%) of the touchscreen | These actions will all result in a touchpad click. For games that separate the touchpad into multiple regions, they work in conjunction with either the current mouse location (location of finger on Steam Deck trackpad) or current finger location (which edge of the touchscreen you tapped) to delineate which region you are using (most games just have one region for touchpad click though). |
+| `Touchpad Click` | ++t++, mouse ++right-button++, tapping the touchscreen (with `Tap to click`) | These actions will all result in a touchpad click. For games that separate the touchpad into multiple regions, they work in conjunction with either the current mouse location (location of finger on Steam Deck trackpad) or where you tapped the touchscreen to delineate which region you are using (most games just have one region for touchpad click though). |
 | `Touchpad Motion` | `Touchscreen touch`, mouse ++left-button++ ++plus++ Mouse Movement (i.e., `drag action` / mouse region touch). | Maps to the PlayStation touchpad (since that's what PlayStation games / the remote streaming console expect). This means that the "cursor" (if one is defined for the game like in *Chicory: A Colorful Tale*) moves according to your gestures but does not snap/follow your fingers' locations (i.e., it behaves like a touchpad as it should).|
 | `Toggle Mic Mute` | ++ctrl+m++ | The toggle microphone mute on and off button on the PlayStation controller. |
 | `Stream Menu` | ++ctrl+o++, `L1+R1+L3+R3` on the controller, or the `Stream Menu` button that shows when you move the mouse to the top edge | This brings up the [stream menu](#stream-menu). |

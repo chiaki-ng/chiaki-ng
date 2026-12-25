@@ -196,6 +196,16 @@ enum class PlaceboToneMappingMetadata {
 	CieY
 };
 
+// Whether taps on the touch screen click the touchpad, as in the macOS app
+enum class TapClicks
+{
+	// Only while player one's controller can't click the touchpad itself, so a resting finger doesn't click by mistake
+	Automatic = 0,
+	Always = 1,
+	// The screen only touches
+	Off = 2
+};
+
 class Settings : public QObject
 {
 	Q_OBJECT
@@ -324,6 +334,13 @@ class Settings : public QObject
 		void SetAudio3d(bool value) { settings.setValue("settings/audio_3d", value); }
 
 		// For games that take any touch on the touchpad as a click
+		// Whether taps on the touch screen click the touchpad
+		TapClicks GetTouchpadTapClicks() const
+		{
+			const int mode = settings.value("settings/touchpad_tap_clicks", static_cast<int>(TapClicks::Automatic)).toInt();
+			return mode >= static_cast<int>(TapClicks::Automatic) && mode <= static_cast<int>(TapClicks::Off) ? static_cast<TapClicks>(mode) : TapClicks::Automatic;
+		}
+		void SetTouchpadTapClicks(TapClicks mode) { settings.setValue("settings/touchpad_tap_clicks", static_cast<int>(mode)); }
 		bool GetDropTouchesUnlessClicked() const { return settings.value("settings/drop_touches_unless_clicked", false).toBool(); }
 		void SetDropTouchesUnlessClicked(bool value) { settings.setValue("settings/drop_touches_unless_clicked", value); }
 		// Whether the stream has offered that for a game known to need it, which it does once

@@ -133,6 +133,7 @@ class SdeckHapticsWorker;
 		bool console_text_here = false;
 		bool audio_3d = false;
 		bool drop_touches_unless_clicked = false;
+		TapClicks touchpad_tap_clicks = TapClicks::Automatic;
 		StickOptions stick_options;
 		QMap<QString, ControllerPreferences> controller_preferences;
 		QString player_one_controller;
@@ -363,6 +364,24 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool audio_3d = false;
 		// The controllers' touches reach the console only while the touchpad is clicked
 		std::atomic<bool> drop_touches_unless_clicked{false};
+		TapClicks touchpad_tap_clicks = TapClicks::Automatic;
+		// The first finger on the screen, while it may still be a tap or a long press, as in the macOS app
+		struct ScreenTap
+		{
+			enum class Phase { Pending, Dragging, Holding };
+			int finger = -1;
+			QPointF origin;
+			Phase phase = Phase::Pending;
+		} screen_tap;
+		static constexpr int tap_hold_ms = 400;
+		static constexpr int tap_pulse_ms = 200;
+		static constexpr qreal tap_slop = 48;
+		QTimer *tap_hold_timer = nullptr, *tap_pulse_timer = nullptr;
+		// A tap's finger stays down while its click lasts
+		int tap_pulse_touch = -1;
+		bool ScreenTapsClick();
+		void EndTapPulse();
+		void UpdateScreenClick();
 		QMap<QString, ControllerPreferences> controller_preferences;
 		QString player_one_controller;
 		QMap<int, ControllerTuning> tunings;
@@ -408,7 +427,6 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		int8_t dpad_touch_id;
 		QPair<uint16_t, uint16_t> dpad_touch_value;
 		QTimer *dpad_touch_timer, *dpad_touch_stop_timer;
-		QElapsedTimer double_tap_timer;
 		RumbleHapticsIntensity rumble_haptics_intensity;
 		bool start_mic_unmuted;
 
@@ -665,6 +683,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		Q_INVOKABLE void setAudio3d(bool enabled);
 		// At once, also for fingers already on the touchpad
 		void SetDropTouchesUnlessClicked(bool enabled);
+		void SetTouchpadTapClicks(TapClicks mode) { touchpad_tap_clicks = mode; }
 		Q_INVOKABLE void finishConsoleKeyboard(const QString &text, bool accept);
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
 		// Lets go of every finger on the screen, as when the system takes the touch away

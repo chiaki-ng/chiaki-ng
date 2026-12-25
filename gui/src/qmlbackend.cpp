@@ -1202,6 +1202,9 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         connect(settings_qml, &QmlSettings::dropTouchesUnlessClickedChanged, session, [this, made = session] {
             made->SetDropTouchesUnlessClicked(settings_qml->dropTouchesUnlessClicked());
         });
+        connect(settings_qml, &QmlSettings::touchpadTapClicksChanged, session, [this, made = session] {
+            made->SetTouchpadTapClicks(static_cast<TapClicks>(settings_qml->touchpadTapClicks()));
+        });
         FollowPartyVoice(session, party_voice.get());
     } catch (const Exception &e) {
         emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));

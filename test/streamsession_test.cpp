@@ -825,15 +825,94 @@ class StreamSessionTest : public QObject
 			QVERIFY(Last(f, 0).touches[0].id < 0);
 			touch(QEventPoint::Released, {50, 50});
 
-			// At the edge it is a click, which says where it was
-			touch(QEventPoint::Pressed, {1, 50});
+			// A tap is a click, which says where it was
+			QTest::qWait(250);
+			touch(QEventPoint::Pressed, {20, 50});
+			touch(QEventPoint::Released, {20, 50});
 			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 0).buttons & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD, wait_ms);
 			QVERIFY(Last(f, 0).touches[0].id >= 0);
-			touch(QEventPoint::Released, {1, 50});
+			QTRY_VERIFY_WITH_TIMEOUT(!(Last(f, 0).buttons & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD), wait_ms);
 
 			session.SetDropTouchesUnlessClicked(false);
 			touch(QEventPoint::Pressed, {50, 50});
 			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 0).touches[0].id >= 0, wait_ms);
+		}
+
+		// As in the macOS app: a tap clicks for a moment, a long press holds the click, and a finger that moves only touches
+		void TheScreenTapsHoldsAndDrags()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			const std::unique_ptr<QPointingDevice> screen(QTest::createTouchDevice());
+			StreamSession session(f.info);
+			QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+			session.Start();
+			QVERIFY(connected.wait(wait_ms));
+			const auto touch = [&](QEventPoint::State state, QPointF at, int id = 1) {
+				const QEventPoint point(id, state, at, at);
+				QTouchEvent event(state == QEventPoint::Pressed ? QEvent::TouchBegin : state == QEventPoint::Released ? QEvent::TouchEnd : QEvent::TouchUpdate, screen.get(), Qt::NoModifier, {point});
+				session.HandleTouchEvent(&event, 1000, 1000);
+			};
+			const auto clicked = [&] { return bool(session.touch_state.state().buttons & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD); };
+
+			// A tap: the finger stays down while the click lasts
+			touch(QEventPoint::Pressed, {500, 500});
+			QVERIFY(!clicked());
+			touch(QEventPoint::Released, {500, 500});
+			QVERIFY(clicked());
+			QVERIFY(session.touch_state.state().touches[0].id >= 0);
+			QTRY_VERIFY(!clicked());
+			QVERIFY(session.touch_state.state().touches[0].id < 0);
+
+			// A long press holds the click, also once it moves, until it lifts
+			touch(QEventPoint::Pressed, {500, 500});
+			QTRY_VERIFY_WITH_TIMEOUT(clicked(), 1000);
+			touch(QEventPoint::Updated, {800, 500});
+			QVERIFY(clicked());
+			touch(QEventPoint::Released, {800, 500});
+			QVERIFY(!clicked());
+
+			// A finger that moves first only touches
+			touch(QEventPoint::Pressed, {500, 500});
+			touch(QEventPoint::Updated, {600, 500});
+			QTest::qWait(StreamSession::tap_hold_ms + 100);
+			QVERIFY(!clicked());
+			touch(QEventPoint::Released, {600, 500});
+			QVERIFY(!clicked());
+
+			// Two fingers are never a tap
+			touch(QEventPoint::Pressed, {500, 500});
+			touch(QEventPoint::Pressed, {300, 300}, 2);
+			touch(QEventPoint::Released, {500, 500});
+			QVERIFY(!clicked());
+			touch(QEventPoint::Released, {300, 300}, 2);
+
+			// Off, the screen only touches
+			session.SetTouchpadTapClicks(TapClicks::Off);
+			touch(QEventPoint::Pressed, {500, 500});
+			touch(QEventPoint::Released, {500, 500});
+			QVERIFY(!clicked());
+			QVERIFY(session.touch_state.state().touches[0].id < 0);
+		}
+
+		// Automatic: the screen clicks only while player one's controller can't, so a resting finger doesn't click
+		void ScreenTapsClickOnlyWithoutAControllerThatClicks()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+			session.Start();
+			QVERIFY(connected.wait(wait_ms));
+			QVERIFY(session.ScreenTapsClick());
+			// Its Back is the touchpad
+			VirtualPad xbox(0x045e, 0x0b13);
+			if(!xbox.IsValid())
+				QSKIP("This SDL can't make up controllers");
+			QTRY_VERIFY_WITH_TIMEOUT(session.Plays(xbox.Id()), wait_ms);
+			QVERIFY(!session.ScreenTapsClick());
+			session.SetTouchpadTapClicks(TapClicks::Always);
+			QVERIFY(session.ScreenTapsClick());
 		}
 
 		// A finger lifted over a menu isn't seen, nor is a mouse button let go of there
@@ -852,9 +931,9 @@ class StreamSessionTest : public QObject
 				QTouchEvent event(state == QEventPoint::Pressed ? QEvent::TouchBegin : QEvent::TouchUpdate, screen.get(), Qt::NoModifier, {point});
 				session.HandleTouchEvent(&event, 100, 100);
 			};
-			// At the edge it is a press of the touchpad, which would keep everything blocked
-			touch(QEventPoint::Pressed, {1, 50});
-			QVERIFY(session.touch_state.state().buttons);
+			// Held still it is a press of the touchpad, which would keep everything blocked
+			touch(QEventPoint::Pressed, {50, 50});
+			QTRY_VERIFY(session.touch_state.state().buttons);
 			session.BlockInput(true);
 			QVERIFY(session.touch_tracker.isEmpty());
 			QCOMPARE(session.touch_state.state().buttons, 0u);

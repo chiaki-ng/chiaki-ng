@@ -393,6 +393,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->console_text_here = settings->GetConsoleTextHere() || ControllerManager::GetInstance()->GetAvailableControllers().isEmpty();
 	this->audio_3d = settings->GetAudio3d();
 	this->drop_touches_unless_clicked = settings->GetDropTouchesUnlessClicked();
+	this->touchpad_tap_clicks = settings->GetTouchpadTapClicks();
 	this->stick_options.dead_zone = static_cast<float>(std::clamp(settings->GetStickDeadZone(), 0, 50)) / 100.0f;
 	this->stick_options.invert_right_y = settings->GetInvertRightStick();
 	this->stick_options.swap = settings->GetSwapSticks();
@@ -705,6 +706,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	keyboard_types = connect_info.keyboard_types;
 	audio_3d = connect_info.audio_3d;
 	drop_touches_unless_clicked = connect_info.drop_touches_unless_clicked;
+	touchpad_tap_clicks = connect_info.touchpad_tap_clicks;
 	stick_options = connect_info.stick_options;
 	light_bar_color = connect_info.light_bar_color;
 	controller_preferences = connect_info.controller_preferences;
@@ -766,6 +768,24 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	dpad_touch_timer = new QTimer(this);
 	connect(dpad_touch_timer, &QTimer::timeout, this, &StreamSession::DpadSendFeedbackState);
 	dpad_touch_timer->setInterval(DPAD_TOUCH_UPDATE_INTERVAL_MS);
+	tap_hold_timer = new QTimer(this);
+	tap_hold_timer->setSingleShot(true);
+	tap_hold_timer->setInterval(tap_hold_ms);
+	// Held still, the finger holds the click until it lifts
+	connect(tap_hold_timer, &QTimer::timeout, this, [this] {
+		if(screen_tap.finger < 0 || screen_tap.phase != ScreenTap::Phase::Pending)
+			return;
+		screen_tap.phase = ScreenTap::Phase::Holding;
+		UpdateScreenClick();
+		SendFeedbackState();
+	});
+	tap_pulse_timer = new QTimer(this);
+	tap_pulse_timer->setSingleShot(true);
+	tap_pulse_timer->setInterval(tap_pulse_ms);
+	connect(tap_pulse_timer, &QTimer::timeout, this, [this] {
+		EndTapPulse();
+		SendFeedbackState();
+	});
 	dpad_touch_stop_timer = new QTimer(this);
 	dpad_touch_stop_timer->setSingleShot(true);
 	connect(dpad_touch_stop_timer, &QTimer::timeout, this, [this]{
@@ -1489,9 +1509,8 @@ void StreamSession::UpdatePlaying()
 	{
 		keyboard_seat = seat;
 		ForgetKeys();
-		touch_state.set_idle();
-		touch_tracker.clear();
-		SendFeedbackState();
+		// With a tap or a long press that was going on
+		ReleaseTouches();
 	}
 	QSet<int> dualsenses;
 	for(const int id : here)
@@ -1618,6 +1637,10 @@ void StreamSession::ReleaseTouches()
 {
 	touch_state.set_idle();
 	touch_tracker.clear();
+	screen_tap.finger = -1;
+	tap_pulse_touch = -1;
+	tap_hold_timer->stop();
+	tap_pulse_timer->stop();
 	SendFeedbackState();
 }
 
@@ -1780,69 +1803,119 @@ void StreamSession::PressMapped(int button, bool press_event)
 	SendFeedbackState();
 }
 
+bool StreamSession::ScreenTapsClick()
+{
+	switch(touchpad_tap_clicks)
+	{
+		case TapClicks::Always: return true;
+		case TapClicks::Off: return false;
+		case TapClicks::Automatic: break;
+	}
+	// Only while player one's controller can't click the touchpad itself, with one of its own or a button for it
+	for(auto it = controllers.cbegin(); it != controllers.cend(); ++it)
+		if(Plays(it.key()) && (it.value()->HasTouchpad() || (it.value()->GetButtons() & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD)))
+			return false;
+	return true;
+}
+
+void StreamSession::EndTapPulse()
+{
+	tap_pulse_timer->stop();
+	if(tap_pulse_touch >= 0)
+		touch_state.stop_touch(static_cast<uint8_t>(tap_pulse_touch));
+	tap_pulse_touch = -1;
+	UpdateScreenClick();
+}
+
+void StreamSession::UpdateScreenClick()
+{
+	const bool clicked = tap_pulse_touch >= 0 || (screen_tap.finger >= 0 && screen_tap.phase == ScreenTap::Phase::Holding);
+	if(clicked)
+		touch_state.state().buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+	else
+		touch_state.state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+}
+
+// As in the macOS app: a quick tap clicks where it was, a long press holds the click and a finger that moves only touches
 void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal height)
 {
-	//unset touchpad (we will set it if user touches edge of screen)
-	touch_state.state().buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
-
-	const QList<QTouchEvent::TouchPoint> touchPoints = event->points();
-
-	for (const QTouchEvent::TouchPoint &touchPoint : touchPoints)
+	for(const QTouchEvent::TouchPoint &touch_point : event->points())
 	{
-		int id = touchPoint.id();
-		switch (touchPoint.state())
+		const int id = touch_point.id();
+		switch(touch_point.state())
 		{
-			//skip unchanged touchpoints
 			case QEventPoint::State::Unknown:
 			case QEventPoint::State::Stationary:
 				continue;
 			case QEventPoint::State::Pressed:
 			case QEventPoint::State::Updated:
 			{
-				float norm_x = std::clamp(touchPoint.scenePosition().x() / width, 0.0, 1.0);
-				float norm_y = std::clamp(touchPoint.scenePosition().y() / height, 0.0, 1.0);
-
-				// Touching edges of screen is a touchpad click
-				if(norm_x <= 0.05 || norm_x >= 0.95 || norm_y <= 0.05 || norm_y >= 0.95)
-					touch_state.state().buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
-				else if(touch_tracker.empty()) // Double tap is a touchpad click
-				{
-					if(double_tap_timer.isValid() && double_tap_timer.elapsed() < 500)
-						touch_state.state().buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
-					double_tap_timer.restart();
-				}
+				const QPointF at = touch_point.scenePosition();
+				const float norm_x = std::clamp(at.x() / width, 0.0, 1.0);
+				const float norm_y = std::clamp(at.y() / height, 0.0, 1.0);
 				// Scale to PS TouchPad since that's what PS Console expects
-				float psx = norm_x * PS_TOUCHPAD_MAX_X;
-				float psy = norm_y * PS_TOUCHPAD_MAX_Y;
+				const auto psx = static_cast<uint16_t>(norm_x * PS_TOUCHPAD_MAX_X);
+				const auto psy = static_cast<uint16_t>(norm_y * PS_TOUCHPAD_MAX_Y);
 				auto it = touch_tracker.find(id);
 				if(it == touch_tracker.end())
 				{
-					int8_t cid = chiaki_touch_id(touch_state.start_touch((uint16_t)psx, (uint16_t)psy));
+					// A new finger ends the last tap's click
+					EndTapPulse();
+					const bool first = touch_tracker.isEmpty();
+					// A second finger makes it a gesture of two, never a tap
+					if(screen_tap.finger >= 0 && screen_tap.phase == ScreenTap::Phase::Pending)
+					{
+						screen_tap.phase = ScreenTap::Phase::Dragging;
+						tap_hold_timer->stop();
+					}
+					const int8_t cid = chiaki_touch_id(touch_state.start_touch(psx, psy));
 					// if cid < 0 => already too many multi-touches
-					if(cid >= 0)
-						touch_tracker[id] = (uint8_t)cid;
-					else
+					if(cid < 0)
 						break;
+					touch_tracker[id] = static_cast<uint8_t>(cid);
+					if(first && ScreenTapsClick())
+					{
+						screen_tap = {id, at, ScreenTap::Phase::Pending};
+						tap_hold_timer->start();
+					}
 				}
 				else
-					touch_state.move_touch(it.value(), (uint16_t)psx, (uint16_t)psy);
-				break;
-			}
-			case QEventPoint::State::Released:
-			{
-				for(auto it=touch_tracker.begin(); it!=touch_tracker.end(); it++)
 				{
-					if(it.key() == id)
+					touch_state.move_touch(it.value(), psx, psy);
+					if(id == screen_tap.finger && screen_tap.phase == ScreenTap::Phase::Pending && QLineF(screen_tap.origin, at).length() > tap_slop)
 					{
-						touch_state.stop_touch(it.value());
-						touch_tracker.erase(it);
-						break;
+						screen_tap.phase = ScreenTap::Phase::Dragging;
+						tap_hold_timer->stop();
 					}
 				}
 				break;
 			}
+			case QEventPoint::State::Released:
+			{
+				const auto it = touch_tracker.find(id);
+				if(it == touch_tracker.end())
+					break;
+				const uint8_t cid = it.value();
+				touch_tracker.erase(it);
+				if(id == screen_tap.finger)
+				{
+					const bool tapped = screen_tap.phase == ScreenTap::Phase::Pending;
+					screen_tap.finger = -1;
+					tap_hold_timer->stop();
+					if(tapped)
+					{
+						// The finger stays down while the click lasts, so the console knows where it was
+						tap_pulse_touch = cid;
+						tap_pulse_timer->start();
+						break;
+					}
+				}
+				touch_state.stop_touch(cid);
+				break;
+			}
 		}
 	}
+	UpdateScreenClick();
 	SendFeedbackState();
 }
 
