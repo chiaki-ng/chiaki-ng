@@ -137,6 +137,26 @@ class StickInputTest : public QObject
 			QVERIFY(out.state().touches[0].id != first.id);
 		}
 
+		void AHeldTouchpadHalfStaysBesideTheStick()
+		{
+			auto stick = Held();
+			stick.Apply(Input(touch_button), 0);
+			ChiakiControllerState given = Input(touch_button | CHIAKI_CONTROLLER_BUTTON_TOUCHPAD, 32767, 0);
+			given.state().touches[0] = {touchpad_left_half_id, 480, 540};
+			const auto out = stick.Apply(given, 10 * ms);
+			QVERIFY(out.state().touches[0].id >= 0 && !IsTouchpadHalf(out.state().touches[0].id));
+			QCOMPARE(out.state().touches[1].id, touchpad_left_half_id);
+			QCOMPARE(out.state().touches[1].x, uint16_t(480));
+			// The stick never hands out a half's id, however many fingers it puts down
+			for(uint64_t t = 1; t < 300; t++)
+			{
+				const auto lifted = stick.Apply(Input(0), (20 + t * 2) * ms);
+				Q_UNUSED(lifted);
+				const auto down = stick.Apply(Input(touch_button), (21 + t * 2) * ms);
+				QVERIFY(!IsTouchpadHalf(down.state().touches[0].id));
+			}
+		}
+
 		void TheSameKeyIsTheSameUsageEverywhere()
 		{
 			// A, Return, left Shift, right arrow, keypad Enter, right Ctrl, Num Lock

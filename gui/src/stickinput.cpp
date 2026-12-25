@@ -219,8 +219,20 @@ ChiakiControllerState StickInput::Apply(const ChiakiControllerState &input, uint
 		{
 			touch_id = next_touch_id;
 			next_touch_id = (next_touch_id + 1) & touch_id_mask;
+			// Those are a touchpad half's
+			while(IsTouchpadHalf(static_cast<int8_t>(next_touch_id)))
+				next_touch_id = (next_touch_id + 1) & touch_id_mask;
 		}
+		// A touchpad half held by a button stays beside the stick's finger, so its click is still on its half
+		libchiaking::controllers::ControllerTouch half{};
+		for(const auto &touch : state.touches)
+			if(IsTouchpadHalf(touch.id))
+			{
+				half = touch;
+				break;
+			}
 		state.touches = {};
+		state.touches[1] = half;
 		state.touches[0] = {
 			static_cast<int8_t>(*touch_id),
 			static_cast<uint16_t>(std::lround((0.5f + x * touch_reach) * config.touchpad_width)),

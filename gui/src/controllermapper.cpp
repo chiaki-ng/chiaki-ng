@@ -25,6 +25,9 @@ static constexpr Control all_controls[] = {
 	{"leftstick", QT_TRANSLATE_NOOP("ControllerMapper", "L3")},
 	{"guide", QT_TRANSLATE_NOOP("ControllerMapper", "PS")},
 	{"touchpad", QT_TRANSLATE_NOOP("ControllerMapper", "Touchpad")},
+	// Only for a player's buttons, as SDL's mappings have nothing of the kind
+	{"touchpadleft", QT_TRANSLATE_NOOP("ControllerMapper", "Touchpad Left Half")},
+	{"touchpadright", QT_TRANSLATE_NOOP("ControllerMapper", "Touchpad Right Half")},
 	{"misc1", QT_TRANSLATE_NOOP("ControllerMapper", "Mute")},
 	{"righttrigger", QT_TRANSLATE_NOOP("ControllerMapper", "R2")},
 	{"rightshoulder", QT_TRANSLATE_NOOP("ControllerMapper", "R1")},
@@ -268,6 +271,8 @@ int ControllerMapper::ControlCount() const
 
 bool ControllerMapper::Offered(const QString &control) const
 {
+	if(control.startsWith(QLatin1String("touchpad")) && control != QLatin1String("touchpad"))
+		return only.contains(control);
 	return IsControl(control) && (only.isEmpty() || only.contains(control));
 }
 

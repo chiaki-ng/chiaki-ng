@@ -252,6 +252,12 @@ Everyone then has their own buttons, sticks, motion, touchpad, rumble, trigger e
 
 If the connection drops for a moment, the players join again by themselves. After you disconnect, or restart the stream with other settings, add them again.
 
+### Each Player's Buttons
+
+In Settings->Controllers, `Each Player's Buttons` has a `Change Buttons` row for each player. Choose one, press a button on that player's controller, then choose a control and press the button you want for it. This changes what the buttons do only for that player, and only in the stream.
+
+Two controls are only here: `Touchpad Left Half` and `Touchpad Right Half`. A button given one of them clicks that half of the touchpad, and two buttons can hold both halves at once. Use them for games that do something different for each half, such as a map on one side and an inventory on the other.
+
 ## Party Voice Chat
 
 You can talk with friends in a PlayStation party on the device you stream with, also without a stream. Sign in to PlayStation Network by QR code, then open `Notifications` in the library:

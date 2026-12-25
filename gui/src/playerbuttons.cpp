@@ -15,7 +15,18 @@ namespace
 		{"rightstick", CHIAKI_CONTROLLER_BUTTON_R3}, {"start", CHIAKI_CONTROLLER_BUTTON_OPTIONS},
 		{"back", CHIAKI_CONTROLLER_BUTTON_SHARE}, {"touchpad", CHIAKI_CONTROLLER_BUTTON_TOUCHPAD},
 		{"guide", CHIAKI_CONTROLLER_BUTTON_PS}};
+	// Controls a button can press that are a touch on one half of the touchpad, with a click, as in the macOS app
+	constexpr std::pair<const char *, float> halves[] = {{"touchpadleft", 0.25f}, {"touchpadright", 0.75f}};
+	// On the DualSense's touchpad, which is 1919 by 1079; half way down is on the DualShock 4's too
+	constexpr float touchpad_width = 1919.0f;
+	constexpr uint16_t touchpad_middle = 540;
+	constexpr int8_t half_ids[] = {touchpad_left_half_id, touchpad_right_half_id};
 	const QString prefix = QStringLiteral("g:");
+
+	bool IsHalf(const QString &control)
+	{
+		return std::ranges::any_of(halves, [&control](const auto &half) { return control == QLatin1String(half.first); });
+	}
 	// As HeldControls has it
 	constexpr int trigger_pressed = 60;
 
@@ -45,7 +56,10 @@ const QStringList &PlayerButtons::Controls()
 		QStringList result;
 		for(const auto &[key, button] : buttons)
 			result.append(QLatin1String(key));
-		return result + QStringList{"lefttrigger", "righttrigger"};
+		result += QStringList{"lefttrigger", "righttrigger"};
+		for(const auto &half : halves)
+			result.append(QLatin1String(half.first));
+		return result;
 	}();
 	return controls;
 }
@@ -53,8 +67,10 @@ const QStringList &PlayerButtons::Controls()
 ControllerInputs PlayerButtons::Standard()
 {
 	ControllerInputs result;
+	// A touchpad half has no button of its own
 	for(const QString &control : Controls())
-		result.insert(control, {control});
+		if(!IsHalf(control))
+			result.insert(control, {control});
 	return result;
 }
 
@@ -64,7 +80,7 @@ ControllerInputs PlayerButtons::Read(const QString &saved)
 	for(const QString &entry : saved.split(u',', Qt::SkipEmptyParts))
 	{
 		const QString control = entry.section(':', 0, 0), button = entry.section(':', 1);
-		if(Controls().contains(control) && Controls().contains(button) && !result.value(control).contains(button))
+		if(Controls().contains(control) && Controls().contains(button) && !IsHalf(button) && !result.value(control).contains(button))
 			result[control].append(button);
 	}
 	return result;
@@ -101,7 +117,7 @@ ControllerInputs PlayerButtons::FromMapper(const ControllerInputs &inputs)
 		if(!Controls().contains(it.key()))
 			continue;
 		for(const QString &input : it.value())
-			if(input.startsWith(prefix) && Controls().contains(input.mid(prefix.size())))
+			if(input.startsWith(prefix) && Controls().contains(input.mid(prefix.size())) && !IsHalf(input.mid(prefix.size())))
 				result[it.key()].append(input.mid(prefix.size()));
 	}
 	return result;
@@ -114,12 +130,28 @@ void PlayerButtons::Apply(const ControllerInputs &mapping, ChiakiControllerState
 	s.buttons = 0;
 	s.l2 = 0;
 	s.r2 = 0;
+	int touch = 0;
 	for(auto it = mapping.cbegin(); it != mapping.cend(); ++it)
 	{
 		int amount = 0;
 		for(const QString &button : it.value())
 			amount = std::max(amount, Amount(button, given));
-		if(it.key() == "lefttrigger")
+		if(IsHalf(it.key()))
+		{
+			if(amount <= trigger_pressed)
+				continue;
+			// Held, it touches its half and clicks; with both held, both halves are touched, in place of the fingers
+			if(touch == 0)
+				s.touches = {};
+			for(const auto &[key, at] : halves)
+				if(it.key() == QLatin1String(key) && touch < 2)
+				{
+					s.touches[touch] = {half_ids[at > 0.5f], static_cast<uint16_t>(at * touchpad_width), touchpad_middle};
+					touch++;
+				}
+			s.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+		}
+		else if(it.key() == "lefttrigger")
 			s.l2 = static_cast<uint8_t>(amount);
 		else if(it.key() == "righttrigger")
 			s.r2 = static_cast<uint8_t>(amount);

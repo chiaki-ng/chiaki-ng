@@ -131,6 +131,44 @@ class PlayerButtonsTest : public QObject
 			QCOMPARE(state.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_CROSS));
 		}
 
+		void aButtonTouchesHalfTheTouchpad()
+		{
+			// D-pad Left touches the left half and D-pad Right the right one
+			ControllerInputs buttons = PlayerButtons::Read("touchpadleft:dpleft,touchpadright:dpright,a:a");
+			QCOMPARE(buttons.value("touchpadleft"), QStringList{"dpleft"});
+			ChiakiControllerState state = Pressed(CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT);
+			PlayerButtons::Apply(buttons, state);
+			QCOMPARE(state.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
+			QCOMPARE(state.state().touches[0].id, int8_t(0x7e));
+			QVERIFY(state.state().touches[0].x < 1919 / 2);
+			QCOMPARE(state.state().touches[1].id, int8_t(-1));
+			// Both at once: a finger on each half, and one click
+			state = Pressed(CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT | CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT | CHIAKI_CONTROLLER_BUTTON_CROSS);
+			PlayerButtons::Apply(buttons, state);
+			QCOMPARE(state.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD | CHIAKI_CONTROLLER_BUTTON_CROSS));
+			QCOMPARE(state.state().touches[0].id, int8_t(0x7e));
+			QCOMPARE(state.state().touches[1].id, int8_t(0x7f));
+			QVERIFY(state.state().touches[1].x > 1919 / 2);
+			// Let go, the controller's own fingers come through again
+			state = Pressed(0);
+			state.state().touches[0] = {5, 900, 400};
+			PlayerButtons::Apply(buttons, state);
+			QCOMPARE(state.state().touches[0].id, int8_t(5));
+			QCOMPARE(state.state().buttons, 0u);
+		}
+
+		void aTouchpadHalfIsNeverAButtonOrStandard()
+		{
+			QVERIFY(PlayerButtons::Controls().contains("touchpadleft"));
+			QVERIFY(!PlayerButtons::Standard().contains("touchpadleft"));
+			// A half can't be the button that presses something
+			QVERIFY(PlayerButtons::Read("a:touchpadleft").isEmpty());
+			QVERIFY(PlayerButtons::FromMapper({{"a", {"g:touchpadright"}}}).isEmpty());
+			// Kept and read back
+			const ControllerInputs buttons{{"touchpadright", {"leftshoulder"}}};
+			QCOMPARE(PlayerButtons::Read(PlayerButtons::Saved(buttons)), buttons);
+		}
+
 		void aClickKeepsWhereTheFingerIs()
 		{
 			ChiakiControllerState state = Pressed(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD);

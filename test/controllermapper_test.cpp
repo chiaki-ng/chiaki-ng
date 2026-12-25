@@ -124,6 +124,20 @@ class ControllerMapperTest : public QObject
 			QVERIFY(mapper.IsDefault());
 		}
 
+		void theTouchpadHalvesAreOnlyForAPlayer()
+		{
+			ControllerMapper mapper;
+			const ControllerInputs standard{{"a", {"g:a"}}};
+			mapper.Load("0x054c:0x0ce6", "Controller", standard, standard, true, {"a", "touchpadleft", "touchpadright"}, 1);
+			QCOMPARE(Find(mapper, "touchpadleft")["label"].toString(), QStringLiteral("Touchpad Left Half"));
+			QCOMPARE(mapper.ControlCount(), 3);
+			// The controller's own mapping offers every control but those, which SDL can't map
+			mapper.Load("0x054c:0x0ce6", "Controller", standard, standard, true, {}, 0);
+			for(const QVariant &control : mapper.Controls())
+				QVERIFY(!control.toMap()["key"].toString().startsWith("touchpadl")
+					&& !control.toMap()["key"].toString().startsWith("touchpadr"));
+		}
+
 		void aPlayersButtonsTrade()
 		{
 			ControllerMapper mapper;

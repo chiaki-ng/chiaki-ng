@@ -136,6 +136,11 @@ enum ChiakiControllerAnalogButton
 
 using ChiakiControllerState = libchiaking::controllers::ControllerInput;
 
+// The touch ids a button that touches half of the touchpad uses, as in the macOS app; nothing else hands them out
+constexpr int8_t touchpad_left_half_id = 0x7e;
+constexpr int8_t touchpad_right_half_id = 0x7f;
+constexpr bool IsTouchpadHalf(int8_t id) { return id == touchpad_left_half_id || id == touchpad_right_half_id; }
+
 // A touch's id, or -1 when there is no slot left for it
 inline int8_t chiaki_touch_id(std::optional<uint8_t> id) { return id ? static_cast<int8_t>(*id) : -1; }
 
