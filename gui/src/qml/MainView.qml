@@ -317,8 +317,32 @@ FocusScope {
         readonly property bool dragged: ScrollBar.vertical.pressed
         onMovementStarted: scrolled = true
         onDraggedChanged: scrolled = true
-        onContentHeightChanged: if (!library.touched && !scrolled) Qt.callLater(mover.revealFocused)
-        onHeightChanged: if (!library.touched && !scrolled) Qt.callLater(mover.revealFocused)
+        onContentHeightChanged: {
+            if (!library.touched && !scrolled)
+                Qt.callLater(mover.revealFocused);
+            Qt.callLater(keepInside);
+        }
+        onHeightChanged: {
+            if (!library.touched && !scrolled)
+                Qt.callLater(mover.revealFocused);
+            Qt.callLater(keepInside);
+        }
+        onContentYChanged: Qt.callLater(keepInside)
+        onMovementEnded: keepInside()
+        Connections {
+            target: mover
+            function onScrollingChanged() { if (!mover.scrolling) scroller.keepInside(); }
+        }
+        // Past the end of the page, nothing but empty space would show: back to where the page ends
+        function keepInside() {
+            if (moving || dragging || mover.scrolling)
+                return;
+            const end = originY + Math.max(0, contentHeight - height);
+            if (contentY <= end + 0.5 && contentY >= originY - 0.5)
+                return;
+            console.warn("Library scrolled to", contentY, "outside 0 to", end - originY, "of", contentHeight, "for", height);
+            contentY = Math.max(originY, Math.min(contentY, end));
+        }
 
         ColumnLayout {
             id: column

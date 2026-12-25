@@ -244,12 +244,13 @@ Item {
     }
 
     function scroll(animation, view, property, start, size, shown, total, origin) {
-        if (total <= shown)
-            return;
         const margin = Math.min(24, Math.max(0, (shown - size) / 2));
         const at = animation.running && animation.target === view ? animation.to : view[property];
         let to = at;
-        if (start - margin < at)
+        // What fits needs no scrolling, but may still be scrolled from when it was longer
+        if (total <= shown)
+            to = origin;
+        else if (start - margin < at)
             // Back to the very top, with the page's title, where that still shows the control
             to = start + size + margin <= origin + shown ? origin : start - margin;
         else if (start + size + margin > at + shown)
