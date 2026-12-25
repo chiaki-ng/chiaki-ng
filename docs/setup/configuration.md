@@ -363,6 +363,19 @@ HDR is supported for PS5 consoles when `HDR` is turned on in the `Stream` tab of
 
 5. Launch `chiaki-ng` via gamescope (i.e., game mode on the Steam Deck)
 
+???+ Question "HDR went away after turning on frame generation (LSFG-VK)"
+    A frame generation layer such as LSFG-VK can leave out Gamescope's own Vulkan layer, which is what lets `chiaki-ng` draw in HDR. The screen then stays in HDR, but the stream comes out washed out or in 8-bit colour.
+
+    1. Turn frame generation off and check that HDR comes back, so you know it's the cause.
+    2. Check the frame generation plugin's settings for `chiaki-ng`, including any per-game overrides.
+    3. For the AppImage or a version you built yourself, add `ENABLE_GAMESCOPE_WSI=1 %command%` to `chiaki-ng`'s launch options in Steam, which turns Gamescope's layer back on. This hasn't been tried with the Flatpak.
+
+    If it makes things worse, remove it from the launch options again.
+
+!!! Tip "HDR from a PS5 with no screen attached"
+
+    A PS5 only outputs HDR while something on its HDMI port says it can show HDR. Users have had this work with an HDMI EDID emulator whose EDID includes HDR (a static HDR metadata block), placed between the PS5 and a TV or monitor, or an active adapter such as an HDMI to VGA one. A plain dummy plug usually doesn't work. With some emulators you also need to set the PS5's resolution to 1080p. See [this discussion](https://github.com/chiaki-ng/chiaki-ng/issues/686){target="_blank" rel="noopener"} for emulators that worked.
+
 !!! Tip "Adjusting PS5 HDR for my client decice [i.e., Steam Deck]"
 
     You can adjust the PS5 HDR settings for optimal viewing on the client device [i.e., Steam Deck] via the system-wide PS5 settings (need to be connected directly to your PS5 and not via remote play to access this menu) by going to `Settings -> Screen and Video -> Video Output -> Adjust HDR`. You'll want to do this if your display brightness (i.e., nits) is different from the Steam Deck OLED's 1000 nits. According to the folks over at HDTVTest (via [arshiatn](https://github.com/arshiatn){target="_blank" rel="noopener"}) for an 1000 nits display you want to use 15-15-0 for the HDR settings. To set this in the `Adjust HDR set` move 15 steps (15 presses of the right key on the dpad of the PlayStation controller) for the first test screen, 15 steps from the beginning for the 2nd test screen and 0 steps from the beginning on the last test screen.

@@ -175,3 +175,15 @@
         You can now close any open applications and or terminals (forcing them to close if necessary) and then switch to **Game Mode** by clicking on the `Return to Gaming Mode` desktop icon.
 
         ![Go to Game Mode](images/ReturnToGamingMode.png)
+
+## Steam Overlay and Steam Input on a Linux Desktop
+
+In Game Mode on a Steam Deck, the Steam Overlay and Steam Input work by themselves. On a Linux desktop, with the AppImage or a version you built yourself, Steam can't put its overlay into `chiaki-ng`, so the overlay doesn't open and controls you remapped in Steam Input don't work. This is a limit of Steam. The Flatpak isn't covered here.
+
+To work around it, put this in front of `chiaki-ng`'s launch options in Steam (`Properties` → `Launch Options`), keeping anything already there after `%command%`:
+
+``` bash
+LD_PRELOAD="$HOME/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so" QT_QPA_PLATFORM=xcb %command%
+```
+
+If Steam is installed elsewhere, such as `~/.steam/steam`, change the path to match. `QT_QPA_PLATFORM=xcb` makes `chiaki-ng` use X11 (through XWayland on Wayland), which the overlay needs.
