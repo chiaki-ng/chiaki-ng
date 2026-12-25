@@ -1,5 +1,10 @@
 # Installing chiaki-ng standalone
 
+!!! Info "Code signing policy"
+
+    The Windows releases are signed. Free code signing provided by [SignPath.io](https://about.signpath.io/){target="_blank" rel="noopener"}, certificate by [SignPath Foundation](https://signpath.org/){target="_blank" rel="noopener"}. See the [Code signing policy](../code-signing-policy.md) and the [Privacy Policy](../privacy.md).
+
+
 !!! Warning "Only download `chiaki-ng` from official sources"
 
     The official sources are the [GitHub releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"}, [Flathub](https://flathub.org/apps/io.github.streetpea.Chiaki4deck){target="_blank" rel="noopener"}, winget (`winget install --id=StreetPea.chiaki-ng -e`) and the Homebrew cask below. Other websites offering `chiaki-ng` downloads, such as chiaki-ng.com, are not run by this project, and we can't vouch for the files they serve.
@@ -49,6 +54,14 @@
 === "MacOS/Windows/Linux Appimage Package"
 
     1. Download the appopriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](../apple/index.md), whose Mac version is coming soon)
+
+## Running a Weekly Test Build on Windows
+
+Only releases are signed. The weekly test builds on the releases page aren't, so Windows treats them as coming from an unknown publisher:
+
+- **"Windows protected your PC":** click **More info**, then **Run anyway**.
+- **The portable zip:** before extracting it, right-click the zip, choose **Properties** and tick **Unblock**, so Windows doesn't flag every file extracted from it.
+- **Smart App Control:** where it's on, it blocks unsigned programs with no way to run them anyway. Use the latest release instead. Turning Smart App Control off lets weekly builds run, but on most versions of Windows 11 it can't be turned back on without resetting Windows.
 
 ## If `chiaki-ng` Doesn't Open or Shows a Blank Window
 

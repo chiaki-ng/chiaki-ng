@@ -76,7 +76,11 @@ jobs:
     - name: generate release notes
       working-directory: ${{ github.workspace }}
       run: |
-        echo -e "Weekly Test Build\n" > release_notes.md
+        cat > release_notes.md <<'EOF'
+        Weekly Test Build
+
+        The Windows builds here aren't signed, unlike releases. If Windows says it protected your PC, click **More info**, then **Run anyway**. Smart App Control blocks unsigned programs outright; where it's on, use the latest release instead. See [Running a Weekly Test Build on Windows](https://chiaki-ng.github.io/chiaki-ng/setup/installation/#running-a-weekly-test-build-on-windows).
+        EOF
     - uses: ncipollo/release-action@v1
       id: maker
       with:

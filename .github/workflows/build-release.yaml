@@ -39,8 +39,11 @@ jobs:
     name: Build windows msys2 version
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
     needs: create-release
+    outputs:
+      unsigned-artifact-id: ${{ steps.hand-over.outputs.artifact-id }}
+      portable-name: ${{ steps.names.outputs.portable }}
     defaults:
       run:
         shell: msys2 {0}
@@ -126,20 +129,68 @@ jobs:
         run: |
           ./scripts/deploy-windows-msys2.sh chiaki-ng-Win build/gui/chiaki.exe "${{ github.workspace }}/build/third-party/cpp-steam-tools" /clang64 gui/src/qml
 
-      - name: Package chiaki-ng
+      - name: Name the packages
+        id: names
         run: |
           CHIAKI_VERSION_MAJOR="$(grep 'CHIAKI_VERSION_MAJOR' CMakeLists.txt | grep -Eo '[0-9]+')"
           CHIAKI_VERSION_MINOR="$(grep 'CHIAKI_VERSION_MINOR' CMakeLists.txt | grep -Eo '[0-9]+')"
           CHIAKI_VERSION_PATCH="$(grep 'CHIAKI_VERSION_PATCH' CMakeLists.txt | grep -Eo '[0-9]+')"
           CHIAKI_VERSION_TAG="$(sed -n 's/^set(CHIAKI_VERSION_TAG "\(.*\)")/\1/p' CMakeLists.txt)"
-          RELEASE_PACKAGE_FILE="chiaki-ng-win_x64-MSYS2-portable-$CHIAKI_VERSION_MAJOR.$CHIAKI_VERSION_MINOR.$CHIAKI_VERSION_PATCH${CHIAKI_VERSION_TAG:+-$CHIAKI_VERSION_TAG}.zip"
-          zip -r $RELEASE_PACKAGE_FILE chiaki-ng-Win
-          echo "RELEASE_PACKAGE_PATH=${RELEASE_PACKAGE_FILE}" >> $GITHUB_ENV
+          echo "portable=chiaki-ng-win_x64-MSYS2-portable-$CHIAKI_VERSION_MAJOR.$CHIAKI_VERSION_MINOR.$CHIAKI_VERSION_PATCH${CHIAKI_VERSION_TAG:+-$CHIAKI_VERSION_TAG}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the unsigned files to the signing job
+        id: hand-over
+        uses: actions/upload-artifact@v7
+        with:
+          name: chiaki-ng-win_x64-unsigned
+          path: chiaki-ng-Win
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-windows_x64:
+    name: Sign and package windows x64 version
+    runs-on: windows-latest
+    # The SignPath token is a secret of this environment, which only serves v* tags (only the
+    # repository admin can create those); the build job above never sees it. Signing is off until
+    # the SIGNPATH_ORGANIZATION_ID variable is set (see .signpath/README.md).
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    needs: [create-release, build-windows_x64-msys2]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Sign the files
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: chiaki-ng
+          # A test policy while SignPath's test certificate is in use, then release-signing
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          artifact-configuration-slug: app-files
+          github-artifact-id: ${{ needs.build-windows_x64-msys2.outputs.unsigned-artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: chiaki-ng-Win
+
+      - name: Get the unsigned files
+        if: vars.SIGNPATH_ORGANIZATION_ID == ''
+        uses: actions/download-artifact@v8
+        with:
+          name: chiaki-ng-win_x64-unsigned
+          path: chiaki-ng-Win
+
+      - name: Package chiaki-ng
+        shell: pwsh
+        run: Compress-Archive -Path chiaki-ng-Win -DestinationPath "${{ needs.build-windows_x64-msys2.outputs.portable-name }}"
 
       - name: Upload chiaki-ng Artifact
         uses: nanoufo/action-upload-artifacts-and-release-assets@v2
         with:
-          path: ${{ env.RELEASE_PACKAGE_PATH }}
+          path: ${{ needs.build-windows_x64-msys2.outputs.portable-name }}
           upload-release-files: true
           if-no-files-found: error
           release-upload-url: ${{ needs.create-release.outputs.upload_url }}
@@ -151,8 +202,38 @@ jobs:
           options: /O+
 
       - name: Rename installer
-        run: |
-          cp chiaki-ng-windows-installer.exe chiaki-ng-win_x64-MSYS2-installer.exe
+        shell: pwsh
+        run: Copy-Item chiaki-ng-windows-installer.exe chiaki-ng-win_x64-MSYS2-installer.exe
+
+      - name: Hand the unsigned installer to SignPath
+        id: unsigned-installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: chiaki-ng-win_x64-unsigned-installer
+          path: chiaki-ng-win_x64-MSYS2-installer.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign the installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: chiaki-ng
+          # A test policy while SignPath's test certificate is in use, then release-signing
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: installer-signed
+
+      - name: Use the signed installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: Copy-Item -Force installer-signed/chiaki-ng-win_x64-MSYS2-installer.exe chiaki-ng-win_x64-MSYS2-installer.exe
 
       - name: Upload chiaki-ng Artifact
         uses: nanoufo/action-upload-artifacts-and-release-assets@v2
@@ -166,8 +247,11 @@ jobs:
     name: Build windows msys2 arm version
     runs-on: windows-11-arm
     permissions:
-      contents: write
+      contents: read
     needs: create-release
+    outputs:
+      unsigned-artifact-id: ${{ steps.hand-over.outputs.artifact-id }}
+      portable-name: ${{ steps.names.outputs.portable }}
     defaults:
       run:
         shell: msys2 {0}
@@ -253,26 +337,68 @@ jobs:
         run: |
           ./scripts/deploy-windows-msys2.sh chiaki-ng-Win build/gui/chiaki.exe "${{ github.workspace }}/build/third-party/cpp-steam-tools" /clangarm64 gui/src/qml
 
-      - name: Package chiaki-ng
+      - name: Name the packages
+        id: names
         run: |
           CHIAKI_VERSION_MAJOR="$(grep 'CHIAKI_VERSION_MAJOR' CMakeLists.txt | grep -Eo '[0-9]+')"
           CHIAKI_VERSION_MINOR="$(grep 'CHIAKI_VERSION_MINOR' CMakeLists.txt | grep -Eo '[0-9]+')"
           CHIAKI_VERSION_PATCH="$(grep 'CHIAKI_VERSION_PATCH' CMakeLists.txt | grep -Eo '[0-9]+')"
           CHIAKI_VERSION_TAG="$(sed -n 's/^set(CHIAKI_VERSION_TAG "\(.*\)")/\1/p' CMakeLists.txt)"
-          RELEASE_PACKAGE_FILE="chiaki-ng-win_arm64-MSYS2-portable-$CHIAKI_VERSION_MAJOR.$CHIAKI_VERSION_MINOR.$CHIAKI_VERSION_PATCH${CHIAKI_VERSION_TAG:+-$CHIAKI_VERSION_TAG}.zip"
-          zip -r $RELEASE_PACKAGE_FILE chiaki-ng-Win
-          echo "RELEASE_PACKAGE_PATH=${RELEASE_PACKAGE_FILE}" >> $GITHUB_ENV
+          echo "portable=chiaki-ng-win_arm64-MSYS2-portable-$CHIAKI_VERSION_MAJOR.$CHIAKI_VERSION_MINOR.$CHIAKI_VERSION_PATCH${CHIAKI_VERSION_TAG:+-$CHIAKI_VERSION_TAG}.zip" >> "$GITHUB_OUTPUT"
 
-      - name: Compile .ISS to .EXE Installer
-        uses: Minionguyjpro/Inno-Setup-Action@v1.2.9
+      - name: Hand the unsigned files to the signing job
+        id: hand-over
+        uses: actions/upload-artifact@v7
         with:
-          path: "scripts/chiaki-ng.iss"
-          options: /O+
+          name: chiaki-ng-win_arm64-unsigned
+          path: chiaki-ng-Win
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-windows_arm64:
+    name: Sign and package windows arm version
+    runs-on: windows-11-arm
+    # The SignPath token is a secret of this environment, which only serves v* tags (only the
+    # repository admin can create those); the build job above never sees it. Signing is off until
+    # the SIGNPATH_ORGANIZATION_ID variable is set (see .signpath/README.md).
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    needs: [create-release, build-windows_arm64-msys2]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Sign the files
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: chiaki-ng
+          # A test policy while SignPath's test certificate is in use, then release-signing
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          artifact-configuration-slug: app-files
+          github-artifact-id: ${{ needs.build-windows_arm64-msys2.outputs.unsigned-artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: chiaki-ng-Win
+
+      - name: Get the unsigned files
+        if: vars.SIGNPATH_ORGANIZATION_ID == ''
+        uses: actions/download-artifact@v8
+        with:
+          name: chiaki-ng-win_arm64-unsigned
+          path: chiaki-ng-Win
+
+      - name: Package chiaki-ng
+        shell: pwsh
+        run: Compress-Archive -Path chiaki-ng-Win -DestinationPath "${{ needs.build-windows_arm64-msys2.outputs.portable-name }}"
 
       - name: Upload chiaki-ng Artifact
         uses: nanoufo/action-upload-artifacts-and-release-assets@v2
         with:
-          path: ${{ env.RELEASE_PACKAGE_PATH }}
+          path: ${{ needs.build-windows_arm64-msys2.outputs.portable-name }}
           upload-release-files: true
           if-no-files-found: error
           release-upload-url: ${{ needs.create-release.outputs.upload_url }}
@@ -284,8 +410,38 @@ jobs:
           options: /O+
 
       - name: Rename installer
-        run: |
-          cp chiaki-ng-windows-installer.exe chiaki-ng-win_arm64-MSYS2-installer.exe
+        shell: pwsh
+        run: Copy-Item chiaki-ng-windows-installer.exe chiaki-ng-win_arm64-MSYS2-installer.exe
+
+      - name: Hand the unsigned installer to SignPath
+        id: unsigned-installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: chiaki-ng-win_arm64-unsigned-installer
+          path: chiaki-ng-win_arm64-MSYS2-installer.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign the installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: chiaki-ng
+          # A test policy while SignPath's test certificate is in use, then release-signing
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: installer-signed
+
+      - name: Use the signed installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: Copy-Item -Force installer-signed/chiaki-ng-win_arm64-MSYS2-installer.exe chiaki-ng-win_arm64-MSYS2-installer.exe
 
       - name: Upload chiaki-ng Artifact
         uses: nanoufo/action-upload-artifacts-and-release-assets@v2

@@ -1,4 +1,9 @@
 # chiaki-ng standalone Releases
+
+!!! Info "Code signing policy"
+
+    The Windows releases are signed. Free code signing provided by [SignPath.io](https://about.signpath.io/){target="_blank" rel="noopener"}, certificate by [SignPath Foundation](https://signpath.org/){target="_blank" rel="noopener"}. See the [Code signing policy](../code-signing-policy.md) and the [Privacy Policy](../privacy.md).
+
 ## Moving to FlatHub
 
 !!! Caution "Legacy Repo Deprecation"

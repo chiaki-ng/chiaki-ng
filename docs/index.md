@@ -23,6 +23,10 @@ All of them are built on the [chiaki-ng core](https://github.com/chiaki-ng/chiak
 
 [Buy me a coffee](https://buymeacoffee.com/streetpea){target="_blank" rel="noopener"}
 
+## Code Signing Policy
+
+The Windows releases are signed. Free code signing provided by [SignPath.io](https://about.signpath.io/){target="_blank" rel="noopener"}, certificate by [SignPath Foundation](https://signpath.org/){target="_blank" rel="noopener"}. See the [Code signing policy](code-signing-policy.md) and the [Privacy Policy](privacy.md).
+
 ## Getting Updates
 
 Visit [chiaki-ng standalone releases](updates/releases.md) for instructions on updating to the newest release, with notes for each release.

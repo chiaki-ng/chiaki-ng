@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copy of the "app-files" artifact configuration kept in SignPath.
+  Signs the program files of chiaki-ng standalone for Windows before they are packaged:
+  chiaki.exe and the DLLs and plugins deployed beside it.
+  Whether the bundled upstream DLLs (Qt, SDL, FFmpeg and the others) may be signed is still to be
+  confirmed with SignPath Foundation; without that, keep only chiaki.exe here.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="chiaki.exe" product-name="chiaki-ng">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file-set>
+      <include path="**/*.dll" max-matches="unbounded" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

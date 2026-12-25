@@ -1,5 +1,8 @@
 chiaki-ng standalone for Linux, Windows and macOS. For iPhone and iPad see [chiaki-ng-swift](https://chiaki-ng.github.io/chiaki-ng/apple/), for the Nintendo Switch [akira](https://chiaki-ng.github.io/chiaki-ng/switch/), and for Android [chiaki-ng-kt](https://chiaki-ng.github.io/chiaki-ng/android/) (coming soon).
 
+
+The Windows downloads are signed: free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [Code signing policy](https://chiaki-ng.github.io/chiaki-ng/code-signing-policy/).
+
 ## System Pre-requisites
 
 ### All Systems
