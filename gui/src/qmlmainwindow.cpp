@@ -5586,6 +5586,10 @@ void QmlMainWindow::scheduleBufferedUpdate(UpdateRequestReason reason)
 
 void QmlMainWindow::scheduleRenderIfBacklog(UpdateRequestReason reason)
 {
+    // A hidden window has no swapchain to render into; showing it again makes one and renders directly
+    if (!placebo_swapchain)
+        return;
+
     if (render_backend == RenderBackend::Vulkan && vulkan_deferred_swap_enabled && deferred_present_in_flight.loadAcquire() != 0)
         return;
 
@@ -6697,9 +6701,9 @@ void QmlMainWindow::render()
 
     if (!placebo_swapchain)
     {
-        bool scheduled_pending = finalize_render();
-        if (!scheduled_pending && (queueHasWork() || placebo_reset_pending.loadAcquire() != 0))
-            scheduleUpdate(false, UpdateRequestReason::NoSwapchain);
+        // finalize_render() still ends this cycle, but asking again for frames that can't be shown only spins
+        // until the window is shown again, which renders directly
+        finalize_render();
         schedulePostSwapchainRecreateRefresh();
         return;
     }
