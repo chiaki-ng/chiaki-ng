@@ -227,6 +227,17 @@ private slots:
 		device.Close();
 	}
 
+	// SDL catches SIGINT and SIGTERM and only queues a quit event, which the app has to act on. Raising the signal
+	// here would meet QTest's own handler, which SDL leaves in place, so the event is queued as SDL would
+	void a_quit_event_asks_the_app_to_quit()
+	{
+		QSignalSpy quit(ControllerManager::GetInstance(), &ControllerManager::QuitRequested);
+		SDL_Event event{};
+		event.type = SDL_EVENT_QUIT;
+		QVERIFY2(SDL_PushEvent(&event), SDL_GetError());
+		QTRY_COMPARE(quit.count(), 1);
+	}
+
 	void buttons_sticks_and_rumble_reach_the_controller()
 	{
 		Motors motors;

@@ -67,6 +67,8 @@ class ControllerManager : public QObject
 		Controller *OpenController(int device_id);
 
 	signals:
+		// SDL turns SIGINT and SIGTERM into a quit event, as it has no windows of its own to close
+		void QuitRequested();
 		void AvailableControllersUpdated();
 		void ControllerMoved();
 		void AudioOutputDeviceAdded(const QString &name);

@@ -301,6 +301,9 @@ void ControllerManager::HandleEvents()
 			case SDL_EVENT_AUDIO_DEVICE_REMOVED:
 				emit AudioDeviceRemoved(event.adevice.which);
 				break;
+			case SDL_EVENT_QUIT:
+				emit QuitRequested();
+				break;
 			case SDL_EVENT_JOYSTICK_AXIS_MOTION:
 			case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
 			case SDL_EVENT_JOYSTICK_BUTTON_UP:
