@@ -305,6 +305,9 @@ class Settings : public QObject
 		// Holding each frame to an even pace costs up to a frame of delay, so off as in Moonlight
 		bool GetFramePacing() const            { return settings.value("settings/frame_pacing", false).toBool(); }
 		void SetFramePacing(bool enabled)      { settings.setValue("settings/frame_pacing", enabled); }
+		// Whether checking for updates counts betas; on for someone running one
+		bool GetUpdateBetas() const            { return settings.value("settings/update_betas", QStringLiteral(CHIAKI_VERSION).contains('-')).toBool(); }
+		void SetUpdateBetas(bool enabled)      { settings.setValue("settings/update_betas", enabled); }
 		uint32_t GetLogLevelMask();
 
 		bool GetHideCursor() const				{ return settings.value("settings/hide_cursor", true).toBool(); }

@@ -438,6 +438,19 @@ void QmlSettings::setVSyncEnabled(bool enabled)
     emit vSyncEnabledChanged();
 }
 
+bool QmlSettings::updateBetas() const
+{
+    return settings->GetUpdateBetas();
+}
+
+void QmlSettings::setUpdateBetas(bool enabled)
+{
+    if (enabled == settings->GetUpdateBetas())
+        return;
+    settings->SetUpdateBetas(enabled);
+    emit updateBetasChanged();
+}
+
 bool QmlSettings::framePacing() const
 {
     return settings->GetFramePacing();
@@ -2181,6 +2194,7 @@ void QmlSettings::refreshAllKeys()
     emit logSanitizeChanged();
     emit vSyncEnabledChanged();
     emit framePacingChanged();
+    emit updateBetasChanged();
     emit mouseMappingChanged();
     emit hapticOverrideChanged();
     emit rumbleHapticsIntensityChanged();

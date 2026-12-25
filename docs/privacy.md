@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective 23 December 2026.
+Effective 25 December 2026.
 
 chiaki-ng is an independent, unofficial, open-source Remote Play client for PlayStation consoles. It is not affiliated with or endorsed by Sony Interactive Entertainment. This policy covers chiaki-ng standalone on Windows, Linux and macOS. The Apple app, chiaki-ng-swift, has [its own privacy policy](https://github.com/chiaki-ng/chiaki-ng-swift/blob/main/PRIVACY.md){target="_blank" rel="noopener"}.
 
@@ -21,6 +21,7 @@ chiaki-ng's developers do not collect, receive or store any of your data. The ap
 - **Your consoles.** Your controller input, and your microphone audio when you use voice chat, are sent to the PlayStation console you are streaming from. The console's video and audio are sent back to your device.
 - **People you play or talk with.** Messages you send go to the friends you send them to. When you use voice chat in a party, your voice goes to the other party members, either directly or through PlayStation's voice servers. A direct connection can show your network address to those members.
 - **Connecting over the internet.** To reach a console away from home, the app asks public STUN servers (run by Moonlight, Google and others) for your public network address, and fetches the current list of those servers from GitHub. It may also ask your router, through UPnP, to open a port for the stream.
+- **Checking for updates.** Only when you choose Check for updates in Settings > About, the app asks GitHub for the list of chiaki-ng releases. GitHub sees your network address, as with any website, and nothing else is sent.
 - **Looking up an account ID.** Only if you choose to look up a PSN account ID by its name, that name is sent to psn.flipscreen.games, which isn't part of chiaki-ng. The app says so where you type the name.
 
 None of this passes through servers run by chiaki-ng's developers. The app does not sell or share your data with anyone else.

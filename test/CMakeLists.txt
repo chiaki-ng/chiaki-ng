@@ -291,6 +291,10 @@ chiaki_test(chiaki-accountchanges-test accountchanges_test.cpp ../gui/src/accoun
 target_link_libraries(chiaki-accountchanges-test Qt::Gui Qt::Concurrent SDL3::SDL3)
 target_compile_definitions(chiaki-accountchanges-test PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
 
+chiaki_test(chiaki-updatecheck-test updatecheck_test.cpp ../gui/src/updatecheck.cpp ../gui/include/updatecheck.h)
+target_link_libraries(chiaki-updatecheck-test Qt::Network)
+target_compile_definitions(chiaki-updatecheck-test PRIVATE CHIAKI_VERSION="test")
+
 # A catalogue only this test uses, to see that one is built, found and loaded
 find_package(Qt6 QUIET COMPONENTS LinguistTools)
 if(Qt6LinguistTools_FOUND)

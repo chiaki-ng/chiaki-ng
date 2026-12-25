@@ -141,7 +141,7 @@ emit:sendUglyError "is:errorTextLabel.textFormat === Text.PlainText && errorText
 emit:shareName "js:root.showInfoDialog('<b>A</b>', '<b>B</b>')" focus:OK
 # Without a QR code sign-in
 --empty "js:Chiaki.invitations = []" open:showNotifications "focus:Sign In"
-open:showSettingsDialog "focus:ComboBox \"Ask" r1 focus:Fullscreen r1 "focus:PS5" r1 focus:Auto r1 "focus:Register New" r1 "focus:Keyboard as controller" r1 "focus:Change Controller Mapping" r1 "focus:Sign In" r1 "focus:Manage Profiles" r1 "focus:Open GitHub" l1 "focus:Manage Profiles"
+open:showSettingsDialog "focus:ComboBox \"Ask" r1 focus:Fullscreen r1 "focus:PS5" r1 focus:Auto r1 "focus:Register New" r1 "focus:Keyboard as controller" r1 "focus:Change Controller Mapping" r1 "focus:Sign In" r1 "focus:Manage Profiles" r1 "focus:Check Now" l1 "focus:Manage Profiles"
 open:showSettingsDialog r1*5 "down*4" "focus:MappingChip \"Square" cross circle "focus:MappingChip \"Square" cross key:G "focus:MappingChip \"Square" key:Escape focus:Play
 open:showSettingsDialog r1*6 cross circle called:beginControllerMapping key:Escape "focus:Change Controller Mapping" down cross key:Escape "focus:Reset Controller Mapping"
 open:showSettingsDialog down*8 up*8 "focus:ComboBox \"Ask" cross down circle "focus:ComboBox \"Ask"
@@ -680,3 +680,4 @@ open:showSettingsDialog r1 down*9 "focus:Frame pacing" "is:!Chiaki.settings.fram
 set:directFrameMapping=false open:showSettingsDialog r1 down*9 "focus:Vertical sync" "hides:Frame pacing" down "focus:Frame Queue" up "focus:Vertical sync" audit
 emit:signInForTest open:showAccount right*2 "focus:Add Account" cross wait:600 "focus:I Understand" cross wait:300 right "focus:Account ID" cross wait:600 focus:Field "shows:or the account's number" cross "type:1234567890123456789" key:Return options "called:addAccountById(1234567890123456789,)" wait:900 "focus:Add Account"
 open:showSettingsDialog r1*5 wait:300 down*14 "is:Chiaki.settings.mouseMapping[0] === 0" cross wait:300 down cross wait:300 "is:Chiaki.settings.mouseMapping[0] === 1" shows:Cross cross wait:300 up cross wait:300 "is:Chiaki.settings.mouseMapping[0] === 0" down cross wait:300 down*2 cross wait:300 "is:Chiaki.settings.mouseMapping[1] === 2" audit
+open:showSettingsDialog r1*9 wait:300 "focus:Check Now" "is:Chiaki.settings.updateBetas === false" cross wait:200 "is:Chiaki.updates.lastBetas === false" "shows:You have the latest version (test)" "focus:Check Now" "js:Chiaki.updates.answer = \"available\"" cross wait:200 "shows:Version 2.0.1 is available" "focus:Download" cross called:openUrl down "focus:Include betas" cross "is:Chiaki.settings.updateBetas" up "is:Chiaki.updates.state === \"idle\"" "focus:Check Now" "focus:Check Now" cross "is:Chiaki.updates.lastBetas" audit

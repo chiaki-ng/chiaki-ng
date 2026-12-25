@@ -157,6 +157,42 @@ class MockQrSignIn : public QObject
 		void signedIn(const QString &online_id, const QString &account_id);
 };
 
+// Answers a check at once with what a step set, instead of asking GitHub
+class MockUpdates : public QObject
+{
+	Q_OBJECT
+	Q_PROPERTY(QString state MEMBER state NOTIFY changed)
+	Q_PROPERTY(QString latestVersion MEMBER latest NOTIFY changed)
+	Q_PROPERTY(QString releaseUrl MEMBER url NOTIFY changed)
+	Q_PROPERTY(bool updatedBySystem MEMBER system CONSTANT)
+	// What the next check answers
+	Q_PROPERTY(QString answer MEMBER answer)
+	// Whether the last check counted betas
+	Q_PROPERTY(bool lastBetas MEMBER last_betas)
+
+	public:
+		using QObject::QObject;
+		Q_INVOKABLE void check(bool betas)
+		{
+			last_betas = betas;
+			state = answer;
+			latest = answer == "available" ? "2.0.1" : "test";
+			url = "https://github.com/chiaki-ng/chiaki-ng/releases";
+			emit changed();
+		}
+		Q_INVOKABLE void reset()
+		{
+			state = "idle";
+			emit changed();
+		}
+		QString state = "idle", latest, url, answer = "latest";
+		bool system = false;
+		bool last_betas = false;
+
+	signals:
+		void changed();
+};
+
 // What would leave the harness: the app starting itself again, and the system's dialogs
 class MockSettings : public QmlSettings
 {
@@ -204,6 +240,7 @@ class MockBackend : public QObject
 	Q_PROPERTY(bool controllerMappingAltered MEMBER mapping_altered NOTIFY controllerMappingAlteredChanged)
 	Q_PROPERTY(bool enableAnalogStickMapping MEMBER stick_mapping NOTIFY enableAnalogStickMappingChanged)
 	Q_PROPERTY(QObject* qrSignIn READ qrObject CONSTANT)
+	Q_PROPERTY(QObject* updates READ updatesObject CONSTANT)
 	Q_PROPERTY(bool psnPagesAvailable MEMBER psn_pages NOTIFY psnTokenChanged)
 	Q_PROPERTY(QVariantMap recentlyPlayed MEMBER recently_played NOTIFY recentlyPlayedChanged)
 	Q_PROPERTY(QString streamingMac MEMBER streaming_mac NOTIFY streamingMacChanged)
@@ -238,6 +275,7 @@ class MockBackend : public QObject
 		QObject *windowObject() { return &window; }
 		QObject *sessionObject() { return session; }
 		QObject *qrObject() { return &qr; }
+		QObject *updatesObject() { return &update_check; }
 		ControllerMapper *Mapper() { return &mapper; }
 		PsnSocial *Social() { return &social; }
 		// As if this controller had been chosen for mapping
@@ -337,6 +375,7 @@ class MockBackend : public QObject
 		Settings *stored;
 		MockWindow window;
 		MockQrSignIn qr;
+		MockUpdates update_check;
 		MockSession *session = nullptr;
 		// The app's own decisions about what follows a stream
 		StreamLifecycle lifecycle;

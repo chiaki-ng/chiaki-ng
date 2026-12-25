@@ -16,6 +16,7 @@
 #include "qmlcontroller.h"
 #include "qmlsettings.h"
 #include "psnqrsignin.h"
+#include "updatecheck.h"
 #include "partyvoice.h"
 #include "psnsocial.h"
 
@@ -108,6 +109,7 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool controllerMappingAltered READ controllerMappingAltered NOTIFY controllerMappingAlteredChanged)
     Q_PROPERTY(bool enableAnalogStickMapping READ enableAnalogStickMapping WRITE setEnableAnalogStickMapping NOTIFY enableAnalogStickMappingChanged)
     Q_PROPERTY(PsnQrSignIn* qrSignIn READ qrSignIn CONSTANT)
+    Q_PROPERTY(UpdateCheck* updates READ updates CONSTANT)
     // Whether the sign-in opens trophies, invitations and games, which takes a QR code
     Q_PROPERTY(bool psnPagesAvailable READ psnPagesAvailable NOTIFY psnTokenChanged)
     // What was played recently on each PS5, by hardware id: name, cover, titleId and lastPlayed (ms)
@@ -153,6 +155,7 @@ public:
     QmlSettings *qmlSettings() const;
     StreamSession *qmlSession() const;
     PsnQrSignIn *qrSignIn() { return &qr_sign_in; }
+    UpdateCheck *updates() { return &update_check; }
     bool psnPagesAvailable();
     QVariantMap recentlyPlayed() const { return recently_played; }
     QString streamingMac() const { return streaming_mac; }
@@ -537,6 +540,7 @@ private:
     quint64 psn_hosts_run = 0;
     QFutureWatcher<void> psn_hosts_watcher;
     PsnQrSignIn qr_sign_in;
+    UpdateCheck update_check;
     libchiaking::platform::StopSource account_consoles_stop;
     QFuture<void> account_consoles_future;
     // Numbers each listing, so an answer from one that was stopped is dropped

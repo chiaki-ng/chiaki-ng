@@ -96,6 +96,8 @@ set(SOURCE_FILES
 	src/psnqrsignin.cpp
 	include/jsonrequester.h
 	src/jsonrequester.cpp
+	include/updatecheck.h
+	src/updatecheck.cpp
 	src/qml/qml.qrc
 	include/qmlmainwindow.h
 	src/qmlmainwindow.cpp

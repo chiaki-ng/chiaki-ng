@@ -394,6 +394,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<StreamPlayers>(uri, 1, 0, "ChiakiPlayers", {});
     connect(this, &QmlBackend::sessionChanged, this, &QmlBackend::updateNavigators);
     qmlRegisterUncreatableType<PsnQrSignIn>(uri, 1, 0, "ChiakiQrSignIn", {});
+    qmlRegisterUncreatableType<UpdateCheck>(uri, 1, 0, "ChiakiUpdateCheck", {});
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/Theme.qml")), uri, 1, 0, "Theme");
     connectAlerts();
     // The core saved the account to Settings before saying so: tell the screens and list its consoles

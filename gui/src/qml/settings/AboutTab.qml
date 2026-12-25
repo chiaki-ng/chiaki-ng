@@ -40,6 +40,48 @@ SettingsTab {
     }
 
     SettingsSection {
+        title: qsTr("Updates")
+
+        SettingButton {
+            readonly property var updates: Chiaki.updates
+            title: qsTr("Check for updates")
+            detail: {
+                switch (updates.state) {
+                case "checking":
+                    return qsTr("Asking GitHub…");
+                case "latest":
+                    return qsTr("You have the latest version (%1)").arg(updates.latestVersion);
+                case "available":
+                    return updates.updatedBySystem ? qsTr("Version %1 is available. Update it from your software center").arg(updates.latestVersion)
+                                                   : qsTr("Version %1 is available").arg(updates.latestVersion);
+                case "failed":
+                    return qsTr("Couldn't reach GitHub. Try again later");
+                default:
+                    return qsTr("Asks GitHub for the newest version, only when you choose this");
+                }
+            }
+            text: updates.state === "available" && !updates.updatedBySystem ? qsTr("Download") : qsTr("Check Now")
+            // Stays enabled while checking, so the focus isn't lost; a second press then does nothing
+            onClicked: {
+                if (updates.state === "available" && !updates.updatedBySystem)
+                    Qt.openUrlExternally(updates.releaseUrl);
+                else if (updates.state !== "checking")
+                    updates.check(Chiaki.settings.updateBetas);
+            }
+        }
+        SettingCheck {
+            title: qsTr("Include betas")
+            detail: qsTr("Tells you of beta versions as well as releases")
+            checked: Chiaki.settings.updateBetas
+            onToggled: (checked) => {
+                Chiaki.settings.updateBetas = checked;
+                // An answer found with the other choice no longer holds
+                Chiaki.updates.reset();
+            }
+        }
+    }
+
+    SettingsSection {
         title: qsTr("Help and News")
 
         Repeater {
