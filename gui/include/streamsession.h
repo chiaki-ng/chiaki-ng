@@ -604,6 +604,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		QString GetVoiceChannel() const;
 		QString GetMutedAfterVoice() const;
 		void SetLoginPIN(const QString &pin);
+		// Whether it is a login PIN at all, which only that sends
+		static bool IsLoginPin(const QString &pin);
 		void GoHome();
 		QString GetHost() { return host; }
 		bool GetConnected() { return connected; }

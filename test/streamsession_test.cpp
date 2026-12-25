@@ -1183,6 +1183,37 @@ class StreamSessionTest : public QObject
 			}
 		}
 
+		void OnlyFourDigitsAreALoginPin()
+		{
+			QVERIFY(StreamSession::IsLoginPin("1234"));
+			QVERIFY(StreamSession::IsLoginPin("0000"));
+			QVERIFY(!StreamSession::IsLoginPin("7"));
+			QVERIFY(!StreamSession::IsLoginPin(""));
+			QVERIFY(!StreamSession::IsLoginPin("12345"));
+			QVERIFY(!StreamSession::IsLoginPin("12a4"));
+		}
+
+		void APinThatIsntFourDigitsIsntSent()
+		{
+			Fixture f;
+			f.link->then([](ScriptedLink &link) {
+				link.connect();
+				link.ask_for_login_pin(false);
+			});
+			{
+				StreamSession session(f.info);
+				QSignalSpy pin(&session, &StreamSession::LoginPINRequested);
+				session.Start();
+				QVERIFY(pin.wait(wait_ms));
+				session.SetLoginPIN("7");
+				// The console goes on waiting, so the right one can still be sent
+				QTest::qWait(200);
+				QVERIFY(f.link->login_pin().view().empty());
+				session.SetLoginPIN("1234");
+				QTRY_VERIFY_WITH_TIMEOUT(f.link->login_pin().view() == "1234", wait_ms);
+			}
+		}
+
 		void AStartThatIsRefusedOverPsnIsReported()
 		{
 			Fixture f;

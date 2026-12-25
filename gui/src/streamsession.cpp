@@ -1313,6 +1313,11 @@ void StreamSession::WantPartySound()
 #endif
 }
 
+bool StreamSession::IsLoginPin(const QString &pin)
+{
+	return libchiaking::AccessCode::parse(pin.toStdString()).has_value();
+}
+
 void StreamSession::SetLoginPIN(const QString &pin)
 {
 	const auto active = ActiveSession();

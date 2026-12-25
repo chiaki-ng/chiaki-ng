@@ -1318,6 +1318,11 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     connect(session, &StreamSession::LoginPINRequested, this, [this](bool incorrect) {
         const bool saved_pin_sent = incorrect && typed_pin.isEmpty() && !session_info.initial_login_pin.isEmpty();
         typed_pin.clear();
+        // One saved by a version that didn't check it can't be sent, so it is forgotten and the user asked
+        if (!session_info.initial_login_pin.isEmpty() && !StreamSession::IsLoginPin(session_info.initial_login_pin)) {
+            qCInfo(chiakiGui) << "The saved login PIN isn't 4 digits, forgetting it";
+            savedPinRefused();
+        }
         if (!session_info.initial_login_pin.isEmpty() && incorrect == false) {
             session->SetLoginPIN(session_info.initial_login_pin);
             return;
@@ -1504,7 +1509,8 @@ void QmlBackend::wakeUpHost(const QString &id)
 void QmlBackend::setConsolePin(const QString &id, const QString &console_pin)
 {
     auto server = displayServer(id);
-    if (!server.valid || !server.registered_host.GetServerMAC().GetValue())
+    // Nothing clears it
+    if (!server.valid || !server.registered_host.GetServerMAC().GetValue() || (!console_pin.isEmpty() && !StreamSession::IsLoginPin(console_pin)))
         return;
     settings->ChangePairing(server.registered_host, [&](RegisteredHost &host) { host.SetConsolePin(host, console_pin); });
 }
@@ -2036,6 +2042,11 @@ void QmlBackend::enterPin(const QString &pin)
     qCInfo(chiakiGui) << "Set login pin";
     if (!session)
         return;
+    // Asked again, as the console waits for one
+    if (!StreamSession::IsLoginPin(pin)) {
+        emit sessionPinDialogRequested(true);
+        return;
+    }
     session->SetLoginPIN(pin);
     typed_pin = pin;
     rememberTypedPin();
