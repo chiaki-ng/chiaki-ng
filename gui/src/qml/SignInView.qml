@@ -32,10 +32,13 @@ FocusScope {
     property var before
     Component.onCompleted: before = root.accountsNow()
 
-    // Signed in: on to what that was for
+    // Signed in: on to what that was for, or back to the consoles. Another account added returns to the accounts.
     function leave() {
         const next = then;
-        root.closePage(signIn);
+        if (next || adding)
+            root.closePage(signIn);
+        else
+            root.showMainView();
         if (next)
             next();
     }
@@ -110,7 +113,7 @@ FocusScope {
                     root.showInfoDialog(qsTr("Signed In"), other);
                 return;
             }
-            root.closePage(signIn);
+            signIn.leave();
             root.showInfoDialog(qsTr("Signed In"), other
                 || (online_id && !Chiaki.settings.streamerMode ? qsTr("Signed in to PlayStation Network as %1.").arg(online_id) : qsTr("Signed in to PlayStation Network.")));
         }
