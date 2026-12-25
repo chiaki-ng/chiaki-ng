@@ -737,6 +737,15 @@ FocusScope {
 
             StreamMenuRow {
                 width: parent.width
+                label: qsTr("Touchpad click only")
+                detail: qsTr("Turns off the touchpad except for clicks")
+                Toggle {
+                    on: Chiaki.settings.dropTouchesUnlessClicked
+                    onToggled: Chiaki.settings.dropTouchesUnlessClicked = !Chiaki.settings.dropTouchesUnlessClicked
+                }
+            }
+            StreamMenuRow {
+                width: parent.width
                 label: qsTr("Resolution")
                 Choice {
                     model: ["360p", "540p", "720p", "1080p"]

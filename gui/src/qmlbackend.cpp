@@ -1194,6 +1194,9 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     try {
         session = new StreamSession(session_info, this);
         session->SetSharedSound(shared_sound);
+        connect(settings_qml, &QmlSettings::dropTouchesUnlessClickedChanged, session, [this, made = session] {
+            made->SetDropTouchesUnlessClicked(settings_qml->dropTouchesUnlessClicked());
+        });
         FollowPartyVoice(session, party_voice.get());
     } catch (const Exception &e) {
         emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
@@ -1793,6 +1796,15 @@ bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const Launc
     }
     window->setWindowAdjustable(false);
     wakeup_mac = {};
+    const QString mac = server.registered ? server.registered_host.GetServerMAC().ToString() : QString();
+    QString app = std::exchange(launched_title, QString());
+    if (app.isEmpty() && server.discovered)
+        app = server.discovery_host.running_app_name;
+    if (mac != streaming_mac || app != streaming_app) {
+        streaming_mac = mac;
+        streaming_app = app;
+        emit streamingMacChanged();
+    }
 
     if (over_internet && server.registered && server.duid.isEmpty()) {
         const auto psn_host = PsnHostOf(server.registered_host.GetServerMAC(), PairConsoles(settings->GetRegisteredHosts(), psn_hosts));
@@ -3029,7 +3041,7 @@ void QmlBackend::continueTitle(const QString &mac, const QString &titleId, bool 
     }
     emit titleStartProgress(mac, QStringLiteral("starting"), QString());
     title_stop = {};
-    title_future = QtConcurrent::run([this, console, user, title = *title, mac, over_internet, run = title_run, stop = title_stop.token()] {
+    title_future = QtConcurrent::run([this, console, user, title = *title, mac, title_id = titleId, over_internet, run = title_run, stop = title_stop.token()] {
         const auto started = console->start(title, *user, nullptr, stop);
         if (stop.stop_requested())
             return;
@@ -3039,7 +3051,7 @@ void QmlBackend::continueTitle(const QString &mac, const QString &titleId, bool 
                 ? tr("The console didn't start the game in time.") : tr("PlayStation couldn't start the game.");
         else if (started.value() == consoles::StartState::failed)
             error = tr("The console couldn't start the game.");
-        QMetaObject::invokeMethod(this, [this, mac, over_internet, run, error] {
+        QMetaObject::invokeMethod(this, [this, mac, title_id, over_internet, run, error] {
             if (run != title_run)
                 return;
             if (!error.isEmpty()) {
@@ -3052,6 +3064,9 @@ void QmlBackend::continueTitle(const QString &mac, const QString &titleId, bool 
                 return;
             // The game is running on the console: stream it, the way the card's Play button does
             // Looked up again, as the list may have changed meanwhile
+            for (const QVariant &played : recently_played.value(mac).toList())
+                if (played.toMap().value("titleId").toString() == title_id)
+                    launched_title = played.toMap().value("name").toString();
             connectToHost(mac, over_internet);
         }, Qt::QueuedConnection);
     });

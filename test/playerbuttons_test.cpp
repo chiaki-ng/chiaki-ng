@@ -118,6 +118,29 @@ class PlayerButtonsTest : public QObject
 			mine["b"] = {"a"};
 			QCOMPARE(PlayerButtons::Pressing(mine, {"a", "start"}), (QStringList{"b", "start"}));
 		}
+
+		void aTouchWithoutAClickIsDropped()
+		{
+			ChiakiControllerState state = Pressed(CHIAKI_CONTROLLER_BUTTON_CROSS);
+			state.state().touches[0] = {3, 400, 300};
+			state.state().touches[1] = {4, 1500, 600};
+			PlayerButtons::DropTouchesUnlessClicked(state);
+			QCOMPARE(state.state().touches[0].id, int8_t(-1));
+			QCOMPARE(state.state().touches[1].id, int8_t(-1));
+			// Everything else goes on as it was
+			QCOMPARE(state.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_CROSS));
+		}
+
+		void aClickKeepsWhereTheFingerIs()
+		{
+			ChiakiControllerState state = Pressed(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD);
+			state.state().touches[0] = {3, 1700, 500};
+			PlayerButtons::DropTouchesUnlessClicked(state);
+			QCOMPARE(state.state().touches[0].id, int8_t(3));
+			QCOMPARE(state.state().touches[0].x, uint16_t(1700));
+			QCOMPARE(state.state().touches[0].y, uint16_t(500));
+			QCOMPARE(state.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
+		}
 };
 
 QTEST_GUILESS_MAIN(PlayerButtonsTest)

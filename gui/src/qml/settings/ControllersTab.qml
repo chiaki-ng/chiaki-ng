@@ -181,6 +181,18 @@ SettingsTab {
     }
 
     SettingsSection {
+        title: qsTr("Touchpad of All Controllers")
+
+        SettingCheck {
+            title: qsTr("Touchpad click only")
+            detail: qsTr("Turns off the touchpad except for clicks: no swipes or touches. A click still says where on the touchpad it was. For games that take any touch as a click, such as GTA VI")
+            defaultText: qsTr("Off")
+            checked: Chiaki.settings.dropTouchesUnlessClicked
+            onToggled: (checked) => Chiaki.settings.dropTouchesUnlessClicked = checked
+        }
+    }
+
+    SettingsSection {
         title: qsTr("Vibration and Light of All Controllers")
 
         SettingCombo {

@@ -34,6 +34,8 @@ class QmlSettings : public QObject
 #endif
     Q_PROPERTY(bool showStreamStats READ showStreamStats WRITE setShowStreamStats NOTIFY showStreamStatsChanged)
     Q_PROPERTY(bool audio3d READ audio3d WRITE setAudio3d NOTIFY audio3dChanged)
+    Q_PROPERTY(bool dropTouchesUnlessClicked READ dropTouchesUnlessClicked WRITE setDropTouchesUnlessClicked NOTIFY dropTouchesUnlessClickedChanged)
+    Q_PROPERTY(bool touchpadClickOnlyOffered READ touchpadClickOnlyOffered WRITE setTouchpadClickOnlyOffered NOTIFY touchpadClickOnlyOfferedChanged)
     Q_PROPERTY(int stickDeadZone READ stickDeadZone WRITE setStickDeadZone NOTIFY stickDeadZoneChanged)
     Q_PROPERTY(bool invertRightStick READ invertRightStick WRITE setInvertRightStick NOTIFY invertRightStickChanged)
     Q_PROPERTY(QmlLogs *logs READ logs CONSTANT)
@@ -214,6 +216,10 @@ public:
 
     bool audio3d() const;
     void setAudio3d(bool value);
+    bool dropTouchesUnlessClicked() const;
+    void setDropTouchesUnlessClicked(bool value);
+    bool touchpadClickOnlyOffered() const;
+    void setTouchpadClickOnlyOffered(bool value);
 
     int stickDeadZone() const;
     void setStickDeadZone(int value);
@@ -738,6 +744,8 @@ signals:
     void audioVideoDisabledChanged();
     void showStreamStatsChanged();
     void audio3dChanged();
+    void dropTouchesUnlessClickedChanged();
+    void touchpadClickOnlyOfferedChanged();
     void stickDeadZoneChanged();
     void invertRightStickChanged();
     void swapSticksChanged();

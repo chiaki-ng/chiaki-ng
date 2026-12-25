@@ -137,3 +137,11 @@ QStringList PlayerButtons::Pressing(const ControllerInputs &mapping, const QStri
 			result.append(control);
 	return result;
 }
+
+void PlayerButtons::DropTouchesUnlessClicked(ChiakiControllerState &state)
+{
+	if(state.state().buttons & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD)
+		return;
+	for(auto &touch : state.state().touches)
+		touch.id = -1;
+}

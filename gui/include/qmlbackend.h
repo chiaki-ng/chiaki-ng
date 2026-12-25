@@ -112,6 +112,10 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool psnPagesAvailable READ psnPagesAvailable NOTIFY psnTokenChanged)
     // What was played recently on each PS5, by hardware id: name, cover, titleId and lastPlayed (ms)
     Q_PROPERTY(QVariantMap recentlyPlayed READ recentlyPlayed NOTIFY recentlyPlayedChanged)
+    // The hardware id of the registered console the last stream was started with, as in hosts
+    Q_PROPERTY(QString streamingMac READ streamingMac NOTIFY streamingMacChanged)
+    // The game running on it when that stream started, as far as anything here knew; discovery stops meanwhile
+    Q_PROPERTY(QString streamingApp READ streamingApp NOTIFY streamingMacChanged)
     // Game and party invitations from friends, newest first, and how many are unread
     Q_PROPERTY(QVariantList invitations READ invitations NOTIFY invitationsChanged)
     Q_PROPERTY(int unreadInvitations READ unreadInvitations NOTIFY invitationsChanged)
@@ -151,6 +155,8 @@ public:
     PsnQrSignIn *qrSignIn() { return &qr_sign_in; }
     bool psnPagesAvailable();
     QVariantMap recentlyPlayed() const { return recently_played; }
+    QString streamingMac() const { return streaming_mac; }
+    QString streamingApp() const { return streaming_app; }
     QVariantList invitations() const { return shown_invitations; }
     int unreadInvitations() const { return unread_invitations; }
     PartyVoiceChat *partyVoice() const { return party_voice.get(); }
@@ -382,6 +388,7 @@ signals:
     // Each console has duid, name, ps5, remotePlayEnabled and registered; error is empty unless listing failed
     void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
     void recentlyPlayedChanged();
+    void streamingMacChanged();
     void invitationsChanged();
     void accountDetailsChanged();
     // A link asks to stream from this registered console; nothing starts until the user says so
@@ -536,6 +543,10 @@ private:
     quint64 account_consoles_run = 0;
     // Recently played titles and starting them, which ask PSN on a worker
     QVariantMap recently_played;
+    QString streaming_mac;
+    QString streaming_app;
+    // The recently played game just started on the console, for the stream that follows
+    QString launched_title;
     QHash<QString, std::vector<libchiaking::consoles::InstalledTitle>> recent_titles;
     qint64 recently_played_at = 0;
     libchiaking::platform::StopSource title_stop;

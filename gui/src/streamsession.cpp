@@ -391,6 +391,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	// The console's own keyboard is the one a controller can type on
 	this->console_text_here = settings->GetConsoleTextHere() || ControllerManager::GetInstance()->GetAvailableControllers().isEmpty();
 	this->audio_3d = settings->GetAudio3d();
+	this->drop_touches_unless_clicked = settings->GetDropTouchesUnlessClicked();
 	this->stick_options.dead_zone = static_cast<float>(std::clamp(settings->GetStickDeadZone(), 0, 50)) / 100.0f;
 	this->stick_options.invert_right_y = settings->GetInvertRightStick();
 	this->stick_options.swap = settings->GetSwapSticks();
@@ -702,6 +703,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	keyboard_controller_enabled = connect_info.keyboard_controller_enabled;
 	keyboard_types = connect_info.keyboard_types;
 	audio_3d = connect_info.audio_3d;
+	drop_touches_unless_clicked = connect_info.drop_touches_unless_clicked;
 	stick_options = connect_info.stick_options;
 	light_bar_color = connect_info.light_bar_color;
 	controller_preferences = connect_info.controller_preferences;
@@ -892,6 +894,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 #endif
 		},
 		.stick = [this](Controller *controller) { return StickConfig(controller, controller->IsHandheld()); },
+		.drops_touches = [this] { return drop_touches_unless_clicked.load(); },
 		// Keys that type on the console press nothing
 		.keyboard = keyboard_controller_enabled && !keyboard_types ? std::function([this] { return KeyboardState(); }) : nullptr,
 	}, this);
@@ -1631,6 +1634,12 @@ void StreamSession::TypeKey(QKeyEvent *event)
 		SendTypedKeys();
 }
 
+void StreamSession::SetDropTouchesUnlessClicked(bool enabled)
+{
+	if(drop_touches_unless_clicked.exchange(enabled) != enabled)
+		SendFeedbackState();
+}
+
 void StreamSession::setAudio3d(bool enabled)
 {
 	const auto active = ActiveSession();
@@ -2072,6 +2081,9 @@ ChiakiControllerState StreamSession::ControllersState()
 		}
 		if(const auto own = player_buttons.constFind(0); own != player_buttons.cend())
 			PlayerButtons::Apply(*own, state);
+		// Before the right stick adds the touches it stands in for, which are chosen
+		if(drop_touches_unless_clicked.load())
+			PlayerButtons::DropTouchesUnlessClicked(state);
 		AdjustSticks(state, tunings[it.key()].sticks);
 		merged = merged.merged(stick.Apply(state, now));
 		tick = tick || stick.NeedsTick();

@@ -316,6 +316,13 @@ class Settings : public QObject
 		void SetDetailedStreamStats(bool enabled) { settings.setValue("settings/detailed_stream_stats", enabled); }
 		bool GetAudio3d() const { return settings.value("settings/audio_3d", false).toBool(); }
 		void SetAudio3d(bool value) { settings.setValue("settings/audio_3d", value); }
+
+		// For games that take any touch on the touchpad as a click
+		bool GetDropTouchesUnlessClicked() const { return settings.value("settings/drop_touches_unless_clicked", false).toBool(); }
+		void SetDropTouchesUnlessClicked(bool value) { settings.setValue("settings/drop_touches_unless_clicked", value); }
+		// Whether the stream has offered that for a game known to need it, which it does once
+		bool GetTouchpadClickOnlyOffered() const { return settings.value("settings/touchpad_click_only_offered", false).toBool(); }
+		void SetTouchpadClickOnlyOffered(bool value) { settings.setValue("settings/touchpad_click_only_offered", value); }
 		// How much of a stick's way is ignored around its centre, in percent
 		QVariantMap GetControllerPreferences(const QString &vidpid) const { return ControllerPreferences::LoadMap(settings, vidpid); }
 		QMap<QString, ControllerPreferences> GetAllControllerPreferences() const { return ControllerPreferences::LoadAll(settings); }

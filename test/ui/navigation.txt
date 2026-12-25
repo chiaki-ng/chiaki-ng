@@ -662,3 +662,15 @@ open:showSettingsDialog r1*6 cross pad:0x054c:0x0ce6,DualSense wait:500 "focus:M
 emit:signInForTest open:showAccount "js:root.showSignIn(false)" wait:500 emit:finishQrSignIn wait:400 focus:OK cross wait:300 "is:stack.depth === 1" focus:Play
 emit:signInForTest open:showAccount "js:root.showSignIn(false)" wait:500 cross "focus:Web Browser" cross wait:500 "focus:Open in Browser" down cross type:https://new key:Return emit:finishBrowserSignIn focus:Done cross wait:900 "is:stack.depth === 1"
 emit:signInForTest open:showAccount "js:root.showAddAccount()" wait:500 emit:finishQrSignIn wait:400 cross wait:300 "is:stack.depth === 2"
+open:showSettingsDialog r1*6 down*16 "focus:Touchpad click only" cross "is:Chiaki.settings.dropTouchesUnlessClicked" "shows:Turns off the touchpad except for clicks" down focus:Normal up "focus:Touchpad click only" up "focus:Swap the sticks"
+--session set:codecLocalPS5=1 streammenu r1*3 up*6 focus:Off right cross "is:Chiaki.settings.dropTouchesUnlessClicked" "shows:Turns off the touchpad except for clicks" down focus:1080p circle focus:Stream circle grabs:0
+--session set:codecLocalPS5=1 set:dropTouchesUnlessClicked=true streammenu r1*3 up*6 focus:On left cross "is:!Chiaki.settings.dropTouchesUnlessClicked"
+--session "js:Chiaki.streamingApp = 'Grand Theft Auto VI'" wait:500 "shows:Turn on Touchpad click only?" "focus:Not now" audit cross wait:300 "hides:Turn on Touchpad click only?" "is:Chiaki.settings.touchpadClickOnlyOffered" "is:!Chiaki.settings.dropTouchesUnlessClicked" grabs:0
+--session "js:Chiaki.streamingApp = 'Grand Theft Auto VI'" wait:500 right "focus:Turn On" cross wait:300 "is:Chiaki.settings.dropTouchesUnlessClicked" "shows:Turn it off in the stream menu's Stream tab or in Settings > Controllers." grabs:0
+--opengl --session "js:Chiaki.streamingApp = 'Grand Theft Auto VI'" wait:500 "focus:Not now" right "focus:Turn On" cross wait:300 "is:Chiaki.settings.dropTouchesUnlessClicked" grabs:0
+--session "js:Chiaki.streamingApp = 'Grand Theft Auto VI'" wait:500 right circle wait:300 "hides:Turn on Touchpad click only?" "is:Chiaki.settings.touchpadClickOnlyOffered" "is:!Chiaki.settings.dropTouchesUnlessClicked" grabs:0
+--session set:touchpadClickOnlyOffered=true "js:Chiaki.streamingApp = 'Grand Theft Auto VI'" wait:500 "hides:Turn on Touchpad click only?" grabs:0
+--session set:dropTouchesUnlessClicked=true "js:Chiaki.streamingApp = 'Grand Theft Auto VI'" wait:500 "hides:Turn on Touchpad click only?"
+--session "js:Chiaki.streamingApp = 'Grand Theft Auto V'" wait:500 "hides:Turn on Touchpad click only?" grabs:0
+--session "js:Chiaki.recentlyPlayed = ({aabbccddee01: [{name: 'Grand Theft Auto VI', cover: '', titleId: 'PPSA99999_00', lastPlayed: Date.now()}]})" wait:500 "shows:Turn on Touchpad click only?" "focus:Not now" circle grabs:0
+--session "js:Chiaki.streamingApp = 'Sample Game'" "js:Chiaki.recentlyPlayed = ({aabbccddee01: [{name: 'Grand Theft Auto VI', cover: '', titleId: 'PPSA99999_00', lastPlayed: Date.now()}]})" wait:500 "hides:Turn on Touchpad click only?" grabs:0

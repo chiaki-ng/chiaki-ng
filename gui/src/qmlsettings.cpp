@@ -140,6 +140,32 @@ void QmlSettings::setAudio3d(bool value)
     emit audio3dChanged();
 }
 
+bool QmlSettings::dropTouchesUnlessClicked() const
+{
+    return settings->GetDropTouchesUnlessClicked();
+}
+
+void QmlSettings::setDropTouchesUnlessClicked(bool value)
+{
+    if (value == settings->GetDropTouchesUnlessClicked())
+        return;
+    settings->SetDropTouchesUnlessClicked(value);
+    emit dropTouchesUnlessClickedChanged();
+}
+
+bool QmlSettings::touchpadClickOnlyOffered() const
+{
+    return settings->GetTouchpadClickOnlyOffered();
+}
+
+void QmlSettings::setTouchpadClickOnlyOffered(bool value)
+{
+    if (value == settings->GetTouchpadClickOnlyOffered())
+        return;
+    settings->SetTouchpadClickOnlyOffered(value);
+    emit touchpadClickOnlyOfferedChanged();
+}
+
 int QmlSettings::stickDeadZone() const
 {
     return settings->GetStickDeadZone();
@@ -2133,6 +2159,8 @@ void QmlSettings::refreshAllKeys()
     emit partyVoiceHidesAddressChanged();
     emit showStreamStatsChanged();
     emit audio3dChanged();
+    emit dropTouchesUnlessClickedChanged();
+    emit touchpadClickOnlyOfferedChanged();
     emit stickDeadZoneChanged();
     emit invertRightStickChanged();
     emit swapSticksChanged();

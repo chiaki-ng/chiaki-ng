@@ -92,6 +92,8 @@ class StreamPlayers : public QObject
 			std::function<void(Controller *, ChiakiControllerState &)> complete;
 			// The gyro and the touchpad that its right stick stands in for
 			std::function<StickInput::Config(Controller *)> stick;
+			// Whether the controllers' touches reach the console only while the touchpad is clicked
+			std::function<bool()> drops_touches;
 			// What the keyboard and the mouse press, when they stand in for a controller; null when they don't
 			std::function<ChiakiControllerState()> keyboard;
 		};

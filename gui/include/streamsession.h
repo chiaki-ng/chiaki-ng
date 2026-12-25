@@ -131,6 +131,7 @@ class SdeckHapticsWorker;
 		// Text the console asks for is typed in this app instead of on the console's own keyboard
 		bool console_text_here = false;
 		bool audio_3d = false;
+		bool drop_touches_unless_clicked = false;
 		StickOptions stick_options;
 		QMap<QString, ControllerPreferences> controller_preferences;
 		QString player_one_controller;
@@ -356,6 +357,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool keyboard_types = false;
 		HidKeyboard typed_keys;
 		bool audio_3d = false;
+		// The controllers' touches reach the console only while the touchpad is clicked
+		std::atomic<bool> drop_touches_unless_clicked{false};
 		QMap<QString, ControllerPreferences> controller_preferences;
 		QString player_one_controller;
 		QMap<int, ControllerTuning> tunings;
@@ -642,6 +645,8 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		Q_INVOKABLE void setConsoleKeyboardText(const QString &text);
 		// A PS5 mixes its sound for headphones when asked to
 		Q_INVOKABLE void setAudio3d(bool enabled);
+		// At once, also for fingers already on the touchpad
+		void SetDropTouchesUnlessClicked(bool enabled);
 		Q_INVOKABLE void finishConsoleKeyboard(const QString &text, bool accept);
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
 		// Lets go of every finger on the screen, as when the system takes the touch away

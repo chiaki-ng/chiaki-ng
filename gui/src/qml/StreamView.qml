@@ -321,6 +321,16 @@ Item {
                 onTriggered: Chiaki.partyVoice.streamNoticeRead()
             }
         }
+
+        // Where the touchpad comes back, once the question below turned it off
+        Notice {
+            text: qsTr("Touchpad click only is on. Turn it off in the stream menu's Stream tab or in Settings > Controllers.")
+            shown: clickOnlyNoticeTimer.running
+            Timer {
+                id: clickOnlyNoticeTimer
+                interval: 10000
+            }
+        }
     }
 
     // The way to the menu for a mouse. The window sees the pointer before the game does, and says when it is
@@ -564,6 +574,43 @@ Item {
                     reconnectDialog.close();
                     if (index === 1)
                         view.startAgain(() => Chiaki.restartSession(reconnectDialog.changes));
+                }
+            }
+        }
+    }
+
+    // GTA VI takes any touch on the touchpad as a click. Found by name, in what the console ran when the stream
+    // started or, failing that, in what was played on it last, so asked about only once and never switched on
+    // without asking
+    readonly property bool needsClickOnly: {
+        const playing = (name) => /\b(grand theft auto|gta) vi\b/i.test(name || "");
+        if (Chiaki.streamingApp)
+            return playing(Chiaki.streamingApp);
+        const recent = Chiaki.streamingMac ? Chiaki.recentlyPlayed[Chiaki.streamingMac] || [] : [];
+        return recent.length > 0 && playing(recent[0].name);
+    }
+    readonly property bool offersClickOnly: needsClickOnly && !!Chiaki.session && !sessionLoading && !sessionError
+        && !Chiaki.settings.touchpadClickOnlyOffered && !Chiaki.settings.dropTouchesUnlessClicked
+    // Not while that is worked out, as opening it says it was offered
+    onOffersClickOnlyChanged: if (offersClickOnly) Qt.callLater(() => { if (view.offersClickOnly) clickOnlyDialog.open() })
+
+    StreamDialogHost {
+        id: clickOnlyDialog
+        name: "clickOnly"
+        streamView: view
+        separate: useSeparateMenuWindow
+        onOpened: Chiaki.settings.touchpadClickOnlyOffered = true
+        content: Component {
+            StreamQuestion {
+                title: qsTr("Turn on Touchpad click only?")
+                text: qsTr("GTA VI takes any touch on the touchpad as a click, so touching it can open the map. Touchpad click only turns off the touchpad except for clicks. You can also find it in the stream menu's Stream tab.")
+                choices: [{text: qsTr("Not now"), icon: "play"}, {text: qsTr("Turn On"), icon: "check"}]
+                onAnswered: (index) => {
+                    clickOnlyDialog.close();
+                    if (index === 1) {
+                        Chiaki.settings.dropTouchesUnlessClicked = true;
+                        clickOnlyNoticeTimer.restart();
+                    }
                 }
             }
         }

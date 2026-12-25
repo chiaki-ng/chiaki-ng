@@ -32,6 +32,8 @@ namespace PlayerButtons
 
 	// What the controls of the state press with the player's buttons; the sticks, touches and motion stay
 	void Apply(const ControllerInputs &buttons, ChiakiControllerState &state);
+	// Takes the fingers off the touchpad unless it is clicked, for games that take any touch as a click
+	void DropTouchesUnlessClicked(ChiakiControllerState &state);
 	// The console's controls the held ones press, by HeldControls' names
 	QStringList Pressing(const ControllerInputs &buttons, const QStringList &held);
 }

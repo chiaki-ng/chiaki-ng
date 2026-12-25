@@ -203,6 +203,8 @@ class MockBackend : public QObject
 	Q_PROPERTY(QObject* qrSignIn READ qrObject CONSTANT)
 	Q_PROPERTY(bool psnPagesAvailable MEMBER psn_pages NOTIFY psnTokenChanged)
 	Q_PROPERTY(QVariantMap recentlyPlayed MEMBER recently_played NOTIFY recentlyPlayedChanged)
+	Q_PROPERTY(QString streamingMac MEMBER streaming_mac NOTIFY streamingMacChanged)
+	Q_PROPERTY(QString streamingApp MEMBER streaming_app NOTIFY streamingMacChanged)
 	Q_PROPERTY(QVariantList invitations MEMBER invitations NOTIFY invitationsChanged)
 	Q_PROPERTY(int unreadInvitations MEMBER unread NOTIFY invitationsChanged)
 	Q_PROPERTY(PartyVoiceChat* partyVoice READ partyVoice CONSTANT)
@@ -351,6 +353,9 @@ class MockBackend : public QObject
 		// Last, so it stops before what its calls use goes
 		PsnSocial social{nullptr, {.settle_ms = 300}};
 		QVariantMap recently_played, account_details, addresses;
+		// The first console, which the sessions here stand for
+		QString streaming_mac = QStringLiteral("aabbccddee01");
+		QString streaming_app;
 		QJSValue registration, browser_sign_in, steam;
 		bool steam_waits = false;
 		QString controller_type;
@@ -473,6 +478,7 @@ class MockBackend : public QObject
 		void registDialogRequested(const QString &host, bool ps5, const QString &duid);
 		void accountConsolesListed(bool ps5, const QVariantList &consoles, const QString &error);
 		void recentlyPlayedChanged();
+		void streamingMacChanged();
 		void invitationsChanged();
 		void accountDetailsChanged();
 		void streamLinkRequested(const QString &name, const QString &mac, const QString &route);
