@@ -521,6 +521,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     windows_wake_sleep = new WindowsWakeSleep(this);
     connect(windows_wake_sleep, &WindowsWakeSleep::wokeUp, this, &QmlBackend::resumeFromSleep);
     connect(windows_wake_sleep, &WindowsWakeSleep::sleeping, this, &QmlBackend::goToSleep);
+    connect(ControllerManager::GetInstance(), &ControllerManager::ControllerMoved, windows_wake_sleep, &WindowsWakeSleep::simulateUserActivity);
 #endif
     refreshPsnToken();
 }

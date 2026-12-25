@@ -16,6 +16,8 @@ public:
     void aboutToSleep();
     // The session has said goodbye, so the computer may suspend
     void readyToSleep();
+    // Controller input, which Windows doesn't count as someone using the computer
+    void simulateUserActivity();
 
 signals:
     void wokeUp();

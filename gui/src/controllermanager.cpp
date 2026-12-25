@@ -8,6 +8,8 @@
 #include <QByteArray>
 #include <QTimer>
 
+#include <cstdlib>
+
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
@@ -549,7 +551,26 @@ void Controller::UpdateState(SDL_Event event)
 	}
 	ReadTriggerStates();
 	emit StateChanged();
-	manager->moved = true;
+	if(IsUserInput(event))
+		manager->moved = true;
+}
+
+// Whether someone is using the controller, which keeps the display awake. The motion sensors report all the
+// time, even with the controller lying still, and a stick at rest wanders a little, so neither counts.
+bool Controller::IsUserInput(const SDL_Event &event)
+{
+	switch(event.type)
+	{
+		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+		{
+			const bool trigger = event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || event.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+			return std::abs(static_cast<int>(event.gaxis.value)) > (trigger ? 4096 : 8192);
+		}
+		case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+			return false;
+		default:
+			return true;
+	}
 }
 
 inline bool Controller::HandleButtonEvent(SDL_GamepadButtonEvent event) {

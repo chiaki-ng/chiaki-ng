@@ -90,6 +90,14 @@ void WindowsWakeSleep::readyToSleep()
     ready.release();
 }
 
+void WindowsWakeSleep::simulateUserActivity()
+{
+    // Without ES_CONTINUOUS this only starts the display and sleep timers again, so the computer still sleeps once
+    // nobody has used the controller, keyboard or mouse for as long as its settings say
+    if(SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) == 0)
+        qCWarning(chiakiGui) << "Failed telling Windows about controller input";
+}
+
 void WindowsWakeSleep::awake()
 {
     emit wokeUp();

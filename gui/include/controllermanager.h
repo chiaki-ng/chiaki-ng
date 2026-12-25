@@ -91,6 +91,7 @@ class Controller : public QObject
 		bool HandleButtonEvent(SDL_GamepadButtonEvent event);
 		bool HandleAxisEvent(SDL_GamepadAxisEvent event);
 		bool HandleSensorEvent(SDL_GamepadSensorEvent event);
+		static bool IsUserInput(const SDL_Event &event);
 		bool HandleTouchpadEvent(SDL_GamepadTouchpadEvent event);
 #endif
 
