@@ -194,6 +194,8 @@ public slots:
     void queuePlaceboReset(bool preserve_timeline);
 
     void updatePlacebo();
+    // Whether frames are held to an even pace before they are shown
+    void setFramePacing(bool enabled) { frame_pacing.store(enabled, std::memory_order_relaxed); }
     void updateVSync();
     void updateVulkanDeferredSwap();
     void show();
@@ -460,6 +462,7 @@ private:
     // Where the pointer is in the window, from 0 to 1
     std::atomic<float> marker_x = 0.5f;
     std::atomic<float> marker_y = 0.5f;
+    std::atomic<bool> frame_pacing = false;
     // Until the controller moves it or the pointer leaves the window
     bool marker_follows_pointer = false;
     // The render thread's

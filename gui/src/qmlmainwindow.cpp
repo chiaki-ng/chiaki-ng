@@ -4840,6 +4840,7 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
     bypass_frame_queue = settings->GetDirectFrameMapping();
+    frame_pacing.store(settings->GetFramePacing(), std::memory_order_relaxed);
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -5615,6 +5616,9 @@ bool QmlMainWindow::throttleFramePresentation(double interval_s)
     if (present_pacing_reset_pending.fetchAndStoreRelaxed(0) != 0)
         reset_present_pacing();
 
+    // Without frame pacing a directly mapped frame is shown as soon as it is ready; the frame queue keeps its own timing
+    if (bypass_frame_queue && !frame_pacing.load(std::memory_order_relaxed))
+        interval_s = 0.0;
     if (interval_s <= 0.0) {
         reset_present_pacing();
         present_pace_timer_rearm.storeRelease(0);

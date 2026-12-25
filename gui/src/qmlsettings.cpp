@@ -438,6 +438,19 @@ void QmlSettings::setVSyncEnabled(bool enabled)
     emit vSyncEnabledChanged();
 }
 
+bool QmlSettings::framePacing() const
+{
+    return settings->GetFramePacing();
+}
+
+void QmlSettings::setFramePacing(bool enabled)
+{
+    if (enabled == settings->GetFramePacing())
+        return;
+    settings->SetFramePacing(enabled);
+    emit framePacingChanged();
+}
+
 int QmlSettings::rumbleHapticsIntensity() const
 {
     return static_cast<int>(settings->GetRumbleHapticsIntensity());
@@ -2151,6 +2164,7 @@ void QmlSettings::refreshAllKeys()
     emit logVerboseChanged();
     emit logSanitizeChanged();
     emit vSyncEnabledChanged();
+    emit framePacingChanged();
     emit hapticOverrideChanged();
     emit rumbleHapticsIntensityChanged();
     emit buttonsByPositionChanged();

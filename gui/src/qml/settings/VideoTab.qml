@@ -126,6 +126,15 @@ SettingsTab {
                     tab.restart();
             }
         }
+        SettingCheck {
+            title: qsTr("Frame pacing")
+            detail: qsTr("Shows frames at an even pace for smoother motion, with up to a frame more delay")
+            defaultText: qsTr("Off")
+            // Frame Queue always paces its frames
+            visible: Chiaki.settings.directFrameMapping
+            checked: Chiaki.settings.framePacing
+            onToggled: (checked) => Chiaki.settings.framePacing = checked
+        }
         SettingCombo {
             title: qsTr("Frame delivery")
             detail: qsTr("Direct Mapping has the least delay, Frame Queue is smoother. Restarts the app")

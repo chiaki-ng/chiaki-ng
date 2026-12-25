@@ -302,6 +302,9 @@ class Settings : public QObject
 		void SetLogSanitize(bool enabled)      { settings.setValue("settings/log_sanitize", enabled); }
 		bool GetVSyncEnabled() const           { return settings.value("settings/vsync", false).toBool(); }
 		void SetVSyncEnabled(bool enabled)     { settings.setValue("settings/vsync", enabled); }
+		// Holding each frame to an even pace costs up to a frame of delay, so off as in Moonlight
+		bool GetFramePacing() const            { return settings.value("settings/frame_pacing", false).toBool(); }
+		void SetFramePacing(bool enabled)      { settings.setValue("settings/frame_pacing", enabled); }
 		uint32_t GetLogLevelMask();
 
 		bool GetHideCursor() const				{ return settings.value("settings/hide_cursor", true).toBool(); }

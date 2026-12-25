@@ -19,6 +19,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool logVerbose READ logVerbose WRITE setLogVerbose NOTIFY logVerboseChanged)
     Q_PROPERTY(bool logSanitize READ logSanitize WRITE setLogSanitize NOTIFY logSanitizeChanged)
     Q_PROPERTY(bool vSyncEnabled READ vSyncEnabled WRITE setVSyncEnabled NOTIFY vSyncEnabledChanged)
+    Q_PROPERTY(bool framePacing READ framePacing WRITE setFramePacing NOTIFY framePacingChanged)
     Q_PROPERTY(int rumbleHapticsIntensity READ rumbleHapticsIntensity WRITE setRumbleHapticsIntensity NOTIFY rumbleHapticsIntensityChanged)
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     Q_PROPERTY(bool steamDeckHaptics READ steamDeckHaptics WRITE setSteamDeckHaptics NOTIFY steamDeckHapticsChanged)
@@ -289,6 +290,8 @@ public:
     void setLogSanitize(bool enabled);
     bool vSyncEnabled() const;
     void setVSyncEnabled(bool enabled);
+    bool framePacing() const;
+    void setFramePacing(bool enabled);
 
     int rumbleHapticsIntensity() const;
     void setRumbleHapticsIntensity(int intensity);
@@ -722,6 +725,7 @@ signals:
     void logVerboseChanged();
     void logSanitizeChanged();
     void vSyncEnabledChanged();
+    void framePacingChanged();
     void rumbleHapticsIntensityChanged();
     void buttonsByPositionChanged();
     void allowJoystickBackgroundEventsChanged();
