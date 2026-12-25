@@ -51,6 +51,29 @@ class SettingsTest : public QObject
 			QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder->path());
 		}
 
+		void aMouseButtonPressesTheButtonChosenForIt()
+		{
+			{
+				Settings settings{QString()};
+				QVERIFY(settings.GetMouseMappingForDecoding().isEmpty());
+				settings.SetMouseButtonMapping(Settings::MouseButtonIndex(Qt::RightButton), CHIAKI_CONTROLLER_BUTTON_MOON);
+				settings.SetMouseButtonMapping(Settings::MouseButtonIndex(Qt::BackButton), CHIAKI_CONTROLLER_ANALOG_BUTTON_L2);
+				// Out of range, which is left alone
+				settings.SetMouseButtonMapping(9, CHIAKI_CONTROLLER_BUTTON_CROSS);
+			}
+			// Kept, and read back by the buttons' names
+			Settings settings{QString()};
+			const QMap<int, int> mapping = settings.GetMouseMappingForDecoding();
+			QCOMPARE(mapping.size(), 2);
+			QCOMPARE(mapping.value(Settings::MouseButtonIndex(Qt::RightButton)), int(CHIAKI_CONTROLLER_BUTTON_MOON));
+			QCOMPARE(mapping.value(Settings::MouseButtonIndex(Qt::BackButton)), int(CHIAKI_CONTROLLER_ANALOG_BUTTON_L2));
+			QCOMPARE(Settings::MouseButtonIndex(Qt::ExtraButton5), -1);
+			// Back to the touchpad
+			settings.SetMouseButtonMapping(Settings::MouseButtonIndex(Qt::RightButton), 0);
+			QCOMPARE(settings.GetMouseButtonMapping(Settings::MouseButtonIndex(Qt::RightButton)), 0);
+			QCOMPARE(settings.GetMouseMappingForDecoding().size(), 1);
+		}
+
 		void aRemovedConsoleLeavesNothingBehind()
 		{
 			{

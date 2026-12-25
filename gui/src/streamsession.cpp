@@ -338,6 +338,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	: settings(settings)
 {
 	key_map = settings->GetControllerMappingForDecoding();
+	mouse_map = settings->GetMouseMappingForDecoding();
 	hw_decoder = settings->GetHardwareDecoder();
 	hw_device_ctx = nullptr;
 	audio_out_device = settings->GetAudioOutDevice();
@@ -863,6 +864,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 #endif
 	key_map = connect_info.key_map;
+	mouse_map = connect_info.mouse_map;
 	rumble_player = new RumblePlayer([this] { return RumbleTargets(); }, this);
 	connect(rumble_player, &RumblePlayer::MotorsStarting, this, &StreamSession::PauseWaveform);
 	connect(rumble_player, &RumblePlayer::MotorsStopped, this, &StreamSession::ResumeWaveform);
@@ -1356,6 +1358,12 @@ void StreamSession::GoHome()
 
 void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 {
+	// A mouse button chosen for a controller button presses that, and is no longer the touchpad
+	if(const int button = mouse_map.value(Settings::MouseButtonIndex(event->button())))
+	{
+		PressMapped(button, true);
+		return;
+	}
 	if(!mouse_touch_enabled)
 		return;
 	// left button for touchpad gestures, others => touchpad click
@@ -1366,6 +1374,11 @@ void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 
 void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 {
+	if(const int button = mouse_map.value(Settings::MouseButtonIndex(event->button())))
+	{
+		PressMapped(button, false);
+		return;
+	}
 	if(!mouse_touch_enabled)
 		return;
 	// left button => end of touchpad gesture
@@ -1386,7 +1399,7 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 	if(!mouse_touch_enabled)
 		return;
 	// left button with move => touchpad gesture, otherwise ignore
-	if (event->buttons() == Qt::LeftButton)
+	if (event->buttons() == Qt::LeftButton && !mouse_map.contains(Settings::MouseButtonIndex(Qt::LeftButton)))
 	{
 		float x = std::clamp(event->scenePosition().x(), 0.0, width);
 		float y = std::clamp(event->scenePosition().y(), 0.0, height);
@@ -1597,6 +1610,7 @@ void StreamSession::ForgetKeys()
 {
 	keyboard_state.set_idle();
 	keyboard_sticks = {};
+	mapped_held.clear();
 	mouse_touch_id = -1;
 }
 
@@ -1705,9 +1719,24 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 	if(event->isAutoRepeat())
 		return;
 
-	int button = key_map[Qt::Key(event->key())];
-	bool press_event = event->type() == QEvent::Type::KeyPress;
+	PressMapped(key_map[Qt::Key(event->key())], event->type() == QEvent::Type::KeyPress);
+}
 
+void StreamSession::PressMapped(int button, bool press_event)
+{
+	// A key and a mouse button can both press it
+	if(press_event)
+	{
+		if(mapped_held[button]++ > 0)
+			return;
+	}
+	else if(mapped_held.value(button) > 1)
+	{
+		mapped_held[button]--;
+		return;
+	}
+	else
+		mapped_held.remove(button);
 	switch(button)
 	{
 		case CHIAKI_CONTROLLER_ANALOG_BUTTON_L2:

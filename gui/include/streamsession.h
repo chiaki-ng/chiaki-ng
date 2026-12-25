@@ -91,6 +91,7 @@ class SdeckHapticsWorker;
 		// Starts the session instead of the console, for tests to run one with nothing to connect to
 		SessionStarter starter;
 		QMap<Qt::Key, int> key_map;
+		QMap<int, int> mouse_map;
 		QString hw_decoder;
 		AVBufferRef *hw_device_ctx;
 		QString audio_out_device;
@@ -457,6 +458,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool mic_ring_overflow_logged = false;
 		QAtomicInteger<bool> mic_active = true;
 		QMap<Qt::Key, int> key_map;
+		// Mouse button index to the controller button it presses
+		QMap<int, int> mouse_map;
+		// How many keys and mouse buttons hold each button, which is let go of with the last
+		QHash<int, int> mapped_held;
 		QElapsedTimer connect_timer;
 
 		void StartAudioOutDrainThread();
@@ -646,6 +651,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		// False once the session has ended, when a decoded frame should no longer be shown
 		bool VideoPresented();
 		void HandleKeyboardEvent(QKeyEvent *event);
+		// Presses or lets go of a button as a key or a mouse button chosen for it does
+		void PressMapped(int button, bool press);
+		// Whether a mouse button presses a controller button instead of touching the touchpad
+		bool PressesWithMouse(Qt::MouseButton button) const { return mouse_map.contains(Settings::MouseButtonIndex(button)); }
 		// Lets go of every typed key, as when the window stops getting them
 		void ReleaseTypedKeys();
 		// The same for the keys that stand in for a controller

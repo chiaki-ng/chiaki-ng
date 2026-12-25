@@ -913,6 +913,14 @@ class Settings : public QObject
 		void SetControllerButtonMapping(int, Qt::Key);
 		QMap<int, Qt::Key> GetControllerMapping();
 		QMap<Qt::Key, int> GetControllerMappingForDecoding();
+		// The controller button a mouse button presses, by MouseButtons' index; 0 for none, which leaves it the touchpad
+		int GetMouseButtonMapping(int mouse);
+		void SetMouseButtonMapping(int mouse, int chiaki_button);
+		// Mouse button index to controller button, for the ones that press one
+		QMap<int, int> GetMouseMappingForDecoding();
+		// The mouse buttons that can press a controller button, in their order on the settings page
+		static constexpr Qt::MouseButton MouseButtons[] = {Qt::LeftButton, Qt::RightButton, Qt::MiddleButton, Qt::BackButton, Qt::ForwardButton};
+		static int MouseButtonIndex(Qt::MouseButton button);
 
 	signals:
 		void RegisteredHostsUpdated();

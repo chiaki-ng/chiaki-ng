@@ -109,6 +109,32 @@ SettingsTab {
         }
     }
 
+    SettingsSection {
+        title: qsTr("Mouse Buttons")
+
+        Repeater {
+            // In Settings::MouseButtons' order
+            model: [qsTr("Left button"), qsTr("Right button"), qsTr("Middle button"), qsTr("Back button"), qsTr("Forward button")]
+            SettingCombo {
+                id: mouseRow
+                required property string modelData
+                required property int index
+                // The controller's buttons, by their names in the keys above
+                readonly property var buttons: Chiaki.settings.controllerMapping
+                title: modelData
+                detail: index === 0 ? qsTr("Unless it presses a button, it touches the touchpad when Mouse as touchpad is on")
+                    : qsTr("Unless it presses a button, it clicks the touchpad when Mouse as touchpad is on")
+                defaultText: qsTr("Touchpad")
+                model: [qsTr("Touchpad")].concat(buttons.map((entry) => entry.buttonName))
+                currentIndex: {
+                    const chosen = Chiaki.settings.mouseMapping[index];
+                    return chosen ? buttons.findIndex((entry) => entry.buttonValue === chosen) + 1 : 0;
+                }
+                onActivated: (choice) => Chiaki.settings.changeMouseButton(index, choice ? buttons[choice - 1].buttonValue : 0)
+            }
+        }
+    }
+
     CaptureDialog {
         id: capture
         property int value

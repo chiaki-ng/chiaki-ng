@@ -705,6 +705,54 @@ class StreamSessionTest : public QObject
 			}
 		}
 
+		void AMouseButtonPressesTheButtonChosenForIt()
+		{
+			Fixture f;
+			f.info.mouse_touch_enabled = true;
+			f.info.mouse_map = {{Settings::MouseButtonIndex(Qt::RightButton), int(CHIAKI_CONTROLLER_BUTTON_CROSS)}};
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+			session.Start();
+			QVERIFY(connected.wait(wait_ms));
+			const auto click = [&](Qt::MouseButton button, bool down) {
+				QMouseEvent event(down ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, QPointF(10, 10), QPointF(10, 10),
+					button, down ? button : Qt::NoButton, Qt::NoModifier);
+				down ? session.HandleMousePressEvent(&event) : session.HandleMouseReleaseEvent(&event);
+			};
+			const auto pressed = [&] {
+				const auto samples = f.link->controller_samples(controllers::SeatNumber::first());
+				return samples.empty() ? 0u : unsigned(samples.back().buttons);
+			};
+			// The right button presses Cross, not the touchpad
+			click(Qt::RightButton, true);
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(), unsigned(CHIAKI_CONTROLLER_BUTTON_CROSS), wait_ms);
+			click(Qt::RightButton, false);
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(), 0u, wait_ms);
+			// Held by a key as well, it stays pressed until both let go
+			const Qt::Key cross_key = f.info.key_map.key(int(CHIAKI_CONTROLLER_BUTTON_CROSS));
+			QVERIFY(cross_key);
+			session.keyboard_controller_enabled = true;
+			const auto key = [&](bool down) {
+				QKeyEvent event(down ? QEvent::KeyPress : QEvent::KeyRelease, cross_key, Qt::NoModifier);
+				session.HandleKeyboardEvent(&event);
+			};
+			key(true);
+			click(Qt::RightButton, true);
+			click(Qt::RightButton, false);
+			QTest::qWait(100);
+			QCOMPARE(pressed(), unsigned(CHIAKI_CONTROLLER_BUTTON_CROSS));
+			key(false);
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(), 0u, wait_ms);
+			QVERIFY(session.PressesWithMouse(Qt::RightButton));
+			QVERIFY(!session.PressesWithMouse(Qt::LeftButton));
+			// The middle button, which has nothing chosen, still clicks the touchpad
+			click(Qt::MiddleButton, true);
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(), unsigned(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD), wait_ms);
+			click(Qt::MiddleButton, false);
+			QTRY_COMPARE_WITH_TIMEOUT(pressed(), 0u, wait_ms);
+		}
+
 		void TypedKeysAreLetGoOfWhenInputIsBlocked()
 		{
 			Fixture f;

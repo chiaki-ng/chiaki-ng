@@ -705,6 +705,10 @@ public:
     Q_INVOKABLE void deleteRegisteredHost(int index);
     Q_INVOKABLE void refreshAudioDevices();
     Q_INVOKABLE QString changeControllerKey(int button, int key);
+    // The controller button each mouse button presses, in Settings::MouseButtons' order; 0 for the touchpad
+    Q_PROPERTY(QVariantList mouseMapping READ mouseMapping NOTIFY mouseMappingChanged)
+    QVariantList mouseMapping();
+    Q_INVOKABLE void changeMouseButton(int mouse, int button);
     Q_INVOKABLE void clearKeyMapping();
     Q_INVOKABLE void exportSettings();
     Q_INVOKABLE QString chooseSteamBasePath();
@@ -819,6 +823,7 @@ signals:
     void streamMenuShortcut3Changed();
     void streamMenuShortcut4Changed();
     void controllerMappingChanged();
+    void mouseMappingChanged();
     void packetLossReportedMaxChanged();
     void iDROnFECFailureEnabledChanged();
     void currentProfileChanged();

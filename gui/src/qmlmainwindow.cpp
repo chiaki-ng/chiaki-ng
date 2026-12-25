@@ -7846,7 +7846,8 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::MouseButtonDblClick:
         if(!settings->GetFullscreenDoubleClickEnabled())
             break;
-        if (session && !grab_input) {
+        // A mouse button that presses a controller button is pressed twice quickly in games
+        if (session && !grab_input && !session->PressesWithMouse(static_cast<QMouseEvent*>(event)->button())) {
             if (windowState() != Qt::WindowFullScreen)
                 fullscreenTime();
             else

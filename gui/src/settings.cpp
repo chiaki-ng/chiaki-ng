@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include <iterator>
 #include <settings.h>
 #include "audiodevice.h"
 #include <QCryptographicHash>
@@ -3030,6 +3031,53 @@ void Settings::ClearKeyMapping()
 		if(settings.contains(KeymapKey(chiaki_button)))
 			settings.remove(KeymapKey(chiaki_button));
 	}
+}
+
+static QString MousemapKey(int mouse)
+{
+	static const char *names[] = {"left", "right", "middle", "back", "forward"};
+	return QStringLiteral("mousemap/") + names[mouse];
+}
+
+int Settings::MouseButtonIndex(Qt::MouseButton button)
+{
+	for(int i = 0; i < int(std::size(MouseButtons)); i++)
+		if(MouseButtons[i] == button)
+			return i;
+	return -1;
+}
+
+int Settings::GetMouseButtonMapping(int mouse)
+{
+	if(mouse < 0 || mouse >= int(std::size(MouseButtons)))
+		return 0;
+	// Saved by the button's name, as the keys are
+	const QString name = settings.value(MousemapKey(mouse)).toString();
+	if(name.isEmpty())
+		return 0;
+	for(const int button : GetControllerMapping().keys())
+		if(KeymapKey(button) == QStringLiteral("keymap/") + name)
+			return button;
+	return 0;
+}
+
+void Settings::SetMouseButtonMapping(int mouse, int chiaki_button)
+{
+	if(mouse < 0 || mouse >= int(std::size(MouseButtons)))
+		return;
+	if(!chiaki_button)
+		settings.remove(MousemapKey(mouse));
+	else
+		settings.setValue(MousemapKey(mouse), KeymapKey(chiaki_button).mid(QStringLiteral("keymap/").size()));
+}
+
+QMap<int, int> Settings::GetMouseMappingForDecoding()
+{
+	QMap<int, int> result;
+	for(int mouse = 0; mouse < int(std::size(MouseButtons)); mouse++)
+		if(const int button = GetMouseButtonMapping(mouse))
+			result[mouse] = button;
+	return result;
 }
 
 QMap<Qt::Key, int> Settings::GetControllerMappingForDecoding()

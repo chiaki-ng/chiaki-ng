@@ -2131,6 +2131,22 @@ void QmlSettings::refreshAudioDevices()
     }));
 }
 
+QVariantList QmlSettings::mouseMapping()
+{
+    QVariantList out;
+    for (int mouse = 0; mouse < int(std::size(Settings::MouseButtons)); mouse++)
+        out.append(settings->GetMouseButtonMapping(mouse));
+    return out;
+}
+
+void QmlSettings::changeMouseButton(int mouse, int button)
+{
+    if (settings->GetMouseButtonMapping(mouse) == button)
+        return;
+    settings->SetMouseButtonMapping(mouse, button);
+    emit mouseMappingChanged();
+}
+
 QString QmlSettings::changeControllerKey(int button, int key)
 {
     Qt::Key qt_key = Qt::Key(key);
@@ -2165,6 +2181,7 @@ void QmlSettings::refreshAllKeys()
     emit logSanitizeChanged();
     emit vSyncEnabledChanged();
     emit framePacingChanged();
+    emit mouseMappingChanged();
     emit hapticOverrideChanged();
     emit rumbleHapticsIntensityChanged();
     emit buttonsByPositionChanged();
