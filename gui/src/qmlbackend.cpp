@@ -447,8 +447,9 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     ControllerManager::SetButtonsByPos(settings->GetButtonsByPosition());
     connect(settings_qml, &QmlSettings::buttonsByPositionChanged, this, [this] { ControllerManager::SetButtonsByPos(this->settings->GetButtonsByPosition()); });
     connect(ControllerManager::GetInstance(), &ControllerManager::AvailableControllersUpdated, this, &QmlBackend::updateControllers);
-    // Ctrl+C or a terminate signal quits as the app's own Quit does
-    connect(ControllerManager::GetInstance(), &ControllerManager::QuitRequested, this, &QmlBackend::quitRequested);
+    // Ctrl+C or a terminate signal leaves as the app does when it quits: out of a voice chat and a stream first,
+    // without asking anything
+    connect(ControllerManager::GetInstance(), &ControllerManager::QuitRequested, this, &QmlBackend::leaveApp);
     connect(settings_qml, &QmlSettings::allowJoystickBackgroundEventsChanged, this, &QmlBackend::setAllowJoystickBackgroundEvents);
     connect(window, &QmlMainWindow::activeChanged, this, &QmlBackend::setIsAppActive);
     // With OpenGL the stream menu is a window of its own, and only it hears that it lost the focus

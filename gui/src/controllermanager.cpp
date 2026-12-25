@@ -161,15 +161,15 @@ ControllerManager::ControllerManager(QObject *parent)
 	SDL_SetHint(SDL_HINT_JOYSTICK_ENHANCED_REPORTS, "1");
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK, "0");
+	// Read even without controllers, as SDL's audio devices and its quit event on SIGINT and SIGTERM come here too
+	auto timer = new QTimer(this);
+	connect(timer, &QTimer::timeout, this, &ControllerManager::HandleEvents);
+	timer->start(UPDATE_INTERVAL_MS);
 	if(!SDL_Init(SDL_INIT_GAMEPAD))
 		return;
 	// One of these follows every report of every controller, and nothing here needs them
 	SDL_SetEventEnabled(SDL_EVENT_JOYSTICK_UPDATE_COMPLETE, false);
 	SDL_SetEventEnabled(SDL_EVENT_GAMEPAD_UPDATE_COMPLETE, false);
-
-	auto timer = new QTimer(this);
-	connect(timer, &QTimer::timeout, this, &ControllerManager::HandleEvents);
-	timer->start(UPDATE_INTERVAL_MS);
 	auto move_timer = new QTimer(this);
 	connect(move_timer, &QTimer::timeout, this, &ControllerManager::CheckMoved);
 	move_timer->start(MOVE_CHECK_MS);
