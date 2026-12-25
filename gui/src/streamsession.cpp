@@ -873,7 +873,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		// Connect Steam Deck haptics with a delay to give other potential haptics time to set up
 		if(sdeck)
 		{
-			haptics_handheld++;
+			sdeck_haptics = true;
+			RecountHandheldHaptics();
 			QTimer::singleShot(STEAMDECK_HAPTIC_CONNECT_DELAY_MS, this, &StreamSession::ConnectSdeckHaptics);
 		}
 #endif
@@ -1311,6 +1312,22 @@ void StreamSession::WantPartySound()
 	if(shared_sound)
 		shared_sound->party.SetWanted(!muted && speech_processing_enabled && microphone_claim.Channel());
 #endif
+}
+
+int StreamSession::HandheldHaptics(bool native_steam_deck, const QList<HandheldCount> &controllers)
+{
+	// Counted again from what is connected, so a handheld that leaves doesn't keep counting. A handheld counts
+	// once however many pads it shows, as a Legion Go 2's halves do, and a native Steam Deck counts by itself, as
+	// SDL only sees it while Steam isn't running
+	bool handheld = native_steam_deck;
+	int others = 0;
+	for(const HandheldCount &controller : controllers)
+	{
+		handheld = handheld || controller.handheld;
+		if(!controller.handheld && !controller.steam_virtual)
+			others++;
+	}
+	return (handheld ? 1 : 0) - others;
 }
 
 bool StreamSession::IsLoginPin(const QString &pin)
@@ -1942,6 +1959,20 @@ StickInput::Config StreamSession::StickConfig(Controller *controller, [[maybe_un
 	};
 }
 
+void StreamSession::RecountHandheldHaptics()
+{
+	QList<HandheldCount> connected;
+#if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	for(Controller *controller : std::as_const(controllers))
+		connected.append({controller->IsHandheld(), controller->IsSteamVirtualUnmasked()});
+#endif
+#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
+	haptics_handheld = HandheldHaptics(sdeck && sdeck_haptics, connected);
+#else
+	haptics_handheld = HandheldHaptics(false, connected);
+#endif
+}
+
 void StreamSession::UpdateGamepads()
 {
 #if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
@@ -1959,15 +1990,12 @@ void StreamSession::UpdateGamepads()
 			dualsense_left = dualsense_left || controller->IsDualSense() || controller->IsDualSenseEdge();
 			if (controller_id == waveform_controller)
 				StopWaveform();
-			if (!controller->IsHandheld() && !controller->IsSteamVirtualUnmasked())
-			{
-				haptics_handheld++;
-			}
 			controller->Unref();
 		}
 	}
 
 	const QList<int> opened = OpenControllers();
+	RecountHandheldHaptics();
 	// Once, with all of them, or the first would count as the only ones there when the stream starts
 	UpdateTunings();
 
@@ -1986,20 +2014,6 @@ void StreamSession::UpdateGamepads()
 		if(tunings[controller_id].light_bar >= 0)
 			ApplyLightBar(controller);
 		stick_inputs[controller_id].Configure(StickConfig(controller, true));
-		if(controller->IsHandheld())
-		{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-			// let sdeck handle haptics bc sdeck works even if Steam is running whereas checking via SDL only works if Steam is not running
-			if(!sdeck)
-				haptics_handheld++;
-#else
-			haptics_handheld++;
-#endif
-		}
-		if (!controller->IsHandheld() && !controller->IsSteamVirtualUnmasked())
-		{
-			haptics_handheld--;
-		}
 		QTimer::singleShot(1000, this, [this, controller_id] {
 			// The controller may have been removed (and released) before this fires
 			// (e.g. a quick disconnect), so re-look it up instead of capturing a raw pointer.

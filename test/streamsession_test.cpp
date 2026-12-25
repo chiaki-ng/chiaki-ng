@@ -1183,6 +1183,29 @@ class StreamSessionTest : public QObject
 			}
 		}
 
+		void AHandheldThatLeavesStopsCounting()
+		{
+			using H = StreamSession::HandheldCount;
+			const H handheld{true, false}, pad{false, false}, steam{false, true};
+			QCOMPARE(StreamSession::HandheldHaptics(false, {}), 0);
+			QVERIFY(StreamSession::HandheldHaptics(false, {handheld}) > 0);
+			// Another controller takes the rumble over, and gives it back when it goes
+			QVERIFY(StreamSession::HandheldHaptics(false, {handheld, pad}) < 1);
+			QVERIFY(StreamSession::HandheldHaptics(false, {handheld}) > 0);
+			// Steam's virtual pad is the handheld itself
+			QVERIFY(StreamSession::HandheldHaptics(false, {handheld, steam}) > 0);
+			// Once the handheld is gone, a pad that comes back doesn't play the handheld's rumble
+			QVERIFY(StreamSession::HandheldHaptics(false, {pad}) < 1);
+			QVERIFY(StreamSession::HandheldHaptics(false, {}) < 1);
+			// A handheld whose halves show as two pads is still one handheld, which one other controller takes over from
+			QVERIFY(StreamSession::HandheldHaptics(false, {handheld, handheld}) > 0);
+			QVERIFY(StreamSession::HandheldHaptics(false, {handheld, handheld, pad}) < 1);
+			// A native Steam Deck counts once, whatever SDL shows of it
+			QVERIFY(StreamSession::HandheldHaptics(true, {}) > 0);
+			QVERIFY(StreamSession::HandheldHaptics(true, {handheld}) > 0);
+			QVERIFY(StreamSession::HandheldHaptics(true, {handheld, pad}) < 1);
+		}
+
 		void OnlyFourDigitsAreALoginPin()
 		{
 			QVERIFY(StreamSession::IsLoginPin("1234"));

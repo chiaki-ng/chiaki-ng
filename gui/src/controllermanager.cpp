@@ -120,6 +120,11 @@ static QSet<QPair<uint16_t, uint16_t>> chiaki_handheld_controller_ids({
 	QPair<uint16_t, uint16_t>(0x28de, 0x1205), // Steam Deck
 	QPair<uint16_t, uint16_t>(0x0b05, 0x1abe), // Rog Ally
 	QPair<uint16_t, uint16_t>(0x17ef, 0x6182), // Legion Go
+	// Legion Go 2, in each of its controller modes (USB IDs as in Linux's drivers/hid/hid-ids.h)
+	QPair<uint16_t, uint16_t>(0x17ef, 0x61eb), // XInput
+	QPair<uint16_t, uint16_t>(0x17ef, 0x61ec), // DInput
+	QPair<uint16_t, uint16_t>(0x17ef, 0x61ed), // Dual DInput
+	QPair<uint16_t, uint16_t>(0x17ef, 0x61ee), // FPS
 	QPair<uint16_t, uint16_t>(0x0db0, 0x1901), // MSI Claw
 });
 

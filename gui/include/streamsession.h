@@ -282,6 +282,9 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		// Another player has the controls of the Steam Deck itself
 		std::atomic<bool> handheld_seated = false;
 		bool cant_display = false;
+		void RecountHandheldHaptics();
+		// The Steam Deck's own haptics are used, which needs the DualSense features on
+		bool sdeck_haptics = false;
 		int haptics_handheld;
 		float rumble_multiplier;
 		int ps5_rumble_intensity;
@@ -606,6 +609,10 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void SetLoginPIN(const QString &pin);
 		// Whether it is a login PIN at all, which only that sends
 		static bool IsLoginPin(const QString &pin);
+		// Whether a handheld's own rumble plays: above 0 while a handheld is there and no other controller.
+		// Each controller is {handheld, Steam's virtual pad unmasked}; a native Steam Deck counts once by itself.
+		struct HandheldCount { bool handheld = false; bool steam_virtual = false; };
+		static int HandheldHaptics(bool native_steam_deck, const QList<HandheldCount> &controllers);
 		void GoHome();
 		QString GetHost() { return host; }
 		bool GetConnected() { return connected; }
