@@ -11,7 +11,8 @@ PageScaffold {
     id: page
     // Called once it is added
     property var added: null
-    readonly property bool canAdd: /^[A-Za-z0-9+\/]{11}=$/.test(idField.text.trim())
+    // The base64 form, or the account's number
+    readonly property bool canAdd: /^[A-Za-z0-9+\/]{11}=?$/.test(idField.text.trim()) || /^[0-9]{12,20}$/.test(idField.text.trim())
     title: qsTr("Add an Account by Its ID")
     subtitle: qsTr("It plays at home on consoles you register for it with a PIN. Playing away from home, games and trophies need a sign-in.")
     firstFocus: idField
@@ -41,7 +42,7 @@ PageScaffold {
 
             SettingRow {
                 title: qsTr("Account ID")
-                note: qsTr("12 letters and digits that end in =. It isn't the name others see.")
+                note: qsTr("12 letters and digits that end in =, or the account's number. It isn't the name others see.")
                 C.TextField {
                     id: idField
                     Layout.fillWidth: true

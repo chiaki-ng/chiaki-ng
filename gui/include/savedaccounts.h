@@ -91,6 +91,8 @@ class SavedAccounts
 		static void KeepThrough(QSettings &target, const std::function<void()> &import);
 
 		static quint64 IdOf(const QString &base64);
+		// An ID someone typed: the base64 form, or the account number PSN's web pages show; 0 for neither
+		static quint64 IdOfTyped(const QString &text);
 		static QString Base64Of(quint64 id);
 
 	private:

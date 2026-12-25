@@ -98,9 +98,9 @@ void QmlBackend::playWithAccount(const QString &id, const QString &console)
 
 bool QmlBackend::addAccountById(const QString &id, const QString &name)
 {
-    const quint64 account = SavedAccounts::IdOf(id.trimmed());
+    const quint64 account = SavedAccounts::IdOfTyped(id);
     if (!account) {
-        emit error(tr("Invalid Account-ID"), tr("The PSN Account-ID must be exactly %1 bytes encoded as base64.").arg(CHIAKI_PSN_ACCOUNT_ID_SIZE));
+        emit error(tr("Invalid Account-ID"), tr("The PSN Account-ID is 12 characters that end in =, or the account's number."));
         return false;
     }
     return account_changes->AddById(account, name.trimmed());

@@ -39,6 +39,27 @@ quint64 SavedAccounts::IdOf(const QString &base64)
 	return bytes.size() == sizeof(quint64) ? qFromLittleEndian<quint64>(bytes.constData()) : 0;
 }
 
+quint64 SavedAccounts::IdOfTyped(const QString &text)
+{
+	const QString typed = text.trimmed();
+	// The number has a dozen digits or more, and the base64 form 11 characters and an = that may be left off, so the
+	// two are never confused, and a short number such as a PIN in the wrong field is no account
+	if(typed.size() >= 12 && typed.size() <= 20
+		&& std::all_of(typed.begin(), typed.end(), [](QChar c) { return c >= u'0' && c <= u'9'; }))
+	{
+		bool ok = false;
+		const quint64 number = typed.toULongLong(&ok);
+		return ok ? number : 0;
+	}
+	if(typed.size() != 11 && !(typed.size() == 12 && typed.endsWith(u'=')))
+		return 0;
+	// Strictly, so that a mistyped character is refused instead of skipped
+	const auto decoded = QByteArray::fromBase64Encoding(typed.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+	if(!decoded || decoded.decoded.size() != sizeof(quint64))
+		return 0;
+	return qFromLittleEndian<quint64>(decoded.decoded.constData());
+}
+
 QString SavedAccounts::Base64Of(quint64 id)
 {
 	QByteArray bytes(sizeof(quint64), 0);

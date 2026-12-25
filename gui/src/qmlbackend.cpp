@@ -1618,12 +1618,12 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
             return false;
         }
     } else {
-        const auto account = AccountId::from_base64(psn_id.toStdString());
-        if (!account || !account->value()) {
-            emit error(tr("Invalid Account-ID"), tr("The PSN Account-ID must be exactly %1 bytes encoded as base64.").arg(CHIAKI_PSN_ACCOUNT_ID_SIZE));
+        const quint64 typed = SavedAccounts::IdOfTyped(psn_id);
+        if (!typed) {
+            emit error(tr("Invalid Account-ID"), tr("The PSN Account-ID is 12 characters that end in =, or the account's number."));
             return false;
         }
-        auto added = core->Chiaki().users().add_home_user(*account, "chiaki-ng");
+        auto added = core->Chiaki().users().add_home_user(AccountId{typed}, "chiaki-ng");
         if (!added) {
             emit error(tr("Invalid Account-ID"), tr("This PSN Account-ID can't be used."));
             return false;

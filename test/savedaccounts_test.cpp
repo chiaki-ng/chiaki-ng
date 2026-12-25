@@ -351,6 +351,26 @@ class SavedAccountsTest : public QObject
 		}
 
 	private slots:
+		void anAccountIdIsTypedEitherWay()
+		{
+			const quint64 anna = 0x0123456789abcdefull;
+			QCOMPARE(SavedAccounts::IdOfTyped(SavedAccounts::Base64Of(anna)), anna);
+			QCOMPARE(SavedAccounts::IdOfTyped(" " + QString::number(anna) + " "), anna);
+			QCOMPARE(SavedAccounts::IdOfTyped("18446744073709551615"), 0xffffffffffffffffull);
+			// The base64 form without its =, even when it is only digits
+			QCOMPARE(SavedAccounts::IdOfTyped(SavedAccounts::Base64Of(anna).chopped(1)), anna);
+			QCOMPARE(SavedAccounts::IdOfTyped("12345678901"), SavedAccounts::IdOf("12345678901="));
+			// Too big for an account number, too short, mistyped or not one at all
+			QCOMPARE(SavedAccounts::IdOfTyped("18446744073709551616"), quint64(0));
+			QCOMPARE(SavedAccounts::IdOfTyped("123456789012345678901"), quint64(0));
+			QCOMPARE(SavedAccounts::IdOfTyped("12345678"), quint64(0));
+			QCOMPARE(SavedAccounts::IdOfTyped("my-account-ID"), quint64(0));
+			QCOMPARE(SavedAccounts::IdOfTyped("ASNFZ4mr-+8="), quint64(0));
+			QCOMPARE(SavedAccounts::IdOfTyped(""), quint64(0));
+			QCOMPARE(SavedAccounts::IdOfTyped("abc"), quint64(0));
+			QCOMPARE(SavedAccounts::IdOfTyped("-5"), quint64(0));
+		}
+
 		void initTestCase()
 		{
 			QSettings::setDefaultFormat(QSettings::IniFormat);
