@@ -1033,6 +1033,15 @@ static void ctrl_message_received_login_pin_req(ChiakiCtrl *ctrl, uint8_t *paylo
 	chiaki_cond_signal(&ctrl->session->state_cond);
 }
 
+// The display sink is optional: a frontend that sets none (the Android app did not) must not crash
+// when the console reports content that can't be streamed.
+static void ctrl_cantdisplay(ChiakiCtrl *ctrl, bool cant_display)
+{
+	ChiakiCtrlDisplaySink *sink = &ctrl->session->display_sink;
+	if(sink->cantdisplay_cb)
+		sink->cantdisplay_cb(sink->user, cant_display);
+}
+
 static void ctrl_message_received_displaya(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size)
 {
 	if(payload[0] == 0x1)
@@ -1043,7 +1052,7 @@ static void ctrl_message_received_displaya(ChiakiCtrl *ctrl, uint8_t *payload, s
 	{
 		ctrl->cant_displaya = false;
 		CHIAKI_LOGI(ctrl->session->log, "Ctrl received message that the stream can now display.");
-		ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, false);
+		ctrl_cantdisplay(ctrl, false);
 	}
 }
 
@@ -1053,7 +1062,7 @@ static void ctrl_message_received_displayb(ChiakiCtrl *ctrl, uint8_t *payload, s
 	{
 		if(!(payload[0] == 0x01 && payload[1] == 0xff) && !ctrl->cant_displayb)
 		{
-			ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, true);
+			ctrl_cantdisplay(ctrl, true);
 			CHIAKI_LOGI(ctrl->session->log, "Ctrl received message that the stream can't display due to displaying some content that can't be streamed.");
 			ctrl->cant_displayb = true;
 		}
@@ -1519,7 +1528,7 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 		CHIAKI_LOGE(session->log, "No valid Server Type in ctrl response");
 
 	if(response.rp_prohibit)
-		ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, true);
+		ctrl_cantdisplay(ctrl, true);
 
 	// if we already got more data than the header, put the rest in the buffer.
 	ctrl->recv_buf_size = received_size - header_size;

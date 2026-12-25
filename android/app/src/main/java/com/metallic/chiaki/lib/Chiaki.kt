@@ -317,6 +317,8 @@ object ConnectedEvent: Event()
 data class LoginPinRequestEvent(val pinIncorrect: Boolean): Event()
 data class QuitEvent(val reason: QuitReason, val reasonString: String?): Event()
 data class RumbleEvent(val left: UByte, val right: UByte): Event()
+/** The console shows something that can't be streamed (true) or can be again (false). */
+data class CantDisplayEvent(val cantDisplay: Boolean): Event()
 
 class CreateError(val errorCode: ErrorCode): Exception("Failed to create a native object: $errorCode")
 
@@ -375,6 +377,11 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean)
 	private fun eventRumble(left: Int, right: Int)
 	{
 		event(RumbleEvent(left.toUByte(), right.toUByte()))
+	}
+
+	private fun eventCantDisplay(cantDisplay: Boolean)
+	{
+		event(CantDisplayEvent(cantDisplay))
 	}
 
 	fun setSurface(surface: Surface?)

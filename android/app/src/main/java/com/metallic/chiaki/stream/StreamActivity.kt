@@ -118,6 +118,9 @@ class StreamActivity : AppCompatActivity()
 		//viewModel.session.attachToTextureView(textureView)
 		viewModel.session.attachToSurfaceView(binding.surfaceView)
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
+		viewModel.session.cantDisplay.observe(this, Observer {
+			binding.cantDisplayTextView.visibility = if(it) View.VISIBLE else View.GONE
+		})
 		adjustStreamViewAspect()
 
 		if(Preferences(this).rumbleEnabled)

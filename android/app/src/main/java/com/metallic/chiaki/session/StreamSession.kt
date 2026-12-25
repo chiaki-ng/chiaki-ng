@@ -25,6 +25,10 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 
 	private val _state = MutableLiveData<StreamState>(StreamStateIdle)
 	val state: LiveData<StreamState> get() = _state
+
+	private val _cantDisplay = MutableLiveData(false)
+	/** The console shows something Remote Play may not stream; the session stays up meanwhile. */
+	val cantDisplay: LiveData<Boolean> get() = _cantDisplay
 	private val _rumbleState = MutableLiveData<RumbleEvent>(RumbleEvent(0U, 0U))
 	val rumbleState: LiveData<RumbleEvent> get() = _rumbleState
 
@@ -43,6 +47,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		session?.stop()
 		session?.dispose()
 		session = null
+		_cantDisplay.value = false
 		_state.value = StreamStateIdle
 		//surfaceTexture?.release()
 	}
@@ -90,6 +95,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 				)
 			)
 			is RumbleEvent -> _rumbleState.postValue(event)
+			is CantDisplayEvent -> _cantDisplay.postValue(event.cantDisplay)
 		}
 	}
 
