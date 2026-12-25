@@ -133,11 +133,11 @@
 
                     === "PS5"
 
-                        Go to `Settings -> System -> Remote Play -> Link Device`
+                        Go to `Settings -> System -> Remote Play -> Pair Device`
 
                     === "PS4"
 
-                        Go to `Settings -> Remote Play -> Add Device`
+                        Go to `Settings -> Remote Play Connection Settings -> Add Device`
 
                 6. Enter the code from your device in the `Remote Play PIN (8 digits)` field
 
@@ -171,11 +171,11 @@
 
                 === "PS5"
 
-                    Go to `Settings -> System -> Remote Play -> Link Device`
+                    Go to `Settings -> System -> Remote Play -> Pair Device`
 
                 === "PS4"
 
-                    Go to `Settings -> Remote Play -> Add Device`
+                    Go to `Settings -> Remote Play Connection Settings -> Add Device`
 
             6. Enter the code from your device in the `Remote Play PIN (8 digits)` field
 

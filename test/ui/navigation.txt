@@ -317,8 +317,8 @@ emit:signInForTest open:showAccount cross called:refreshPsnToken "shows:Refreshi
 # A sign-in that expires while connecting isn't closed by the failure behind it, and what is behind it is the library
 open:showPsnView "js:Chiaki.connectState=1" wait:400 emit:psnCredsExpired wait:600 "js:Chiaki.connectState=8" wait:2600 "focus:I Understand" circle wait:900 focus:Play "is:stack.depth === 1"
 # A PS4 has its PIN in another place than a PS5
-"js:root.showRegistDialog('192.168.1.22', false)" wait:700 "shows:Remote Play > Add Device" "hides:Link Device" audit
-"js:root.showRegistDialog('192.168.1.20', true)" wait:700 "shows:Remote Play > Link Device" "hides:Add Device" audit
+"js:root.showRegistDialog('192.168.1.22', false)" wait:700 "shows:Remote Play Connection Settings > Add Device" "hides:Pair Device" audit
+"js:root.showRegistDialog('192.168.1.20', true)" wait:700 "shows:System > Remote Play > Pair Device" "hides:Add Device" audit
 # Local players: choosing a controller and an account, the passcode, their settings, and back to where it was
 --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" streammenu r1*5 focus:Players up left up*2 focus:Controls cross focus:Nickname circle focus:Controls down focus:Change down focus:Remove cross called:leave(1) focus:Add "shows:1 of 4 seats" cross focus:Keyboard circle focus:Add cross*2 focus:Rin circle focus:Add streammenu grabs:0 unfocused streammenu focus:Players
 --opengl --session "js:Chiaki.session.players.chooseController(1,2)" "js:Chiaki.session.players.chooseAccount(1,'2')" "js:Chiaki.session.players.confirm(1,0xff3030)" streammenu r1*5 focus:Players up left up*2 focus:Controls cross focus:Nickname circle focus:Controls down focus:Change down focus:Remove cross called:leave(1) focus:Add "shows:1 of 4 seats" cross focus:Keyboard circle focus:Add cross*2 focus:Rin circle focus:Add streammenu grabs:0 unfocused streammenu focus:Players

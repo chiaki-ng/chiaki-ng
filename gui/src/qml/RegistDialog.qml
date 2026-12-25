@@ -14,8 +14,8 @@ PageScaffold {
     title: qsTr("Register Console")
     // A PS4 has the PIN in another place
     readonly property bool forPs4: consoleChoice.currentIndex > 0
-    subtitle: forPs4 ? qsTr("On the console, open Settings > Remote Play > Add Device to see its PIN.")
-        : qsTr("On the console, open Settings > System > Remote Play > Link Device to see its PIN.")
+    subtitle: forPs4 ? qsTr("On the console, open Settings > Remote Play Connection Settings > Add Device to see its PIN.")
+        : qsTr("On the console, open Settings > System > Remote Play > Pair Device to see its PIN.")
     firstFocus: hostField.text.length > 0 ? pin : hostField
 
     readonly property int columns: width >= 1000 ? 2 : 1
@@ -129,7 +129,7 @@ PageScaffold {
                     Layout.preferredWidth: 1
                     Layout.fillHeight: true
                     title: qsTr("Remote Play PIN (8 digits)")
-                    note: page.forPs4 ? qsTr("The one the console shows under Add Device.") : qsTr("The one the console shows under Link Device.")
+                    note: page.forPs4 ? qsTr("The one the console shows under Add Device.") : qsTr("The one the console shows under Pair Device.")
                     Field {
                         id: pin
                         validator: RegularExpressionValidator { regularExpression: /[0-9]{8}/ }
