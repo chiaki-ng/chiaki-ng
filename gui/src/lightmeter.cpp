@@ -96,14 +96,10 @@ const pl_hook *LightMeter::Hook(pl_gpu gpu, const Request &next)
 	request = next;
 	if(!request.measure && request.analysis == PictureAnalysis::Off)
 		return nullptr;
-	// A rendered frame is kept for as long as its hooks stay the same, so a moved marker has to show here
+	// The marker's ring is drawn over the stream, so moving it needs no new frame: only another view does
 	hook.signature = 0x6c696768746d7472ull;
 	if(request.analysis != PictureAnalysis::Off)
-	{
 		hook.signature ^= static_cast<uint64_t>(request.analysis) << 60;
-		hook.signature ^= static_cast<uint64_t>(std::bit_cast<uint32_t>(request.marker_x)) << 28;
-		hook.signature ^= std::bit_cast<uint32_t>(request.marker_y);
-	}
 	return &hook;
 }
 
@@ -300,14 +296,10 @@ pl_hook_res LightMeter::Draw(const pl_hook_params &params)
 	const float pq = IsPq(params);
 	const float wide = IsWide(params);
 	const float heatmap = request.analysis == PictureAnalysis::Heatmap;
-	const float marker[2] = {rect.x0 + request.marker_x * pl_rect_w(rect), rect.y0 + request.marker_y * pl_rect_h(rect)};
-	const float radius = std::abs(pl_rect_h(rect)) / 90;
 	const pl_shader_var variables[] = {
 		{.var = pl_var_float("is_pq"), .data = &pq},
 		{.var = pl_var_float("is_wide"), .data = &wide},
 		{.var = pl_var_float("is_heatmap"), .data = &heatmap},
-		{.var = pl_var_vec2("marker_texel"), .data = marker, .dynamic = true},
-		{.var = pl_var_float("marker_radius"), .data = &radius},
 	};
 	const pl_shader_desc descriptor = PictureDescriptor(params);
 
@@ -320,10 +312,6 @@ pl_hook_res LightMeter::Draw(const pl_hook_params &params)
 	vec3 nits = picture_nits(color.rgb, is_pq > 0.5);
 	float level = luminance(nits, is_wide > 0.5);
 	vec3 shown = is_heatmap > 0.5 ? heat(level) : highlights(nits, level, is_pq > 0.5);
-	// A white ring in a black one stands out on every colour
-	float ring = abs(distance(texel, marker_texel) - marker_radius) / marker_radius;
-	if(ring < 0.4)
-		shown = vec3(ring < 0.2 ? 1.0 : 0.0);
 	color.rgb = picture_encoded(shown, is_pq > 0.5, is_wide > 0.5);
 )";
 	custom.input = PL_SHADER_SIG_NONE;

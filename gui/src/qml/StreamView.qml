@@ -733,4 +733,41 @@ Item {
                 sessionLoading = false;
         }
     }
+
+    readonly property alias markerShown: markerRing.visible
+    // The brightness marker, over the menu and the measuring card so they never hide it, and only while it is
+    // being moved: by the card, or by the pointer over the picture
+    Item {
+        id: markerRing
+        readonly property real radius: Math.max(view.height / 54, 8)
+        readonly property real stroke: Math.max(radius / 10, 1)
+        visible: Chiaki.window.pictureAnalysis !== 0 && !!Chiaki.session && !sessionLoading && !sessionError
+            && (markerCard.shown || Chiaki.window.markerFollowsPointer)
+        x: Chiaki.window.marker.x * view.width - width / 2
+        y: Chiaki.window.marker.y * view.height - height / 2
+        width: radius * 2 + stroke * 5
+        height: width
+        z: 1000
+        onVisibleChanged: Chiaki.window.requestOverlayUpdate()
+        onXChanged: if (visible) Chiaki.window.requestOverlayUpdate()
+        onYChanged: if (visible) Chiaki.window.requestOverlayUpdate()
+
+        // A white ring in a black one stands out on every colour
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: "transparent"
+            border.color: "black"
+            border.width: markerRing.stroke * 5
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: markerRing.radius * 2 + markerRing.stroke * 2
+            height: width
+            radius: width / 2
+            color: "transparent"
+            border.color: "white"
+            border.width: markerRing.stroke * 2
+        }
+    }
 }

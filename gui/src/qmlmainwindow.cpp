@@ -2779,7 +2779,8 @@ QPointF QmlMainWindow::moveMarker(double x, double y)
     const QPointF at(qBound(0.0, marker_x.load(std::memory_order_relaxed) + x, 1.0), qBound(0.0, marker_y.load(std::memory_order_relaxed) + y, 1.0));
     marker_x.store(static_cast<float>(at.x()), std::memory_order_relaxed);
     marker_y.store(static_cast<float>(at.y()), std::memory_order_relaxed);
-    scheduleUpdate(true, UpdateRequestReason::Unknown);
+    marker_follows_pointer = false;
+    emit markerChanged();
     return at;
 }
 
@@ -7810,8 +7811,10 @@ bool QmlMainWindow::event(QEvent *event)
             return true;
         if (event->type() == QEvent::MouseMove && picture_analysis.loadRelaxed() && width() > 0 && height() > 0) {
             const QPointF at = static_cast<QMouseEvent*>(event)->position();
-            marker_x.store(static_cast<float>(at.x() / width()), std::memory_order_relaxed);
-            marker_y.store(static_cast<float>(at.y() / height()), std::memory_order_relaxed);
+            marker_x.store(static_cast<float>(qBound(0.0, at.x() / width(), 1.0)), std::memory_order_relaxed);
+            marker_y.store(static_cast<float>(qBound(0.0, at.y() / height(), 1.0)), std::memory_order_relaxed);
+            marker_follows_pointer = true;
+            emit markerChanged();
         }
         if (session && !grab_input) {
             if (handleMenuHandle(static_cast<QMouseEvent*>(event)))
@@ -7826,6 +7829,15 @@ bool QmlMainWindow::event(QEvent *event)
         }
         menu_handle.Forget();
         QGuiApplication::sendEvent(quick_window, event);
+        break;
+    case QEvent::Leave:
+        // Back to the middle, where the controller finds it
+        if (marker_follows_pointer) {
+            marker_follows_pointer = false;
+            marker_x.store(0.5f, std::memory_order_relaxed);
+            marker_y.store(0.5f, std::memory_order_relaxed);
+            emit markerChanged();
+        }
         break;
     case QEvent::MouseButtonDblClick:
         if(!settings->GetFullscreenDoubleClickEnabled())

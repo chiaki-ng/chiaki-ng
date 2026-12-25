@@ -75,6 +75,9 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(bool measuresBrightness READ measuresBrightness CONSTANT)
     // The picture's brightness, or why there is none, as {name, value} rows
     Q_PROPERTY(QVariantList pictureLevels READ pictureLevels NOTIFY pictureLevelsChanged)
+    // Where the brightness marker is, from 0 to 1 across and down the window, and whether the pointer moves it
+    Q_PROPERTY(QPointF marker READ marker NOTIFY markerChanged)
+    Q_PROPERTY(bool markerFollowsPointer READ markerFollowsPointer NOTIFY markerChanged)
     // Where the button for the stream menu shows, empty while it doesn't
     Q_PROPERTY(QRectF menuHandle READ menuHandle WRITE setMenuHandle NOTIFY menuHandleChanged)
 
@@ -140,6 +143,8 @@ public:
     int pictureAnalysis() const { return picture_analysis.loadRelaxed(); }
     void setPictureAnalysis(int analysis);
     QVariantList pictureLevels() const { return picture_levels; }
+    QPointF marker() const { return QPointF(marker_x.load(std::memory_order_relaxed), marker_y.load(std::memory_order_relaxed)); }
+    bool markerFollowsPointer() const { return marker_follows_pointer; }
     QRectF menuHandle() const { return menu_handle.Area(); }
     void setMenuHandle(const QRectF &area);
     // What the measured brightness says is wrong, or empty
@@ -212,6 +217,7 @@ signals:
     void pendingFrameAgeChanged();
     void pictureAnalysisChanged();
     void pictureLevelsChanged();
+    void markerChanged();
     void loadingTransitionCompleteChanged();
     void statsOverlayActiveChanged();
 
@@ -454,6 +460,8 @@ private:
     // Where the pointer is in the window, from 0 to 1
     std::atomic<float> marker_x = 0.5f;
     std::atomic<float> marker_y = 0.5f;
+    // Until the controller moves it or the pointer leaves the window
+    bool marker_follows_pointer = false;
     // The render thread's
     LightMeter light_meter;
     uint64_t light_shown = 0;

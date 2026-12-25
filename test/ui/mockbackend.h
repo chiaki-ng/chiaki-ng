@@ -44,6 +44,8 @@ class MockWindow : public QWindow
 	Q_PROPERTY(int pictureAnalysis MEMBER analysis NOTIFY changed)
 	Q_PROPERTY(bool measuresBrightness MEMBER measures NOTIFY changed)
 	Q_PROPERTY(QVariantList pictureLevels MEMBER levels NOTIFY changed)
+	Q_PROPERTY(QPointF marker MEMBER marker NOTIFY changed)
+	Q_PROPERTY(bool markerFollowsPointer MEMBER follows_pointer NOTIFY changed)
 	Q_PROPERTY(QRectF menuHandle MEMBER menu_handle NOTIFY changed)
 
 	public:
@@ -57,7 +59,7 @@ class MockWindow : public QWindow
 		Q_INVOKABLE void grabInput() { input_grabs++; }
 		Q_INVOKABLE void releaseInput() { if(input_grabs) input_grabs--; }
 		Q_INVOKABLE void requestOverlayUpdate() {}
-		Q_INVOKABLE QPointF moveMarker(double x, double y) { return marker += QPointF(x, y); }
+		Q_INVOKABLE QPointF moveMarker(double x, double y) { marker += QPointF(x, y); follows_pointer = false; emit changed(); return marker; }
 		Q_INVOKABLE void setStatsOverlayActive(bool) {}
 		Q_INVOKABLE void setOverlayInteractionActive(bool) {}
 		Q_INVOKABLE void noteLoadingTransitionComplete() {}
@@ -68,6 +70,7 @@ class MockWindow : public QWindow
 		float zoom = -1;
 		double queue_depth = 1.2, frame_age = 4.1;
 		QPointF marker{0.5, 0.5};
+		bool follows_pointer = false;
 		QRectF menu_handle;
 		QVariantList levels;
 
