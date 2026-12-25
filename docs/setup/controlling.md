@@ -412,7 +412,7 @@ You can re-map all necessary PlayStation buttons to your controller using the co
 
         If Steam Input is on for the controller, its buttons can only be changed in Steam. Either change them there or turn Steam Input off for it and try again.
 
-3. Choose a control on the picture of your controller and then press the button you want for it (i.e., change touchpad to Share button on the Xbox Series X Controller). On a small window you get a list instead of the picture.
+3. Choose a control on the picture of your controller and then press the button you want for it (i.e., make a back paddle the touchpad). On a small window you get a list instead of the picture.
 
     ![Controller Mapping Changes](images/ControllerMappingMenu.png)
 
@@ -450,11 +450,24 @@ If a stick drifts (the camera moves when you don't touch it), raise its `Dead zo
 
 Controllers such as Xbox controllers don't have motion sensors. With them, hold `R3` (press in the right stick) and move the stick to tilt the controller in games that use motion. This is on by default. Change the button with `Hold for gyro` or turn it off with `Right stick as gyro` in Settings->Controllers. `While held` and `Always` work with controllers that do have motion sensors, too.
 
-`Hold for touchpad` gives the right stick another job: while you hold the button you choose, the stick moves a finger on the touchpad. It isn't used by default and is only for controllers without a touchpad.
+### Touchpad with the Right Stick
+
+Controllers such as Xbox and Nintendo controllers don't have a touchpad, so `chiaki-ng` gives them one:
+
+- **The touchpad button:** `Back` (`View` on an Xbox controller, `-` on a Nintendo one) is the touchpad button, and the `Share` button of an Xbox Series controller (`Capture` on a Nintendo one) is `Create`. This is only while nothing else is mapped to the touchpad in [the controller's mapping](#controller-mapping). A controller with no `Share` button, such as an Xbox One controller, has no `Create` then: give it a button with `Create` in its mapping if you need it. For the microphone use ++ctrl+m++ or `Microphone` in the stream menu.
+- **A quick press** of the touchpad button clicks the touchpad.
+- **Hold it and move the right stick** to move a finger on the touchpad: the stick's position is where the finger is, and letting go lifts it. Use it to swipe, or to click a part of the touchpad: hold the button, move the stick there, and let go of the stick before the button.
+- **Held still for longer,** it holds the touchpad click down.
+
+Change the button with `Hold for touchpad` in Settings->Controllers, or choose `Not Used` there to turn the stick's finger off. To click either half of the touchpad with a button of its own, see [each player's buttons](#each-players-buttons).
 
 ### Dpad Touch Emulation
 
-Non-PlayStation controllers such as Xbox and Nintendo controllers don't have a touchpad. To use touchpad functionality in games, chiaki-ng provides dpad touch emulation. It is enabled by default (`D-pad as touchpad` in Settings->Controllers) and can be disabled at any time. The `Swipe length` controls how far away the next touch on the dpad will be when holding down a direction on the dpad. Changing this will make you "move across the touchpad" (in the currently pressed dpad direction) farther or nearer to your current position.
+!!! Tip "Try the right stick first"
+
+    [The right stick with the touchpad button held](#touchpad-with-the-right-stick) works without any setup and places the finger directly, which is better in most games. Use the D-pad instead only if you prefer it.
+
+For controllers without a touchpad, the D-pad can also swipe on the touchpad. It is off by default: turn on `D-pad as touchpad` in Settings->Controllers. The `Swipe length` controls how far away the next touch on the dpad will be when holding down a direction on the dpad. Changing this will make you "move across the touchpad" (in the currently pressed dpad direction) farther or nearer to your current position.
 
 #### Switching Dpad Mode
 

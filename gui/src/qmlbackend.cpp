@@ -2542,6 +2542,8 @@ void QmlBackend::controllerMappingUpdate(Controller *controller)
         inputs = SwapFaceButtons(inputs);
         defaults = SwapFaceButtons(defaults);
     }
+    // A player's buttons count by what the controller sends, where Back already is the touchpad
+    controller_mapper.SetHasTouchpad(controller_mapping_seat >= 0 || controller->HasTouchpad());
     if(controller_mapping_seat >= 0)
     {
         const QString saved = settings->GetPlayerButtons(controller_mapping_seat);
@@ -2571,7 +2573,12 @@ void QmlBackend::controllerMappingUpdate(Controller *controller)
     {
         controller_mapper.Load(controller_mapping_controller_vid_pid, controller_mapping_controller_type + ' ' + controller->GetType(), inputs, defaults, by_label);
         connect(controller, &Controller::StateChanged, &controller_mapper, [this, controller] {
-            controller_mapper.SetHeld(HeldControls(controller->GetState()));
+            QStringList held = HeldControls(controller->GetState());
+            // The chips are SDL's buttons: there Back gave the touchpad and Misc 1 gave Create
+            if(controller->MovesTouchpad())
+                for(QString &control : held)
+                    control = control == QLatin1String("touchpad") ? QStringLiteral("back") : control == QLatin1String("back") ? QStringLiteral("misc1") : control;
+            controller_mapper.SetHeld(held);
         });
     }
     emit currentControllerTypeChanged();

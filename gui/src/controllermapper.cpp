@@ -228,6 +228,7 @@ void ControllerMapper::Load(const QString &vidpid, const QString &name, const Co
 	by_label = label;
 	inputs = loaded = before = new_inputs;
 	defaults = new_defaults;
+	touchpad_hidden = MovesTouchpad();
 	held.clear();
 	stuck.clear();
 	pressed.clear();
@@ -269,8 +270,27 @@ int ControllerMapper::ControlCount() const
 	return static_cast<int>(std::ranges::count_if(all_controls, [this](const Control &control) { return Offered(QLatin1String(control.key)); }));
 }
 
+bool ControllerMapper::MovesTouchpad() const
+{
+	return !has_touchpad && only.isEmpty() && inputs.value(QStringLiteral("touchpad")).isEmpty();
+}
+
+QString ControllerMapper::Label(const QString &control) const
+{
+	if(MovesTouchpad())
+	{
+		if(control == QLatin1String("back"))
+			return tr("Touchpad");
+		if(control == QLatin1String("misc1"))
+			return tr("Create");
+	}
+	return ControlLabel(control);
+}
+
 bool ControllerMapper::Offered(const QString &control) const
 {
+	if(control == QLatin1String("touchpad") && touchpad_hidden)
+		return false;
 	if(control.startsWith(QLatin1String("touchpad")) && control != QLatin1String("touchpad"))
 		return only.contains(control);
 	return IsControl(control) && (only.isEmpty() || only.contains(control));
@@ -286,7 +306,7 @@ QString ControllerMapper::ControlLabel(const QString &control)
 
 QString ControllerMapper::ListeningLabel() const
 {
-	return ControlLabel(target);
+	return Label(target);
 }
 
 // Where on the controller an input is, by the mapping it came with
@@ -346,7 +366,7 @@ QVariantList ControllerMapper::Controls() const
 			symbols.append(ControllerSpot::Symbol(Spot(input), artwork.family));
 		}
 		const std::optional<QPointF> point = own.isEmpty() ? std::nullopt : artwork.Find(Spot(own.first()));
-		result.append(QVariantMap{{"key", key}, {"label", tr(control.label)},
+		result.append(QVariantMap{{"key", key}, {"label", Label(key)},
 			{"symbol", ControllerSpot::Symbol(key, ControllerFamily::PlayStation)}, {"inputs", labels}, {"symbols", symbols}, {"placed", point.has_value()},
 			{"x", point ? point->x() : 0}, {"y", point ? point->y() : 0}, {"changed", changed.contains(key)}});
 	}
@@ -377,7 +397,7 @@ void ControllerMapper::Change(ControllerInputs next, const QStringList &new_chan
 			break;
 		if(loaded.value(key).isEmpty() || !inputs.value(key).isEmpty())
 			continue;
-		lost.append(ControlLabel(key));
+		lost.append(Label(key));
 		if(!reasons.contains(tr(reason)))
 			reasons.append(tr(reason));
 	}
@@ -412,7 +432,7 @@ void ControllerMapper::Assign(const QString &control, const QString &given, int 
 	const QString input = stick ? StickAxis(defaults, given) : PressedAxis(defaults, given);
 	if(input.isEmpty())
 	{
-		Say(tr("%1 needs a stick, not a button. Turn on \"Sticks can be mapped\" and move one.").arg(ControlLabel(control)));
+		Say(tr("%1 needs a stick, not a button. Turn on \"Sticks can be mapped\" and move one.").arg(Label(control)));
 		return;
 	}
 	ControllerInputs next = inputs;
@@ -441,17 +461,17 @@ void ControllerMapper::Assign(const QString &control, const QString &given, int 
 		next[losers.first()].prepend(replaced);
 	next.removeIf([](const std::pair<const QString &, QStringList &> &entry) { return entry.second.isEmpty(); });
 
-	QStringList notes{tr("The %1 button is now %2.").arg(InputLabel(input), ControlLabel(control))};
+	QStringList notes{tr("The %1 button is now %2.").arg(InputLabel(input), Label(control))};
 	for(const QString &loser : std::as_const(losers))
 	{
 		if(!IsControl(loser))
 			continue;
 		if(traded)
-			notes.append(tr("%1 took the %2 button in return.").arg(ControlLabel(loser), InputLabel(replaced)));
+			notes.append(tr("%1 took the %2 button in return.").arg(Label(loser), InputLabel(replaced)));
 		else if(next.value(loser).isEmpty())
-			notes.append(tr("%1 has no button now.").arg(ControlLabel(loser)));
+			notes.append(tr("%1 has no button now.").arg(Label(loser)));
 		else
-			notes.append(tr("%1 keeps its other button.").arg(ControlLabel(loser)));
+			notes.append(tr("%1 keeps its other button.").arg(Label(loser)));
 	}
 	Change(next, QStringList{control} + losers, notes.join(' '));
 }
@@ -465,7 +485,7 @@ void ControllerMapper::clear(const QString &control)
 		return;
 	ControllerInputs next = inputs;
 	next.remove(control);
-	Change(next, {control}, tr("%1 has no button now.").arg(ControlLabel(control)));
+	Change(next, {control}, tr("%1 has no button now.").arg(Label(control)));
 }
 
 void ControllerMapper::undo()

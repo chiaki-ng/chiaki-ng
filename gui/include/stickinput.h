@@ -30,6 +30,7 @@ class StickHold
 		bool HoldsStick() const { return phase == Phase::Held || phase == Phase::Steering; }
 		// The button's own press goes to the console
 		bool PressesButton() const { return phase == Phase::Tapping || phase == Phase::PassingThrough; }
+		bool Tapping() const { return phase == Phase::Tapping; }
 		// Time alone can still change something
 		bool NeedsTick() const { return phase == Phase::Held || phase == Phase::Tapping; }
 

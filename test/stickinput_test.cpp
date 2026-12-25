@@ -137,6 +137,21 @@ class StickInputTest : public QObject
 			QVERIFY(out.state().touches[0].id != first.id);
 		}
 
+		void ATapOfTheTouchButtonClicksTheTouchpad()
+		{
+			auto stick = Held();
+			stick.Apply(Input(touch_button), 0);
+			auto out = stick.Apply(Input(0), 50 * ms);
+			QCOMPARE(out.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
+			out = stick.Apply(Input(0), 200 * ms);
+			QCOMPARE(out.state().buttons, 0u);
+
+			// Held still for longer, it is the button itself
+			stick.Apply(Input(touch_button), 300 * ms);
+			out = stick.Apply(Input(touch_button), 900 * ms);
+			QCOMPARE(out.state().buttons, touch_button);
+		}
+
 		void AHeldTouchpadHalfStaysBesideTheStick()
 		{
 			auto stick = Held();

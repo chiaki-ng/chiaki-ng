@@ -118,6 +118,19 @@ DialogView {
         id: page
 
         Connections {
+            target: dialog.mapper
+            // A controller with fewer controls makes the chips again, and the focused one goes with them
+            function onControllerChanged() {
+                Qt.callLater(() => {
+                    if (dialog.StackView.status !== StackView.Active || dialog.listening || dialog.asking)
+                        return;
+                    dialog.selected = Math.max(0, Math.min(dialog.selected, dialog.mapper.controlCount - 1));
+                    dialog.recover();
+                });
+            }
+        }
+
+        Connections {
             target: Chiaki
             // The controller was unplugged
             function onControllerMappingInProgressChanged() {

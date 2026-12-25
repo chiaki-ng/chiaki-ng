@@ -555,7 +555,8 @@ class Settings : public QObject
 		// Buttons as the stream menu's shortcuts save them: 0 for none, then the buttons in order
 		uint GetStickGyroButton() const { return settings.value("settings/stick_gyro_button", 12).toUInt(); }
 		void SetStickGyroButton(uint button) { settings.setValue("settings/stick_gyro_button", button); }
-		uint GetStickTouchButton() const { return settings.value("settings/stick_touch_button", 0).toUInt(); }
+		// The touchpad button by default (15): its tap clicks, and held it moves a finger with the right stick
+		uint GetStickTouchButton() const { return settings.value("settings/stick_touch_button", 15).toUInt(); }
 		void SetStickTouchButton(uint button) { settings.setValue("settings/stick_touch_button", button); }
 
 		bool GetMouseTouchEnabled() const;

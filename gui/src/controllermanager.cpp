@@ -596,7 +596,10 @@ inline bool Controller::HandleButtonEvent(SDL_GamepadButtonEvent event) {
 			default: break;
 		}
 	}
-	switch(button)
+	const bool moves_touchpad = (button == SDL_GAMEPAD_BUTTON_BACK || button == SDL_GAMEPAD_BUTTON_MISC1) && MovesTouchpad();
+	if(moves_touchpad)
+		ps_btn = button == SDL_GAMEPAD_BUTTON_BACK ? CHIAKI_CONTROLLER_BUTTON_TOUCHPAD : CHIAKI_CONTROLLER_BUTTON_SHARE;
+	else switch(button)
 	{
 		case SDL_GAMEPAD_BUTTON_SOUTH:
 			ps_btn = CHIAKI_CONTROLLER_BUTTON_CROSS;
@@ -876,6 +879,15 @@ bool Controller::HasTouchpad()
 #endif
 }
 
+bool Controller::MovesTouchpad()
+{
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	return controller && !HasTouchpad() && !SDL_GamepadHasButton(controller, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+#else
+	return false;
+#endif
+}
+
 bool Controller::IsWireless()
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
@@ -1069,6 +1081,14 @@ uint32_t Controller::GetButtons()
 	for(const auto &[button, flag] : all)
 		if(controller && SDL_GamepadHasButton(controller, button))
 			buttons |= flag;
+	if(MovesTouchpad())
+	{
+		buttons &= ~CHIAKI_CONTROLLER_BUTTON_SHARE;
+		if(SDL_GamepadHasButton(controller, SDL_GAMEPAD_BUTTON_BACK))
+			buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+		if(SDL_GamepadHasButton(controller, SDL_GAMEPAD_BUTTON_MISC1))
+			buttons |= CHIAKI_CONTROLLER_BUTTON_SHARE;
+	}
 #endif
 	return buttons;
 }

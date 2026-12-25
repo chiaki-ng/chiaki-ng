@@ -658,9 +658,12 @@ void MockBackend::showCovers()
 
 void MockBackend::ChooseController(const QString &vidpid, const QString &name)
 {
-	const ControllerInputs inputs = ParseControllerInputs("0,*,a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,"
-		"leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,touchpad:b15,misc1:b16,paddle1:b17,"
-		"leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5");
+	// Only a PlayStation controller has a touchpad here
+	const bool touchpad = vidpid.section(QLatin1Char(':'), 0, 0).toLower() == QLatin1String("0x054c");
+	const ControllerInputs inputs = ParseControllerInputs(QStringLiteral("0,*,a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,"
+		"leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,%1misc1:b16,paddle1:b17,"
+		"leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5").arg(touchpad ? QStringLiteral("touchpad:b15,") : QString()));
+	mapper.SetHasTouchpad(mapping_seat >= 0 || touchpad);
 	controller_type = name;
 	mapping_running = true;
 	mapped_controller = vidpid;

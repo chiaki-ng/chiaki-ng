@@ -1147,7 +1147,8 @@ void Settings::SetMouseTouchEnabled(bool enabled)
 
 bool Settings::GetDpadTouchEnabled() const
 {
-	return settings.value("settings/dpad_touch_enabled", true).toBool();
+	// Off unless chosen: the right stick moves a finger better, with the touchpad button held
+	return settings.value("settings/dpad_touch_enabled", false).toBool();
 }
 
 void Settings::SetDpadTouchEnabled(bool enabled)

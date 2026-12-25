@@ -95,6 +95,8 @@ class ControllerMapper : public QObject
 		const ControllerInputs &Inputs() const { return inputs; }
 		// Whether a stick that is moved is taken
 		void SetSticks(bool allowed) { sticks = allowed; }
+		// Before Load: without a touchpad, Back is the touchpad button unless the mapping has one
+		void SetHasTouchpad(bool has) { has_touchpad = has; }
 		// Tells whether an input is still held, for those the console's controls don't show
 		void SetInputHeld(std::function<bool(const QString &)> held) { input_held = std::move(held); }
 
@@ -131,6 +133,9 @@ class ControllerMapper : public QObject
 
 		void Assign(const QString &control, const QString &input, int slot);
 		static QString ControlLabel(const QString &control);
+		// What the control does on this controller
+		QString Label(const QString &control) const;
+		bool MovesTouchpad() const;
 		QString InputLabel(const QString &input) const;
 
 	signals:
@@ -155,6 +160,9 @@ class ControllerMapper : public QObject
 		bool by_label = false;
 		QStringList only;
 		int player = 0;
+		bool has_touchpad = true;
+		// Its chip, at Load: a cleared touchpad stays, so the chips don't change while the screen is open
+		bool touchpad_hidden = false;
 		QStringList held, pressed, changed;
 		// Held though nobody presses them, so nothing waits for these to be let go of
 		QStringList stuck;

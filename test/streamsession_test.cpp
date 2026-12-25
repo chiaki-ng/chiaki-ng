@@ -1448,12 +1448,13 @@ class StreamSessionTest : public QObject
 			QCOMPARE(starts, 0);
 		}
 
-		void TheStickTurnsTheConsoleButIsNoTouchpadUntilChosen()
+		// As in the macOS app, the touchpad button held moves a finger with the stick
+		void TheStickTurnsTheConsoleAndTouchesWithTheTouchpadButton()
 		{
 			Fixture f;
 			QCOMPARE(f.info.stick_gyro_mode, StickGyroMode::Automatic);
 			QCOMPARE(f.info.stick_gyro_button, uint32_t(CHIAKI_CONTROLLER_BUTTON_R3));
-			QCOMPARE(f.info.stick_touch_button, 0u);
+			QCOMPARE(f.info.stick_touch_button, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
 		}
 
 		void StoppingBetweenTwoAttemptsEndsTheSession()

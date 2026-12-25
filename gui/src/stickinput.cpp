@@ -176,7 +176,8 @@ ChiakiControllerState StickInput::Apply(const ChiakiControllerState &input, uint
 	const float y = std::clamp(static_cast<float>(state.right_y) / 32767.0f, -1.0f, 1.0f);
 	const float magnitude = std::min(std::hypot(x, y), 1.0f);
 
-	const auto follow = [&](StickHold &hold, bool &was_down, uint32_t button) {
+	// tap_button is what a quick press without moving the stick passes on
+	const auto follow = [&](StickHold &hold, bool &was_down, uint32_t button, uint32_t tap_button) {
 		if(!button)
 			return;
 		const bool down = (state.buttons & button) != 0;
@@ -187,11 +188,12 @@ ChiakiControllerState StickInput::Apply(const ChiakiControllerState &input, uint
 		hold.Tick(now_us);
 		state.buttons &= ~button;
 		if(hold.PressesButton())
-			state.buttons |= button;
+			state.buttons |= hold.Tapping() ? tap_button : button;
 	};
-	follow(touch_hold, touch_down, config.touch_button);
+	// A tap of the touch button clicks the touchpad, as in the macOS app
+	follow(touch_hold, touch_down, config.touch_button, CHIAKI_CONTROLLER_BUTTON_TOUCHPAD);
 	if(config.gyro_mode == StickGyroMode::WhileHeld && config.gyro_button != config.touch_button)
-		follow(gyro_hold, gyro_down, config.gyro_button);
+		follow(gyro_hold, gyro_down, config.gyro_button, config.gyro_button);
 
 	const bool turning = GyroTurning();
 	if(turning)

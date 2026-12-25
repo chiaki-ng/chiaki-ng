@@ -245,15 +245,15 @@ SettingsTab {
         }
         ShortcutRow {
             title: qsTr("Hold for touchpad")
-            detail: qsTr("While held, the right stick moves a finger on the touchpad. Only on controllers without one")
-            defaultText: qsTr("Not Used")
+            detail: qsTr("While held, the right stick moves a finger on the touchpad, and a quick press clicks it. Only on controllers without one, where Back (View) is the touchpad button")
+            defaultText: qsTr("Touchpad")
             buttonCount: 1
             setting: "stickTouchButton"
         }
         SettingCheck {
             title: qsTr("D-pad as touchpad")
-            detail: qsTr("The buttons below switch the D-pad between its own job and swiping")
-            defaultText: qsTr("On")
+            detail: qsTr("The buttons below switch the D-pad between its own job and swiping. Hold for touchpad does the same with the right stick, more precisely")
+            defaultText: qsTr("Off")
             checked: Chiaki.settings.dpadTouchEnabled
             onToggled: (checked) => Chiaki.settings.dpadTouchEnabled = checked
         }

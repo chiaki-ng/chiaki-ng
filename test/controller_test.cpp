@@ -46,6 +46,34 @@ class ControllerTest : public QObject
 				QSKIP("This SDL can't make up controllers");
 		}
 
+		// As in the macOS app, a controller without a touchpad has one on Back, and Share on Misc 1
+		void withoutATouchpadBackIsTheTouchpad()
+		{
+			VirtualPad pad(0x045e, 0x0b13);
+			Controller *controller = Open(pad);
+			QVERIFY(controller);
+			QVERIFY(!controller->HasTouchpad());
+			QVERIFY(controller->MovesTouchpad());
+			QVERIFY(controller->GetButtons() & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD);
+			pad.SetButton(SDL_GAMEPAD_BUTTON_BACK, true);
+			QTRY_COMPARE(controller->GetState().state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
+			pad.SetButton(SDL_GAMEPAD_BUTTON_BACK, false);
+			pad.SetButton(SDL_GAMEPAD_BUTTON_MISC1, true);
+			QTRY_COMPARE(controller->GetState().state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_SHARE));
+			pad.SetButton(SDL_GAMEPAD_BUTTON_MISC1, false);
+			QTRY_COMPARE(controller->GetState().state().buttons, 0u);
+
+			// With a touchpad in its mapping, Back is Share again
+			const QString guid = controller->GetGUIDString(), original = MappingOf(controller).section(',', 1);
+			QVERIFY(Add(guid, original + ",touchpad:b10"));
+			QTRY_VERIFY(!controller->MovesTouchpad());
+			pad.SetButton(SDL_GAMEPAD_BUTTON_BACK, true);
+			QTRY_COMPARE(controller->GetState().state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_SHARE));
+			pad.SetButton(SDL_GAMEPAD_BUTTON_BACK, false);
+			QVERIFY(Add(guid, original));
+			controller->Unref();
+		}
+
 		// The mapper asks for the next input inside of the signal when a hat was between two directions
 		void aNewRequestInsideOfTheSignalCounts()
 		{

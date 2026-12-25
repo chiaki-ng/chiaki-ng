@@ -138,6 +138,38 @@ class ControllerMapperTest : public QObject
 					&& !control.toMap()["key"].toString().startsWith("touchpadr"));
 		}
 
+		void withoutATouchpadBackIsTheTouchpad()
+		{
+			ControllerMapper mapper;
+			const ControllerInputs xbox = ParseControllerInputs("guid,name,a:b0,back:b4,misc1:b15");
+			mapper.SetHasTouchpad(false);
+			mapper.Load("0x045e:0x0b13", "Controller", xbox, xbox, false);
+			QVERIFY(mapper.MovesTouchpad());
+			QCOMPARE(Find(mapper, "back")["label"].toString(), QStringLiteral("Touchpad"));
+			QCOMPARE(Find(mapper, "misc1")["label"].toString(), QStringLiteral("Create"));
+			QVERIFY(Find(mapper, "touchpad").isEmpty());
+
+			// A mapping that has a touchpad keeps Back as Create
+			ControllerInputs own = xbox;
+			own["touchpad"] = {"b10"};
+			mapper.Load("0x045e:0x0b13", "Controller", own, xbox, false);
+			QVERIFY(!mapper.MovesTouchpad());
+			QCOMPARE(Find(mapper, "back")["label"].toString(), QStringLiteral("Create"));
+			QCOMPARE(Find(mapper, "touchpad")["label"].toString(), QStringLiteral("Touchpad"));
+			// Cleared, Back is the touchpad again, and the chips stay as they were while the screen is open
+			const int count = mapper.ControlCount();
+			mapper.clear("touchpad");
+			QVERIFY(mapper.MovesTouchpad());
+			QCOMPARE(Find(mapper, "back")["label"].toString(), QStringLiteral("Touchpad"));
+			QCOMPARE(mapper.ControlCount(), count);
+			QCOMPARE(mapper.Controls().size(), count);
+
+			// A controller with a touchpad, and a player's buttons, are as they were
+			mapper.SetHasTouchpad(true);
+			mapper.Load("0x054c:0x0ce6", "Controller", xbox, xbox, false);
+			QCOMPARE(Find(mapper, "back")["label"].toString(), QStringLiteral("Create"));
+		}
+
 		void aPlayersButtonsTrade()
 		{
 			ControllerMapper mapper;
@@ -344,7 +376,7 @@ class ControllerMapperTest : public QObject
 				QTRY_VERIFY(!mapper.Busy());
 				QSignalSpy saved(&mapper, &ControllerMapper::saveWanted);
 				mapper.clear(control);
-				QVERIFY(mapper.Question().contains(ControllerMapper::ControlLabel(control)));
+				QVERIFY(mapper.Question().contains(mapper.Label(control)));
 				// Nothing else goes on until it is answered
 				mapper.listen("y", 0);
 				mapper.clear("y");

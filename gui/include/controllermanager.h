@@ -173,6 +173,8 @@ class Controller : public QObject
 		bool IsWired();
 		bool HasMotionSensors();
 		bool HasTouchpad();
+		// Without a touchpad, and with nothing mapped to one, Back is the touchpad and Misc 1 is Share, as in the macOS app
+		bool MovesTouchpad();
 		// The buttons there are on it, as in its state
 		uint32_t GetButtons();
 		void resetMotionControls();
