@@ -617,13 +617,14 @@ void StreamPlayers::Send(int seat)
 	{
 		if(const auto own = player_buttons.constFind(seat); own != player_buttons.cend())
 			PlayerButtons::Apply(*own, state);
-		if(setup.drops_touches && setup.drops_touches())
-			PlayerButtons::DropTouchesUnlessClicked(state);
 		AdjustSticks(state, tunings.value(route.device).sticks);
 		state = route.stick.Apply(state, chiaki_time_now_monotonic_us());
 		if(route.stick.NeedsTick() && !stick_timer.isActive())
 			stick_timer.start();
 	}
+	// Last, so the stick's touches and a keyboard's are dropped too
+	if(setup.drops_touches && setup.drops_touches())
+		PlayerButtons::DropTouchesUnlessClicked(state);
 	static_cast<void>(session->controllers().send(*SeatNumber::create(static_cast<uint8_t>(seat)), state.state()));
 }
 

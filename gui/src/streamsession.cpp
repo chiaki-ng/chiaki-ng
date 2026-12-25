@@ -2129,9 +2129,6 @@ ChiakiControllerState StreamSession::ControllersState()
 		}
 		if(const auto own = player_buttons.constFind(0); own != player_buttons.cend())
 			PlayerButtons::Apply(*own, state);
-		// Before the right stick adds the touches it stands in for, which are chosen
-		if(drop_touches_unless_clicked.load())
-			PlayerButtons::DropTouchesUnlessClicked(state);
 		AdjustSticks(state, tunings[it.key()].sticks);
 		merged = merged.merged(stick.Apply(state, now));
 		tick = tick || stick.NeedsTick();
@@ -3721,8 +3718,14 @@ void StreamSession::on_feedback(const controllers::ControllerFeedback &feedback)
 void StreamSession::SendControllerState(const ChiakiControllerState &state)
 {
 	// The session refuses input until it runs, and the next change sends the whole state anyway
-	if(const auto active = ActiveSession())
-		static_cast<void>(active->controllers().send(controllers::SeatNumber::first(), state.state()));
+	const auto active = ActiveSession();
+	if(!active)
+		return;
+	// Last, so no touch gets past it: the on-screen touchpad, the mouse, the stick and the D-pad's touches too
+	ChiakiControllerState sent = state;
+	if(drop_touches_unless_clicked.load())
+		PlayerButtons::DropTouchesUnlessClicked(sent);
+	static_cast<void>(active->controllers().send(controllers::SeatNumber::first(), sent.state()));
 }
 
 void StreamSession::SendMicFrame(const int16_t *pcm)
