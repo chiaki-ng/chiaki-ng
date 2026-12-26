@@ -572,7 +572,7 @@ static void *session_thread_func(void *arg)
 		if (err != CHIAKI_ERR_SUCCESS)
 		{
 			CHIAKI_LOGE(session->log, "!! Failed to create offer msg for data connection");
-			CHECK_STOP(quit_ctrl);
+			QUIT(quit_ctrl);
 		}
 		CHIAKI_LOGI(session->log, "Punching hole for data connection");
 		ChiakiEvent event_start = { 0 };
