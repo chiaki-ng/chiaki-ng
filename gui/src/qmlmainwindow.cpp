@@ -7383,6 +7383,12 @@ void QmlMainWindow::render()
     if (const int hdr = pl_color_transfer_is_hdr(hint.transfer) && surface_offers_hdr10.loadAcquire() == 1 ? 1 : 0;
         hdr != hinted_hdr) {
         hinted_hdr = hdr;
+        if (hdr) {
+            // Zero means the stream carries no such value and libplacebo assumes one
+            const pl_hdr_metadata sent = hint_frame ? hint_frame->color.hdr : pl_hdr_metadata{};
+            qCInfo(chiakiGui).nospace() << "HDR metadata in the stream: mastering " << sent.min_luma << "-" << sent.max_luma
+                << " nits, MaxCLL " << sent.max_cll << ", MaxFALL " << sent.max_fall;
+        }
         QMetaObject::invokeMethod(this, [this, hdr] { SetLayerDynamicRange(hdr); }, Qt::QueuedConnection);
     }
 #endif
@@ -7973,16 +7979,27 @@ void QmlMainWindow::SetLayerDynamicRange(bool hdr)
             return;
         auto send_set_bool = reinterpret_cast<void(*)(id, SEL, BOOL)>(objc_msgSend);
         auto send_void = reinterpret_cast<void(*)(id, SEL)>(objc_msgSend);
+        auto send_get = reinterpret_cast<id(*)(id, SEL)>(objc_msgSend);
+        auto send_set = reinterpret_cast<void(*)(id, SEL, id)>(objc_msgSend);
+        // MoltenVK gives the layer the stream's HDR metadata, for tone mapping, from the same thread
+        // Held while it is taken away and given back, which would otherwise free it
+        id metadata = send_get(layer, sel_registerName("EDRMetadata"));
+        if (metadata)
+            send_get(metadata, sel_registerName("retain"));
         id transaction = reinterpret_cast<id>(objc_getClass("CATransaction"));
         // Setting the value it already reads as commits nothing, so the other one goes first
         for (const BOOL value : {hdr ? NO : YES, hdr ? YES : NO}) {
             send_void(transaction, sel_registerName("begin"));
             send_set_bool(transaction, sel_registerName("setDisableActions:"), YES);
             send_set_bool(layer, sel_registerName("setWantsExtendedDynamicRangeContent:"), value);
+            if (metadata)
+                send_set(layer, sel_registerName("setEDRMetadata:"), value == (hdr ? YES : NO) ? metadata : nil);
             send_void(transaction, sel_registerName("commit"));
             send_void(transaction, sel_registerName("flush"));
         }
-        qCInfo(chiakiGui) << "Extended dynamic range of the Metal layer:" << hdr;
+        qCInfo(chiakiGui) << "Extended dynamic range of the Metal layer:" << hdr << "with HDR metadata:" << (metadata != nil);
+        if (metadata)
+            send_void(metadata, sel_registerName("release"));
     });
 }
 #endif
