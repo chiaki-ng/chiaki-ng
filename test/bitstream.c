@@ -47,26 +47,35 @@ static MunitResult test_retry_video_header(const MunitParameter params[], void *
 	chiaki_video_receiver_init(&receiver, &session, NULL);
 	chiaki_video_receiver_stream_info(&receiver, &profile, 1);
 
-	// Each video unit starts with a two-byte padding length.
-	uint8_t unit[] = { 0, 0, 0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x3a, 0x26, 0x28, 0x00, 0x09, 0x02, 0xe0 };
+	// Each half of the IDR starts with its own two-byte padding length.
+	uint8_t first[] = { 0, 0, 0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84 };
+	uint8_t second[] = { 0, 0, 0x3a, 0x26, 0x28, 0x00, 0x09, 0x02, 0xe0 };
 	ChiakiTakionAVPacket packet = {
-		.is_video = true, .units_in_frame_total = 1, .data = unit, .data_size = sizeof(unit),
+		.is_video = true, .units_in_frame_total = 2, .data = first, .data_size = sizeof(first),
 	};
+	chiaki_video_receiver_av_packet(&receiver, &packet);
+	packet.unit_index = 1;
+	packet.data = second;
 	chiaki_video_receiver_av_packet(&receiver, &packet);
 	munit_assert_int(samples.headers, ==, 1);
 	munit_assert_int(samples.frames, ==, 0);
 	munit_assert_int(receiver.profile_cur, ==, -1);
+	munit_assert_int(receiver.frame_index_prev, ==, packet.frame_index);
+	munit_assert_int(chiaki_video_receiver_get_frames_lost_total(&receiver), ==, 0);
 
-	packet.frame_index++;
-	chiaki_video_receiver_av_packet(&receiver, &packet);
-	munit_assert_int(samples.headers, ==, 2);
-	munit_assert_int(samples.frames, ==, 1);
-	munit_assert_int(receiver.profile_cur, ==, 0);
-
-	packet.frame_index++;
-	chiaki_video_receiver_av_packet(&receiver, &packet);
-	munit_assert_int(samples.headers, ==, 2);
-	munit_assert_int(samples.frames, ==, 2);
+	for(int i=1; i<=2; i++)
+	{
+		packet.frame_index++;
+		packet.unit_index = 0;
+		packet.data = first;
+		chiaki_video_receiver_av_packet(&receiver, &packet);
+		packet.unit_index = 1;
+		packet.data = second;
+		chiaki_video_receiver_av_packet(&receiver, &packet);
+		munit_assert_int(samples.headers, ==, 2);
+		munit_assert_int(samples.frames, ==, i);
+		munit_assert_int(receiver.profile_cur, ==, 0);
+	}
 	chiaki_video_receiver_fini(&receiver);
 	return MUNIT_OK;
 }

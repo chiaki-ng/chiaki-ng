@@ -154,29 +154,13 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 		return;
 	}
 
-	// check adaptive stream index
-	if(video_receiver->profile_cur < 0 || video_receiver->profile_cur != packet->adaptive_stream_index)
+	bool switch_profile = video_receiver->profile_cur != packet->adaptive_stream_index;
+	if(switch_profile && packet->adaptive_stream_index >= video_receiver->profiles_count)
 	{
-		if(packet->adaptive_stream_index >= video_receiver->profiles_count)
-		{
-			CHIAKI_LOGE(video_receiver->log, "Packet has invalid adaptive stream index %u >= %u",
-					(unsigned int)packet->adaptive_stream_index,
-					(unsigned int)video_receiver->profiles_count);
-			return;
-		}
-		ChiakiVideoProfile *profile = video_receiver->profiles + packet->adaptive_stream_index;
-		if(video_receiver->session->video_sample_cb &&
-				!video_receiver->session->video_sample_cb(profile->header, profile->header_sz, 0, false, video_receiver->session->video_sample_cb_user))
-		{
-			// Leave the profile unchanged so the next packet retries the header.
-			CHIAKI_LOGV(video_receiver->log, "Video callback rejected header for profile %u", (unsigned int)packet->adaptive_stream_index);
-			return;
-		}
-
-		video_receiver->profile_cur = packet->adaptive_stream_index;
-		CHIAKI_LOGI(video_receiver->log, "Switched to profile %d, resolution: %ux%u", video_receiver->profile_cur, profile->width, profile->height);
-		if(!chiaki_bitstream_header(&video_receiver->bitstream, profile->header, profile->header_sz))
-			CHIAKI_LOGW(video_receiver->log, "Failed to parse video header");
+		CHIAKI_LOGE(video_receiver->log, "Packet has invalid adaptive stream index %u >= %u",
+				(unsigned int)packet->adaptive_stream_index,
+				(unsigned int)video_receiver->profiles_count);
+		return;
 	}
 
 	// next frame?
@@ -201,6 +185,26 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 			err = stream_connection_send_corrupt_frame(&video_receiver->session->stream_connection, next_frame_expected, frame_index - 1);
 			if(err != CHIAKI_ERR_SUCCESS)
 				CHIAKI_LOGW(video_receiver->log, "Error sending corrupt frame.");
+		}
+
+		// Finish the previous frame with its own profile. Try the new header only
+		// once per frame, even when the picture spans many packets.
+		if(switch_profile)
+		{
+			ChiakiVideoProfile *profile = video_receiver->profiles + packet->adaptive_stream_index;
+			if(video_receiver->session->video_sample_cb &&
+					!video_receiver->session->video_sample_cb(profile->header, profile->header_sz, 0, false, video_receiver->session->video_sample_cb_user))
+			{
+				video_receiver->profile_cur = -1;
+				CHIAKI_LOGV(video_receiver->log, "Video callback rejected header for profile %u", (unsigned int)packet->adaptive_stream_index);
+			}
+			else
+			{
+				video_receiver->profile_cur = packet->adaptive_stream_index;
+				CHIAKI_LOGI(video_receiver->log, "Switched to profile %d, resolution: %ux%u", video_receiver->profile_cur, profile->width, profile->height);
+				if(!chiaki_bitstream_header(&video_receiver->bitstream, profile->header, profile->header_sz))
+					CHIAKI_LOGW(video_receiver->log, "Failed to parse video header");
+			}
 		}
 
 		video_receiver->frame_index_cur = frame_index;
@@ -275,6 +279,14 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 	}
 		CHIAKI_LOGW(video_receiver->log, "Failed to complete frame %d", (int)video_receiver->frame_index_cur);
 		return CHIAKI_ERR_UNKNOWN;
+	}
+
+	// All units still count towards packet statistics. Keep the last complete
+	// index unchanged, as for a picture rejected by the decoder.
+	if(video_receiver->profile_cur < 0)
+	{
+		video_receiver->frame_index_prev = video_receiver->frame_index_cur;
+		return CHIAKI_ERR_SUCCESS;
 	}
 
 	bool succ = flush_result != CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_FAILED;

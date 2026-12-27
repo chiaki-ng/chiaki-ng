@@ -161,7 +161,53 @@ static MunitResult test_duration_120fps(const MunitParameter params[], void *use
 	return MUNIT_OK;
 }
 
+static void count_pictures(ChiakiFfmpegDecoder *decoder, void *user)
+{
+	int32_t lost;
+	ChiakiFfmpegFrame picture = chiaki_ffmpeg_decoder_pull_frame(decoder, &lost);
+	if(!picture.frame)
+		return;
+	munit_assert_int(picture.frame->width, ==, 16);
+	munit_assert_int(picture.frame->height, ==, 16);
+	munit_assert_int(picture.frame->decode_error_flags, ==, 0);
+	munit_assert_int(lost, ==, 0);
+	(*(int *)user)++;
+	av_frame_free(&picture.frame);
+}
+
+static MunitResult test_separate_h264_header(const MunitParameter params[], void *user)
+{
+	if(!avcodec_find_decoder(AV_CODEC_ID_H264))
+		return MUNIT_SKIP;
+	// Two black x264 pictures. The receiver sends SPS/PPS as a standalone sample.
+	uint8_t header[31 + AV_INPUT_BUFFER_PADDING_SIZE] = {
+		0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x0a, 0xda, 0x7a, 0x10, 0x00, 0x00, 0x03, 0x00, 0x10,
+		0x00, 0x00, 0x07, 0x88, 0xf1, 0x22, 0x6a, 0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x0f, 0xc8,
+	};
+	uint8_t idr[14 + AV_INPUT_BUFFER_PADDING_SIZE] = {
+		0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x3a, 0x26, 0x28, 0x00, 0x09, 0x02, 0xe0,
+	};
+	uint8_t p[9 + AV_INPUT_BUFFER_PADDING_SIZE] = { 0, 0, 0, 1, 0x41, 0x9a, 0x20, 0x6a, 0x50 };
+	int pictures = 0;
+	ChiakiFfmpegDecoder decoder = { 0 };
+	munit_assert_int(chiaki_ffmpeg_decoder_init(&decoder, NULL, CHIAKI_CODEC_H264, 60, NULL, NULL,
+			count_pictures, &pictures), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_true(chiaki_ffmpeg_decoder_video_sample_cb(header, 31, 0, false, &decoder));
+	munit_assert_int(pictures, ==, 0);
+	munit_assert_true(chiaki_ffmpeg_decoder_video_sample_cb(idr, 14, 0, false, &decoder));
+	munit_assert_int(pictures, ==, 1);
+	munit_assert_true(chiaki_ffmpeg_decoder_video_sample_cb(p, 9, 0, false, &decoder));
+	munit_assert_int(pictures, ==, 2);
+	chiaki_ffmpeg_decoder_fini(&decoder);
+	return MUNIT_OK;
+}
+
 MunitTest tests_ffmpegdecoder[] = {
+	{
+		"/separate_h264_header",
+		test_separate_h264_header,
+		NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL
+	},
 	{
 		"/pts_from_best_effort",
 		test_pts_from_best_effort,
