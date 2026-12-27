@@ -118,6 +118,8 @@ void StickInput::Reset()
 	touch_hold.Reset();
 	gyro_down = false;
 	touch_down = false;
+	stick_clicks = false;
+	stick_was_down = false;
 	touch_id.reset();
 	last_turn_us.reset();
 }
@@ -192,6 +194,26 @@ ChiakiControllerState StickInput::Apply(const ChiakiControllerState &input, uint
 	};
 	// A tap of the touch button clicks the touchpad, as in the macOS app
 	follow(touch_hold, touch_down, config.touch_button, CHIAKI_CONTROLLER_BUTTON_TOUCHPAD);
+	// Pressing the stick in presses the finger down, as on a touchpad, so a click lands where the finger is
+	if(config.touch_button && config.touch_button != CHIAKI_CONTROLLER_BUTTON_R3)
+	{
+		const bool stick_down = (state.buttons & CHIAKI_CONTROLLER_BUTTON_R3) != 0;
+		// Only a new press: one already down belongs to whatever it was pressed for, such as holding for gyro
+		if(stick_down && !stick_was_down && touch_hold.HoldsStick())
+		{
+			touch_hold.Place();
+			stick_clicks = true;
+		}
+		else if(!stick_down)
+			stick_clicks = false;
+		stick_was_down = stick_down;
+		if(stick_clicks)
+		{
+			state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_R3;
+			if(touch_hold.Steering())
+				state.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+		}
+	}
 	if(config.gyro_mode == StickGyroMode::WhileHeld && config.gyro_button != config.touch_button)
 		follow(gyro_hold, gyro_down, config.gyro_button, config.gyro_button);
 

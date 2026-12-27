@@ -253,7 +253,7 @@ SettingsTab {
         }
         ShortcutRow {
             title: qsTr("Hold for touchpad")
-            detail: qsTr("While held, the right stick moves a finger on the touchpad, and a quick press clicks it. Only on controllers without one, where Back (View) is the touchpad button")
+            detail: qsTr("While held, the right stick moves a finger on the touchpad and pressing the stick in clicks there; a quick press clicks the touchpad. Only on controllers without one, where Back (View) is the touchpad button")
             defaultText: qsTr("Touchpad")
             buttonCount: 1
             setting: "stickTouchButton"

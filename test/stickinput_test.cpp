@@ -152,6 +152,53 @@ class StickInputTest : public QObject
 			QCOMPARE(out.state().buttons, touch_button);
 		}
 
+		void PressingTheStickInClicksWhereTheFingerIs()
+		{
+			constexpr uint32_t r3 = CHIAKI_CONTROLLER_BUTTON_R3;
+			// Without the touch button it is the stick's own click
+			auto plain = Held(StickGyroMode::Off);
+			QCOMPARE(plain.Apply(Input(r3), 0).state().buttons, r3);
+			// One pressed before the touch button stays its own, here holding for gyro
+			auto stick = Held();
+			stick.Apply(Input(r3), 0);
+			stick.Apply(Input(r3 | touch_button), 5 * ms);
+			auto first = stick.Apply(Input(r3 | touch_button, 32767, 0), 8 * ms);
+			QVERIFY(!(first.state().buttons & CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
+			stick.Apply(Input(0), 10 * ms);
+			stick.Apply(Input(0), 15 * ms);
+
+			stick.Apply(Input(touch_button), 20 * ms);
+			auto out = stick.Apply(Input(touch_button, 32767, 0), 30 * ms);
+			QVERIFY(out.state().touches[0].id >= 0);
+			QCOMPARE(out.state().buttons, 0u);
+			out = stick.Apply(Input(touch_button | r3, 32767, 0), 40 * ms);
+			QCOMPARE(out.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
+			QVERIFY(out.state().touches[0].id >= 0);
+			QVERIFY(out.state().touches[0].x > 1500);
+			out = stick.Apply(Input(touch_button, 32767, 0), 50 * ms);
+			QCOMPARE(out.state().buttons, 0u);
+			QVERIFY(out.state().touches[0].id >= 0);
+
+			// Letting go of the touch button first lifts the finger, and the stick's click stays held back until it's let go
+			stick.Apply(Input(touch_button | r3, 32767, 0), 60 * ms);
+			out = stick.Apply(Input(r3), 70 * ms);
+			QCOMPARE(out.state().buttons, 0u);
+			QCOMPARE(out.state().touches[0].id, int8_t(-1));
+			out = stick.Apply(Input(r3), 300 * ms);
+			QCOMPARE(out.state().buttons, 0u);
+			stick.Apply(Input(0), 310 * ms);
+
+			// Without moving the stick, the click is in the middle, and letting go of the touch button is no tap
+			stick.Apply(Input(touch_button), 400 * ms);
+			out = stick.Apply(Input(touch_button | r3), 420 * ms);
+			QCOMPARE(out.state().buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD));
+			QVERIFY(out.state().touches[0].id >= 0);
+			QVERIFY(std::abs(out.state().touches[0].x - 960) < 5);
+			stick.Apply(Input(touch_button), 430 * ms);
+			out = stick.Apply(Input(0), 440 * ms);
+			QCOMPARE(out.state().buttons, 0u);
+		}
+
 		void AHeldTouchpadHalfStaysBesideTheStick()
 		{
 			auto stick = Held();

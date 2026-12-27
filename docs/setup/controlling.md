@@ -456,7 +456,8 @@ Controllers such as Xbox and Nintendo controllers don't have a touchpad, so `chi
 
 - **The touchpad button:** `Back` (`View` on an Xbox controller, `-` on a Nintendo one) is the touchpad button, and the `Share` button of an Xbox Series controller (`Capture` on a Nintendo one) is `Create`. This is only while nothing else is mapped to the touchpad in [the controller's mapping](#controller-mapping). A controller with no `Share` button, such as an Xbox One controller, has no `Create` then: give it a button with `Create` in its mapping if you need it. For the microphone use ++ctrl+m++ or `Microphone` in the stream menu.
 - **A quick press** of the touchpad button clicks the touchpad.
-- **Hold it and move the right stick** to move a finger on the touchpad: the stick's position is where the finger is, and letting go lifts it. Use it to swipe, or to click a part of the touchpad: hold the button, move the stick there, and let go of the stick before the button.
+- **Hold it and move the right stick** to move a finger on the touchpad: the stick's position is where the finger is, and letting go of the button lifts it. Use it to swipe.
+- **Press the right stick in** while holding the button to click the touchpad where the finger is, as pressing down on a touchpad does. Games that tell clicks apart by where they are, such as the two halves or more parts of the touchpad, get the one under the finger. Without moving the stick, it clicks the middle.
 - **Held still for longer,** it holds the touchpad click down.
 
 Change the button with `Hold for touchpad` in Settings->Controllers, or choose `Not Used` there to turn the stick's finger off. To click either half of the touchpad with a button of its own, see [each player's buttons](#each-players-buttons).

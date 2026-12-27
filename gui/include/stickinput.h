@@ -21,6 +21,8 @@ class StickHold
 
 		void Press(bool down, uint64_t now_us);
 		void Stick(float magnitude);
+		// Puts the finger down where the stick is, though it hasn't moved
+		void Place() { if(phase == Phase::Held) phase = Phase::Steering; }
 		// True when what the button does changed by itself
 		bool Tick(uint64_t now_us);
 		void Reset() { phase = Phase::Idle; }
@@ -91,6 +93,9 @@ class StickInput
 		StickHold touch_hold;
 		bool gyro_down = false;
 		bool touch_down = false;
+		// The right stick's click is the touchpad's while the stick is a finger, until it's let go
+		bool stick_clicks = false;
+		bool stick_was_down = false;
 		bool was_turning = false;
 		bool turned = false;
 		std::optional<uint64_t> last_turn_us;
