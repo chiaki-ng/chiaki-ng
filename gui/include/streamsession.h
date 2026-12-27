@@ -268,6 +268,13 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		bool mic_asking = false;
 		bool allow_unmute;
 		int input_block;
+		// What was still held when the menus gave the input back, kept from the console until each is let go
+		struct HeldBack
+		{
+			bool taken = false;
+			uint32_t buttons = 0;
+			bool l2 = false, r2 = false, left = false, right = false;
+		} held_back;
 		// When the menus last gave the input back
 		uint64_t unblocked_at = 0;
 		QString host;
@@ -516,6 +523,7 @@ class StreamSession : public QObject, private libchiaking::media::MediaSink, pri
 		void SendTypedKeys();
 		// What the keyboard and the mouse hold of the controller
 		void ForgetKeys();
+		void HoldBackForMenus(ChiakiControllerState &state);
 		void SetConnectionNotice(const QString &notice);
 		void SetMicProblem(const QString &problem);
 		// Once the console has answered whether it takes the microphone

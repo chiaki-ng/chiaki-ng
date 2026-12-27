@@ -915,6 +915,48 @@ class StreamSessionTest : public QObject
 			QVERIFY(session.ScreenTapsClick());
 		}
 
+		// What closed a menu is kept from the console until it's let go, and only that: one that never reads
+		// released can't keep everything else from it
+		void OnlyWhatWasHeldIsKeptBackAfterAMenu()
+		{
+			Fixture f;
+			f.info.key_map = {{Qt::Key_Z, CHIAKI_CONTROLLER_BUTTON_CROSS}, {Qt::Key_Up, static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP)}};
+			f.link->then([](ScriptedLink &link) { link.connect(); });
+			StreamSession session(f.info);
+			QSignalSpy connected(&session, &StreamSession::ConnectedChanged);
+			session.Start();
+			QVERIFY(connected.wait(wait_ms));
+			session.BlockInput(true);
+			// Stuck down, as a click whose release went elsewhere
+			session.touch_state.state().buttons = CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+			session.touch_state.state().l2 = 0xff;
+			session.BlockInput(false);
+			QCOMPARE(int(session.input_block), 2);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, 0u, wait_ms);
+
+			QKeyEvent down(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier), up(QEvent::KeyRelease, Qt::Key_Z, Qt::NoModifier);
+			QKeyEvent stick(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+			session.HandleKeyboardEvent(&down);
+			session.HandleKeyboardEvent(&stick);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_CROSS), wait_ms);
+			QVERIFY(Last(f, 0).left_y < 0);
+			QCOMPARE(Last(f, 0).l2, uint8_t(0));
+			session.HandleKeyboardEvent(&up);
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, 0u, wait_ms);
+			QCOMPARE(int(session.input_block), 2);
+
+			// Once let go, pressing it again goes through
+			session.touch_state.state().buttons = 0;
+			session.touch_state.state().l2 = 0;
+			session.SendFeedbackState();
+			QCOMPARE(int(session.input_block), 0);
+			session.touch_state.state().buttons = CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+			session.SendFeedbackState();
+			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_TOUCHPAD), wait_ms);
+			session.touch_state.state().buttons = 0;
+			session.SendFeedbackState();
+		}
+
 		// A finger lifted over a menu isn't seen, nor is a mouse button let go of there
 		void FingersAreLetGoOfWhenInputIsBlocked()
 		{

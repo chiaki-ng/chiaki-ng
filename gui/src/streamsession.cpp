@@ -1647,6 +1647,7 @@ void StreamSession::ReleaseTouches()
 void StreamSession::BlockInput(bool block)
 {
 	input_block = block ? 1 : 2;
+	held_back = {};
 	if(block)
 	{
 		ReleaseTypedKeys();
@@ -2213,6 +2214,51 @@ ChiakiControllerState StreamSession::ControllersState()
 	return merged;
 }
 
+void StreamSession::HoldBackForMenus(ChiakiControllerState &state)
+{
+	if(!input_block)
+		return;
+	if(input_block == 1)
+	{
+		state.set_idle();
+		ForgetKeys();
+		return;
+	}
+	// What closed the menu is still held: each part stays from the console until it's let go, on its own, so
+	// one that never reads released keeps back only itself
+	auto &given = state.state();
+	constexpr int stick_rest = 8192;
+	const auto off_rest = [](int16_t x, int16_t y) { return std::abs(x) > stick_rest || std::abs(y) > stick_rest; };
+	if(!held_back.taken)
+	{
+		held_back.taken = true;
+		held_back.buttons = given.buttons;
+		held_back.l2 = given.l2 != 0;
+		held_back.r2 = given.r2 != 0;
+		held_back.left = off_rest(given.left_x, given.left_y);
+		held_back.right = off_rest(given.right_x, given.right_y);
+	}
+	held_back.buttons &= given.buttons;
+	held_back.l2 = held_back.l2 && given.l2 != 0;
+	held_back.r2 = held_back.r2 && given.r2 != 0;
+	held_back.left = held_back.left && off_rest(given.left_x, given.left_y);
+	held_back.right = held_back.right && off_rest(given.right_x, given.right_y);
+	given.buttons &= ~held_back.buttons;
+	if(held_back.l2)
+		given.l2 = 0;
+	if(held_back.r2)
+		given.r2 = 0;
+	if(held_back.left)
+		given.left_x = given.left_y = 0;
+	if(held_back.right)
+		given.right_x = given.right_y = 0;
+	if(!held_back.buttons && !held_back.l2 && !held_back.r2 && !held_back.left && !held_back.right)
+	{
+		input_block = 0;
+		held_back = {};
+	}
+}
+
 void StreamSession::DpadSendFeedbackState()
 {
 	ChiakiControllerState state;
@@ -2232,19 +2278,7 @@ void StreamSession::DpadSendFeedbackState()
 	if(!keyboard_seat)
 		state = state.merged(KeyboardState());
 
-	if(input_block)
-	{
-		// Only unblock input after all buttons were released
-		if(input_block == 2 && !state.state().buttons)
-			input_block = 0;
-		else
-		{
-			state.set_idle();
-			// Another player may hold them already, while player one still holds what closed the menu
-			if(!keyboard_seat || input_block == 1)
-				ForgetKeys();
-		}
-	}
+	HoldBackForMenus(state);
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
 	{
 		if(!dpad_regular_touch_switched)
@@ -2287,19 +2321,7 @@ void StreamSession::SendFeedbackState()
 	if(!keyboard_seat)
 		state = state.merged(KeyboardState());
 
-	if(input_block)
-	{
-		// Only unblock input after all buttons were released
-		if(input_block == 2 && !state.state().buttons)
-			input_block = 0;
-		else
-		{
-			state.set_idle();
-			// Another player may hold them already, while player one still holds what closed the menu
-			if(!keyboard_seat || input_block == 1)
-				ForgetKeys();
-		}
-	}
+	HoldBackForMenus(state);
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.state().buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.state().buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.state().buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.state().buttons & dpad_touch_shortcut4)))
 	{
 		if(!dpad_regular_touch_switched)
