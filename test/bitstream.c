@@ -3,9 +3,73 @@
 #include <munit.h>
 
 #include <chiaki/bitstream.h>
+#include <chiaki/session.h>
 #include <stdio.h>
+#include "test_log.h"
 
 #define ARRAY_SIZE(a) sizeof(a) / sizeof(a[0])
+
+typedef struct
+{
+	uint8_t *header;
+	int headers;
+	int frames;
+} HeaderSamples;
+
+static bool reject_first_header(uint8_t *buf, size_t size, int32_t lost, bool recovered, void *user)
+{
+	HeaderSamples *samples = user;
+	if(buf == samples->header)
+		return ++samples->headers > 1;
+	samples->frames++;
+	return true;
+}
+
+static MunitResult test_retry_video_header(const MunitParameter params[], void *fixture)
+{
+	// SPS/PPS and IDR for a 16x16 black frame encoded with x264.
+	static const uint8_t header[] = {
+		0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x0a, 0xda, 0x7a, 0x10, 0x00, 0x00, 0x03, 0x00, 0x10,
+		0x00, 0x00, 0x07, 0x88, 0xf1, 0x22, 0x6a, 0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x0f, 0xc8,
+	};
+	ChiakiVideoProfile profile = {
+		.width = 16, .height = 16,
+		.header_sz = sizeof(header),
+		.header = calloc(1, sizeof(header) + CHIAKI_VIDEO_BUFFER_PADDING_SIZE),
+	};
+	munit_assert_not_null(profile.header);
+	memcpy(profile.header, header, sizeof(header));
+	HeaderSamples samples = { .header = profile.header };
+	ChiakiSession session = { .log = get_test_log() };
+	session.connect_info.video_profile.codec = CHIAKI_CODEC_H264;
+	chiaki_session_set_video_sample_cb(&session, reject_first_header, &samples);
+	ChiakiVideoReceiver receiver;
+	chiaki_video_receiver_init(&receiver, &session, NULL);
+	chiaki_video_receiver_stream_info(&receiver, &profile, 1);
+
+	// Each video unit starts with a two-byte padding length.
+	uint8_t unit[] = { 0, 0, 0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x3a, 0x26, 0x28, 0x00, 0x09, 0x02, 0xe0 };
+	ChiakiTakionAVPacket packet = {
+		.is_video = true, .units_in_frame_total = 1, .data = unit, .data_size = sizeof(unit),
+	};
+	chiaki_video_receiver_av_packet(&receiver, &packet);
+	munit_assert_int(samples.headers, ==, 1);
+	munit_assert_int(samples.frames, ==, 0);
+	munit_assert_int(receiver.profile_cur, ==, -1);
+
+	packet.frame_index++;
+	chiaki_video_receiver_av_packet(&receiver, &packet);
+	munit_assert_int(samples.headers, ==, 2);
+	munit_assert_int(samples.frames, ==, 1);
+	munit_assert_int(receiver.profile_cur, ==, 0);
+
+	packet.frame_index++;
+	chiaki_video_receiver_av_packet(&receiver, &packet);
+	munit_assert_int(samples.headers, ==, 2);
+	munit_assert_int(samples.frames, ==, 2);
+	chiaki_video_receiver_fini(&receiver);
+	return MUNIT_OK;
+}
 
 static MunitResult test_bitstream_parse_h264(const MunitParameter params[], void *fixture)
 {
@@ -171,6 +235,14 @@ static MunitResult test_bitstream_set_ref_h265(const MunitParameter params[], vo
 }
 
 MunitTest tests_bitstream[] = {
+	{
+		"/retry_video_header",
+		test_retry_video_header,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
 	{
 		"/bitstream_parse_h264",
 		test_bitstream_parse_h264,

@@ -106,6 +106,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 	decoder->codec_context->pkt_timebase = decoder->synthetic_time_base;
 	decoder->codec_context->time_base = decoder->synthetic_time_base;
 
+	// The receiver submits SPS/PPS separately, without a picture in the same packet.
+	if(av_codec == AV_CODEC_ID_H264)
+		decoder->codec_context->flags2 |= AV_CODEC_FLAG2_CHUNKS;
+
 	if(avcodec_open2(decoder->codec_context, decoder->av_codec, NULL) < 0)
 	{
 		CHIAKI_LOGE(log, "Failed to open codec context");

@@ -164,12 +164,17 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 					(unsigned int)video_receiver->profiles_count);
 			return;
 		}
-		video_receiver->profile_cur = packet->adaptive_stream_index;
+		ChiakiVideoProfile *profile = video_receiver->profiles + packet->adaptive_stream_index;
+		if(video_receiver->session->video_sample_cb &&
+				!video_receiver->session->video_sample_cb(profile->header, profile->header_sz, 0, false, video_receiver->session->video_sample_cb_user))
+		{
+			// Leave the profile unchanged so the next packet retries the header.
+			CHIAKI_LOGV(video_receiver->log, "Video callback rejected header for profile %u", (unsigned int)packet->adaptive_stream_index);
+			return;
+		}
 
-		ChiakiVideoProfile *profile = video_receiver->profiles + video_receiver->profile_cur;
+		video_receiver->profile_cur = packet->adaptive_stream_index;
 		CHIAKI_LOGI(video_receiver->log, "Switched to profile %d, resolution: %ux%u", video_receiver->profile_cur, profile->width, profile->height);
-		if(video_receiver->session->video_sample_cb)
-			video_receiver->session->video_sample_cb(profile->header, profile->header_sz, 0, false, video_receiver->session->video_sample_cb_user);
 		if(!chiaki_bitstream_header(&video_receiver->bitstream, profile->header, profile->header_sz))
 			CHIAKI_LOGW(video_receiver->log, "Failed to parse video header");
 	}

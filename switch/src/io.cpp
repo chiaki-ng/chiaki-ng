@@ -867,10 +867,13 @@ bool IO::InitAVCodec(bool is_PS5)
 		// this->codec_context->skip_loop_filter = AVDISCARD_ALL;
 		this->codec_context->flags |= AV_CODEC_FLAG_LOW_DELAY;
 		this->codec_context->flags2 |= AV_CODEC_FLAG2_FAST;
-		// this->codec_context->flags2 |= AV_CODEC_FLAG2_CHUNKS;
 		this->codec_context->thread_type = FF_THREAD_SLICE;
 		this->codec_context->thread_count = 4;
 	}
+
+	// The receiver submits SPS/PPS separately from the first H.264 picture.
+	if(this->codec->id == AV_CODEC_ID_H264)
+		this->codec_context->flags2 |= AV_CODEC_FLAG2_CHUNKS;
 
 	if(avcodec_open2(this->codec_context, this->codec, nullptr) < 0)
 	{
