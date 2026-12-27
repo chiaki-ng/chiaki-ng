@@ -389,6 +389,14 @@ private:
     pl_queue placebo_queue = {};
     std::array<pl_tex, 8> placebo_tex{};
     VkSurfaceKHR surface = VK_NULL_HANDLE;
+#if defined(Q_OS_MACOS)
+    // The CAMetalLayer the surface draws to, and whether the last colour space hint was HDR; the render thread's
+    void *metal_layer = nullptr;
+    int hinted_hdr = -1;
+    // Long enough for the swapchain to have followed the colour space hint
+    static constexpr int layer_dynamic_range_delay_ms = 2000;
+    void SetLayerDynamicRange(bool hdr);
+#endif
     // Whether the surface offered the HDR10 colour space when the swapchain was last made; written on the render thread
     QAtomicInteger<int> surface_offers_hdr10 = 0;
     int vk_decode_queue_index = -1;

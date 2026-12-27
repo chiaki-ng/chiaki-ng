@@ -4985,15 +4985,9 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         vk_exts[0] = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 #endif
 
-        const char *opt_extensions[] = {
-            VK_EXT_HDR_METADATA_EXTENSION_NAME,
-        };
-
         struct pl_vk_inst_params vk_inst_params = {
             .extensions = vk_exts,
             .num_extensions = 2,
-            .opt_extensions = opt_extensions,
-            .num_opt_extensions = 1,
         };
         placebo_vk_inst = pl_vk_inst_create(placebo_log, &vk_inst_params);
         if (!placebo_vk_inst) {
@@ -5029,6 +5023,8 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME,
             VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,
             VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME,
+            // A device extension: as an instance one it was never turned on
+            VK_EXT_HDR_METADATA_EXTENSION_NAME,
         };
 
         struct pl_vulkan_params vulkan_params = {
@@ -5038,7 +5034,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             PL_VULKAN_DEFAULTS
             .extra_queues = VK_QUEUE_VIDEO_DECODE_BIT_KHR,
             .opt_extensions = opt_dev_extensions,
-            .num_opt_extensions = 4,
+            .num_opt_extensions = 5,
         };
         placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
         if (!placebo_vulkan) {
@@ -5995,6 +5991,8 @@ void QmlMainWindow::createSwapchain()
     VkMetalSurfaceCreateInfoEXT surfaceInfo = {};
     surfaceInfo.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
     surfaceInfo.pLayer = reinterpret_cast<CAMetalLayer*>(layer);
+    metal_layer = layer;
+    hinted_hdr = -1;
     err = vk_funcs.vkCreateMetalSurfaceEXT(placebo_vk_inst->instance, &surfaceInfo, nullptr, &surface);
 #elif defined(Q_OS_WIN)
     VkWin32SurfaceCreateInfoKHR surfaceInfo = {};
@@ -7381,6 +7379,13 @@ void QmlMainWindow::render()
         QMutexLocker locker(&placebo_swapchain_mutex);
         pl_swapchain_colorspace_hint(placebo_swapchain, &hint);
     }
+#if defined(Q_OS_MACOS)
+    if (const int hdr = pl_color_transfer_is_hdr(hint.transfer) && surface_offers_hdr10.loadAcquire() == 1 ? 1 : 0;
+        hdr != hinted_hdr) {
+        hinted_hdr = hdr;
+        QMetaObject::invokeMethod(this, [this, hdr] { SetLayerDynamicRange(hdr); }, Qt::QueuedConnection);
+    }
+#endif
     const qint64 render_setup_config_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (render_setup_config_after_us >= render_setup_begin_us) {
         const auto render_schedule_state = snapshotRenderScheduleState();
@@ -7955,3 +7960,29 @@ bool QmlMainWindow::displaySupportsHdr()
     return surface_offers_hdr10.loadAcquire() == 1;
 #endif
 }
+
+#if defined(Q_OS_MACOS)
+// MoltenVK sets the layer's extended dynamic range from the render thread, which has no run loop to commit it: the
+// layer read as wanting it, but the screen stayed at SDR brightness. It is set again here on the main thread, as the
+// macOS app does
+void QmlMainWindow::SetLayerDynamicRange(bool hdr)
+{
+    QTimer::singleShot(layer_dynamic_range_delay_ms, this, [this, hdr] {
+        id layer = reinterpret_cast<id>(metal_layer);
+        if (!layer)
+            return;
+        auto send_set_bool = reinterpret_cast<void(*)(id, SEL, BOOL)>(objc_msgSend);
+        auto send_void = reinterpret_cast<void(*)(id, SEL)>(objc_msgSend);
+        id transaction = reinterpret_cast<id>(objc_getClass("CATransaction"));
+        // Setting the value it already reads as commits nothing, so the other one goes first
+        for (const BOOL value : {hdr ? NO : YES, hdr ? YES : NO}) {
+            send_void(transaction, sel_registerName("begin"));
+            send_set_bool(transaction, sel_registerName("setDisableActions:"), YES);
+            send_set_bool(layer, sel_registerName("setWantsExtendedDynamicRangeContent:"), value);
+            send_void(transaction, sel_registerName("commit"));
+            send_void(transaction, sel_registerName("flush"));
+        }
+        qCInfo(chiakiGui) << "Extended dynamic range of the Metal layer:" << hdr;
+    });
+}
+#endif
