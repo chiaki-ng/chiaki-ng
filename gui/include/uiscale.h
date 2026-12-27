@@ -25,6 +25,9 @@ inline QSize ScaleUi(QQuickWindow *window, QSize size)
 	window->contentItem()->setTransformOrigin(QQuickItem::TopLeft);
 	window->contentItem()->setScale(scale);
 	window->resize(inner);
+	// A window that isn't shown, as the app's offscreen one, gets no resize to pass on to it, and popups are
+	// laid out in it
+	window->contentItem()->setSize(inner);
 	return inner;
 }
 

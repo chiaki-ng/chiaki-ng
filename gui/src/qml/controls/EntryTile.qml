@@ -36,18 +36,9 @@ AbstractButton {
         radius: Theme.radiusMedium
         color: tile.prominent ? Theme.accent : tile.visualFocus ? Theme.controlFocus : tile.hovered ? Theme.controlHover : Theme.control
         border.width: tile.visualFocus ? 2 : 1
-        border.color: tile.visualFocus ? Theme.accent : Theme.edge
+        // One ring, as on the buttons; on the accent colour it is the text's colour
+        border.color: tile.visualFocus ? (tile.prominent ? Theme.text : Theme.accent) : Theme.edge
         opacity: tile.enabled ? 1 : 0.45
-        // Around the tile, so it shows on the accent colour too
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -5
-            visible: tile.visualFocus
-            radius: parent.radius + 5
-            color: "transparent"
-            border.width: 2
-            border.color: tile.prominent ? Theme.text : Theme.accent
-        }
     }
 
     contentItem: Column {

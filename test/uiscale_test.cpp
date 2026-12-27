@@ -40,6 +40,17 @@ class UiScaleTest : public QObject
 			QCOMPARE(ScaleUi(&window, {1280, 800}), QSize(1280, 800));
 			QCOMPARE(window.contentItem()->mapToScene(QPointF(1280, 800)), QPointF(1280, 800));
 		}
+
+		// The app's window is drawn offscreen and never shown, so no resize reaches it; dialogs are laid out in
+		// its content item and were squeezed into its corner
+		void GivesDialogsTheWholeWindow()
+		{
+			QQuickWindow window;
+			ScaleUi(&window, {1512, 863});
+			QCOMPARE(window.contentItem()->size(), QSizeF(1512, 863));
+			ScaleUi(&window, {3840, 2160});
+			QCOMPARE(window.contentItem()->size(), QSizeF(1920, 1080));
+		}
 };
 
 QTEST_MAIN(UiScaleTest)
