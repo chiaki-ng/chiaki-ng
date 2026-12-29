@@ -1,4 +1,4 @@
-chiaki-ng standalone for Linux, Windows and macOS. For iPhone and iPad see [chiaki-ng-swift](https://chiaki-ng.github.io/chiaki-ng/apple/), for the Nintendo Switch [akira](https://chiaki-ng.github.io/chiaki-ng/switch/), and for Android [chiaki-ng-kt](https://chiaki-ng.github.io/chiaki-ng/android/) (coming soon).
+chiaki-ng standalone for Linux, Windows and macOS. For iPhone and iPad see [chiaki-ng for Apple](https://chiaki-ng.github.io/chiaki-ng/apple/), for the Nintendo Switch [akira](https://chiaki-ng.github.io/chiaki-ng/switch/), and for Android [chiaki-ng-kt](https://chiaki-ng.github.io/chiaki-ng/android/) (coming soon).
 
 
 The Windows downloads are signed: free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [Code signing policy](https://chiaki-ng.github.io/chiaki-ng/code-signing-policy/).
@@ -10,7 +10,7 @@ The Windows downloads are signed: free code signing provided by [SignPath.io](ht
 
 ### MacOS
 - macOS 12 (Monterey) or later, on an Intel or Apple Silicon Mac
-- On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](https://chiaki-ng.github.io/chiaki-ng/apple/), whose Mac version is coming soon
+- On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng for Apple](https://chiaki-ng.github.io/chiaki-ng/apple/), whose Mac version is coming soon
 
 ### Linux Flatpak
 - pipewire
