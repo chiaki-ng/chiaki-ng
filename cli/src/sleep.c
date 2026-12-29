@@ -2,13 +2,16 @@
 
 #include <chiaki-cli.h>
 
+#include "registered_host.h"
+
 #include <chiaki/base64.h>
 #include <chiaki/session.h>
 
 #include <argp.h>
 #include <string.h>
 
-static char doc[] = "Connect to a PS4 or PS5 and put it into rest mode.";
+static char doc[] = "Connect to a PS4 or PS5 and put it into rest mode."
+	"\vNICKNAME is the name of a console registered in the GUI. Its keys come from the settings of the GUI and it is searched in the local network if no host is given (macOS only).";
 
 #define ARG_KEY_HOST 'h'
 #define ARG_KEY_REGISTKEY 'r'
@@ -30,6 +33,7 @@ static struct argp_option options[] = {
 
 typedef struct arguments
 {
+	const char *nickname;
 	const char *host;
 	const char *registkey;
 	const char *morning;
@@ -52,7 +56,9 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 			arguments->morning = arg;
 			break;
 		case ARGP_KEY_ARG:
-			argp_usage(state);
+			if(state->arg_num > 0)
+				argp_usage(state);
+			arguments->nickname = arg;
 			break;
 		case ARG_KEY_PS4:
 			arguments->ps5 = false;
@@ -67,7 +73,7 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 	return 0;
 }
 
-static struct argp argp = { options, parse_opt, 0, doc, 0, 0, 0 };
+static struct argp argp = { options, parse_opt, "[NICKNAME]", doc, 0, 0, 0 };
 
 typedef struct sleep_context
 {
@@ -122,12 +128,28 @@ CHIAKI_EXPORT int chiaki_cli_cmd_sleep(ChiakiLog *log, int argc, char *argv[])
 	if(argp_r != 0)
 		return 1;
 
+	RegisteredHost registered;
+	char addr[64];
+	if(arguments.nickname)
+	{
+		if(!registered_host_load(log, arguments.nickname, &registered))
+			return 1;
+		arguments.registkey = registered.regist_key;
+		arguments.ps5 = registered.ps5;
+		if(!arguments.host)
+		{
+			if(!registered_host_find_addr(log, &registered, addr, sizeof(addr)))
+				return 1;
+			arguments.host = addr;
+		}
+	}
+
 	if(!arguments.host)
 	{
 		fprintf(stderr, "No host specified, see --help.\n");
 		return 1;
 	}
-	if(!arguments.registkey || !arguments.morning)
+	if(!arguments.nickname && (!arguments.registkey || !arguments.morning))
 	{
 		fprintf(stderr, "Both registkey and morning are required, see --help.\n");
 		return 1;
@@ -148,12 +170,18 @@ CHIAKI_EXPORT int chiaki_cli_cmd_sleep(ChiakiLog *log, int argc, char *argv[])
 	}
 	memcpy(connect_info.regist_key, arguments.registkey, registkey_len);
 
-	size_t morning_size = sizeof(connect_info.morning);
-	ChiakiErrorCode err = chiaki_base64_decode(arguments.morning, strlen(arguments.morning), connect_info.morning, &morning_size);
-	if(err != CHIAKI_ERR_SUCCESS || morning_size != sizeof(connect_info.morning))
+	ChiakiErrorCode err;
+	if(arguments.nickname)
+		memcpy(connect_info.morning, registered.morning, sizeof(connect_info.morning));
+	else
 	{
-		fprintf(stderr, "Given morning is invalid.\n");
-		return 1;
+		size_t morning_size = sizeof(connect_info.morning);
+		err = chiaki_base64_decode(arguments.morning, strlen(arguments.morning), connect_info.morning, &morning_size);
+		if(err != CHIAKI_ERR_SUCCESS || morning_size != sizeof(connect_info.morning))
+		{
+			fprintf(stderr, "Given morning is invalid.\n");
+			return 1;
+		}
 	}
 
 	err = chiaki_lib_init();

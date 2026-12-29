@@ -2,12 +2,15 @@
 
 #include <chiaki-cli.h>
 
+#include "registered_host.h"
+
 #include <chiaki/discovery.h>
 
 #include <argp.h>
 #include <string.h>
 
-static char doc[] = "Send a PS4 or PS5 wakeup packet.";
+static char doc[] = "Send a PS4 or PS5 wakeup packet."
+	"\vNICKNAME is the name of a console registered in the GUI. Its keys come from the settings of the GUI and it is searched in the local network if no host is given (macOS only).";
 
 #define ARG_KEY_HOST 'h'
 #define ARG_KEY_REGISTKEY 'r'
@@ -24,6 +27,7 @@ static struct argp_option options[] = {
 
 typedef struct arguments
 {
+	const char *nickname;
 	const char *host;
 	const char *registkey;
 	bool ps5;
@@ -42,7 +46,9 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 			arguments->registkey = arg;
 			break;
 		case ARGP_KEY_ARG:
-			argp_usage(state);
+			if(state->arg_num > 0)
+				argp_usage(state);
+			arguments->nickname = arg;
 			break;
 		case ARG_KEY_PS4:
 			arguments->ps5 = false;
@@ -57,7 +63,7 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 	return 0;
 }
 
-static struct argp argp = { options, parse_opt, 0, doc, 0, 0, 0 };
+static struct argp argp = { options, parse_opt, "[NICKNAME]", doc, 0, 0, 0 };
 
 CHIAKI_EXPORT int chiaki_cli_cmd_wakeup(ChiakiLog *log, int argc, char *argv[])
 {
@@ -66,6 +72,22 @@ CHIAKI_EXPORT int chiaki_cli_cmd_wakeup(ChiakiLog *log, int argc, char *argv[])
 	error_t argp_r = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &arguments);
 	if(argp_r != 0)
 		return 1;
+
+	RegisteredHost registered;
+	char addr[64];
+	if(arguments.nickname)
+	{
+		if(!registered_host_load(log, arguments.nickname, &registered))
+			return 1;
+		arguments.registkey = registered.regist_key;
+		arguments.ps5 = registered.ps5;
+		if(!arguments.host)
+		{
+			if(!registered_host_find_addr(log, &registered, addr, sizeof(addr)))
+				return 1;
+			arguments.host = addr;
+		}
+	}
 
 	if(!arguments.host)
 	{
