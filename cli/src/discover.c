@@ -52,9 +52,16 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 
 static struct argp argp = { options, parse_opt, 0, doc, 0, 0, 0 };
 
+typedef struct discover_context
+{
+	ChiakiLog *log;
+	ChiakiBoolPredCond done;
+} DiscoverContext;
+
 static void discovery_cb(ChiakiDiscoveryHost *host, void *user)
 {
-	ChiakiLog *log = user;
+	DiscoverContext *ctx = user;
+	ChiakiLog *log = ctx->log;
 
 	CHIAKI_LOGI(log, "--");
 	CHIAKI_LOGI(log, "Discovered Host:");
@@ -85,6 +92,8 @@ static void discovery_cb(ChiakiDiscoveryHost *host, void *user)
 		CHIAKI_LOGI(log, "Running App Name:                  %s%s", host->running_app_name, (strcmp(host->running_app_name, "Persona 5") == 0 ? " (best game ever)" : ""));
 
 	CHIAKI_LOGI(log, "--");
+
+	chiaki_bool_pred_cond_signal(&ctx->done);
 }
 
 CHIAKI_EXPORT int chiaki_cli_cmd_discover(ChiakiLog *log, int argc, char *argv[])
@@ -164,11 +173,21 @@ CHIAKI_EXPORT int chiaki_cli_cmd_discover(ChiakiLog *log, int argc, char *argv[]
 		goto cleanup_host_addr;
 	}
 
+	DiscoverContext ctx = { 0 };
+	ctx.log = log;
+	err = chiaki_bool_pred_cond_init(&ctx.done);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		CHIAKI_LOGE(log, "Discovery cond init failed");
+		goto cleanup;
+	}
+
 	ChiakiDiscoveryThread thread;
-	err = chiaki_discovery_thread_start_oneshot(&thread, &discovery, discovery_cb, NULL);
+	err = chiaki_discovery_thread_start_oneshot(&thread, &discovery, discovery_cb, &ctx);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(log, "Discovery thread init failed");
+		chiaki_bool_pred_cond_fini(&ctx.done);
 		goto cleanup;
 	}
 	err = chiaki_discovery_send(&discovery, &packet, host_addr, host_addr_len);
@@ -183,14 +202,15 @@ CHIAKI_EXPORT int chiaki_cli_cmd_discover(ChiakiLog *log, int argc, char *argv[]
 	if(err != CHIAKI_ERR_SUCCESS)
 		CHIAKI_LOGE(log, "Failed to send discovery packet for PS5: %s", chiaki_error_string(err));
 	uint64_t timeout_ms=(timeout_sec * 1000);
-	err = chiaki_thread_timedjoin(&thread.thread, NULL, timeout_ms);
+	chiaki_bool_pred_cond_lock(&ctx.done);
+	err = chiaki_bool_pred_cond_timedwait(&ctx.done, timeout_ms);
+	chiaki_bool_pred_cond_unlock(&ctx.done);
+	chiaki_discovery_thread_stop(&thread);
+	chiaki_bool_pred_cond_fini(&ctx.done);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		if(err == CHIAKI_ERR_TIMEOUT)
-		{
 			CHIAKI_LOGE(log, "Discovery request timed out after timeout: %.*f seconds", 1, timeout_sec);
-			chiaki_discovery_thread_stop(&thread);
-		}
 		goto cleanup;
 	}
 	chiaki_discovery_fini(&discovery);
