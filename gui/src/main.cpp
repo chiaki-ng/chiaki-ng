@@ -57,6 +57,7 @@ struct CLICommand
 
 static const QMap<QString, CLICommand> cli_commands = {
 	{ "discover", { chiaki_cli_cmd_discover } },
+	{ "sleep", { chiaki_cli_cmd_sleep } },
 	{ "wakeup", { chiaki_cli_cmd_wakeup } }
 };
 #endif
