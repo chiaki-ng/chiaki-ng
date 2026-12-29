@@ -1,8 +1,8 @@
-# chiaki-ng-swift: chiaki-ng for Apple
+# chiaki-ng for Apple
 
 !!! Abstract "A native app for Apple devices"
 
-    chiaki-ng-swift, chiaki-ng for Apple, is a native app for Mac, iPhone and iPad, built from the ground up in Swift on the [chiaki-ng core](https://github.com/chiaki-ng/chiaki-ng-core){target="_blank" rel="noopener"}, and the first part of chiaki-ng 2.0 to be released. It streams your own PS5 or PS4 to your Apple device at home or over the internet. It is free and open source, and its source code is on [GitHub](https://github.com/chiaki-ng/chiaki-ng-swift){target="_blank" rel="noopener"}.
+    chiaki-ng for Apple is a native app for Mac, iPhone and iPad, built from the ground up in Swift on the [chiaki-ng core](https://github.com/chiaki-ng/chiaki-ng-core){target="_blank" rel="noopener"}, and the first part of chiaki-ng 2.0 to be released. It streams your own PS5 or PS4 to your Apple device at home or over the internet. It is free and open source, and its source code is on [GitHub](https://github.com/chiaki-ng/chiaki-ng-swift){target="_blank" rel="noopener"}.
 
 ## Getting the App
 
@@ -67,9 +67,9 @@ Open the stream menu during a stream to change the picture, colour, sound and mi
 
 ## Getting Help
 
-- **Bug reports and feature requests:** [chiaki-ng-swift issues](https://github.com/chiaki-ng/chiaki-ng-swift/issues){target="_blank" rel="noopener"}
+- **Bug reports and feature requests:** [chiaki-ng for Apple issues](https://github.com/chiaki-ng/chiaki-ng-swift/issues){target="_blank" rel="noopener"}
 - **Questions and community:** [chiaki-ng Discord](https://discord.gg/tAMbRuwXDH){target="_blank" rel="noopener"}
-- **Privacy:** [chiaki-ng-swift privacy policy](privacy.md)
+- **Privacy:** [chiaki-ng for Apple privacy policy](privacy.md)
 
 !!! Note "Not affiliated with Sony"
 

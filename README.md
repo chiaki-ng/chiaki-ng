@@ -12,7 +12,7 @@ This repository is **chiaki-ng standalone**, the chiaki-ng app for Linux (includ
 | App | For | Links |
 |---|---|---|
 | **chiaki-ng standalone** (this repository) | Linux, Steam Deck, Windows, and macOS 12 or later on Intel and Apple Silicon | [Docs](https://chiaki-ng.github.io/chiaki-ng/), [releases](https://github.com/chiaki-ng/chiaki-ng/releases) |
-| **chiaki-ng-swift** | iPhone and iPad; the Mac version is coming soon | [Docs](https://chiaki-ng.github.io/chiaki-ng/apple/), [App Store](https://apps.apple.com/app/chiaki-ng/id6829672217), [source](https://github.com/chiaki-ng/chiaki-ng-swift) |
+| **chiaki-ng for Apple** | iPhone and iPad; the Mac version is coming soon | [Docs](https://chiaki-ng.github.io/chiaki-ng/apple/), [App Store](https://apps.apple.com/app/chiaki-ng/id6829672217), [source](https://github.com/chiaki-ng/chiaki-ng-swift) |
 | **chiaki-ng-kt** | Android | [Coming soon](https://chiaki-ng.github.io/chiaki-ng/android/) |
 | **akira** | Nintendo Switch and Switch 2 | [Docs](https://chiaki-ng.github.io/chiaki-ng/switch/), [Switch](https://github.com/chiaki-ng/akira/releases), [Switch 2](https://github.com/chiaki-ng/akira-ounce/releases) |
 

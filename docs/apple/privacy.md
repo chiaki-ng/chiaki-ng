@@ -1,6 +1,6 @@
-# chiaki-ng-swift Privacy Policy
+# chiaki-ng for Apple Privacy Policy
 
-!!! Note "Copy of the chiaki-ng-swift privacy policy"
+!!! Note "Copy of the chiaki-ng for Apple privacy policy"
 
     This page is a copy of [PRIVACY.md in the chiaki-ng-swift repository](https://github.com/chiaki-ng/chiaki-ng-swift/blob/main/PRIVACY.md){target="_blank" rel="noopener"}, where its history is kept. For chiaki-ng standalone, see [its own privacy policy](../privacy.md).
 

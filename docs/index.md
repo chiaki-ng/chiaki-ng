@@ -13,7 +13,7 @@ Start by visiting the [Setup section](setup/index.md) and following each of the 
 | App | For | Where to get it |
 |---|---|---|
 | **chiaki-ng standalone** (this site) | Linux, Steam Deck, Windows, and macOS 12 or later on Intel and Apple Silicon | [Installation](setup/installation.md) |
-| [**chiaki-ng-swift**](apple/index.md) | iPhone and iPad; the Mac version is coming soon | [App Store](https://apps.apple.com/app/chiaki-ng/id6829672217){target="_blank" rel="noopener"} |
+| [**chiaki-ng for Apple**](apple/index.md) | iPhone and iPad; the Mac version is coming soon | [App Store](https://apps.apple.com/app/chiaki-ng/id6829672217){target="_blank" rel="noopener"} |
 | [**chiaki-ng-kt**](android/index.md) | Android | Coming soon |
 | [**akira**](switch/index.md) | Nintendo Switch and Switch 2 | [GitHub](https://github.com/chiaki-ng/akira/releases){target="_blank" rel="noopener"} |
 
@@ -43,7 +43,7 @@ Visit [chiaki-ng standalone releases](updates/releases.md) for instructions on u
 
 !!! Question "Where is chiaki-ng standalone available?"
 
-    There is a flatpak on flathub for Linux (https://flathub.org/apps/io.github.streetpea.Chiaki4deck){target="_blank" rel="noopener"} as well as packages for Linux, Windows, and macOS 12 (Monterey) or later on Intel and Apple Silicon on the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"}. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](apple/index.md), whose Mac version is coming soon. See the [Installation section](setup/installation.md){target="_blank" rel="noopener"} to get started.
+    There is a flatpak on flathub for Linux (https://flathub.org/apps/io.github.streetpea.Chiaki4deck){target="_blank" rel="noopener"} as well as packages for Linux, Windows, and macOS 12 (Monterey) or later on Intel and Apple Silicon on the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"}. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng for Apple](apple/index.md), whose Mac version is coming soon. See the [Installation section](setup/installation.md){target="_blank" rel="noopener"} to get started.
     
 For users that want to build from source, I have also provided the updated source code on the accompanying GitHub repo (the link to the GitHub is on the top right [top left menu on mobile] of the site banner you see if you scroll to the top of any page). Instructions for this are in the [DIY section](diy/buildit.md){target="_blank" rel="noopener"}. As it stands, a lot of the documentation applies to the general Chiaki flatpak in addition to the `chiaki-ng` flatpak, but instructions are specifically tailored to `chiaki-ng` and the updates included therein. To use this documentation with the Chiaki flatpak replace `io.github.streetpea.Chiaki4deck` with `re.chiaki.Chiaki` where applicable and note that the features listed in the [Updates section](updates/done.md){target="_blank" rel="noopener"} will not work with that version (they only work with `chiaki-ng` until the main `Chiaki` flatpak gets an update.)
 

@@ -19,7 +19,8 @@ SettingsTab {
             width: about.width - 110 - about.spacing
             spacing: 4
             Text {
-                text: "chiaki-ng"
+                // Beside chiaki-ng for Apple, the Swift app
+                text: "chiaki-ng standalone"
                 font.pixelSize: Theme.fontHeadline
                 font.weight: Font.DemiBold
                 color: Theme.text

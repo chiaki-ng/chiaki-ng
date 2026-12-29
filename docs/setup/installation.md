@@ -43,7 +43,7 @@
 
 === "MacOS via Brew"
 
-    Requires macOS 12 (Monterey) or later, on an Intel or Apple Silicon Mac. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](../apple/index.md), whose Mac version is coming soon.
+    Requires macOS 12 (Monterey) or later, on an Intel or Apple Silicon Mac. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng for Apple](../apple/index.md), whose Mac version is coming soon.
 
     1. Install with the following command in the terminal
 
@@ -53,7 +53,7 @@
 
 === "MacOS/Windows/Linux Appimage Package"
 
-    1. Download the appopriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](../apple/index.md), whose Mac version is coming soon)
+    1. Download the appopriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng for Apple](../apple/index.md), whose Mac version is coming soon)
 
 ## Running a Weekly Test Build on Windows
 

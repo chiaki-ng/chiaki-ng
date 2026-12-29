@@ -2,7 +2,7 @@
 
 Effective 25 December 2026.
 
-chiaki-ng is an independent, unofficial, open-source Remote Play client for PlayStation consoles. It is not affiliated with or endorsed by Sony Interactive Entertainment. This policy covers chiaki-ng standalone on Windows, Linux and macOS. The Apple app, chiaki-ng-swift, has [its own privacy policy](https://github.com/chiaki-ng/chiaki-ng-swift/blob/main/PRIVACY.md){target="_blank" rel="noopener"}.
+chiaki-ng is an independent, unofficial, open-source Remote Play client for PlayStation consoles. It is not affiliated with or endorsed by Sony Interactive Entertainment. This policy covers chiaki-ng standalone on Windows, Linux and macOS. chiaki-ng for Apple has [its own privacy policy](https://github.com/chiaki-ng/chiaki-ng-swift/blob/main/PRIVACY.md){target="_blank" rel="noopener"}.
 
 ## The Short Version
 

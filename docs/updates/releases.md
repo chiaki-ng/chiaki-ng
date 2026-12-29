@@ -76,12 +76,13 @@ In order to update your already installed `chiaki-ng` to the newest version, eit
 
 === "Windows/MacOS/Linux Appimage"
 
-     Download the appropriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng-swift](../apple/index.md), whose Mac version is coming soon)
+     Download the appropriate package from the [releases page](https://github.com/chiaki-ng/chiaki-ng/releases){target="_blank" rel="noopener"} on GitHub (for macOS, use the `-macos_universal` package, which runs on both Intel and Apple Silicon Macs with macOS 12 (Monterey) or later. On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng for Apple](../apple/index.md), whose Mac version is coming soon)
 
 ## Releases (Newest First)
 
 ### 2.0.0-beta
 
+- This app is now called chiaki-ng standalone, to tell it apart from chiaki-ng for Apple, the new app for iPhone, iPad and Mac
 - Add a new console library with your games, trophies and invitations, and continue your last game on a PS5 right from its card
 - Sign in to PlayStation with a QR code, which also registers your consoles for you
 - Add several PlayStation accounts and change between them on the account page, each with its own consoles, games, trophies and invitations; profiles still keep separate settings
