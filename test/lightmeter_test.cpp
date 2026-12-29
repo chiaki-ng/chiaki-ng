@@ -209,6 +209,33 @@ class LightMeterTest : public QObject
 			meter.Destroy(gpu);
 		}
 
+		void ContentPeakRisesOnlyForWhatLasts()
+		{
+			using namespace std::chrono_literals;
+			ContentPeak peak;
+			QCOMPARE(peak.Nits(), ContentPeak::assumed_nits);
+			std::chrono::steady_clock::time_point now{1s};
+			const auto run = [&](double nits, std::chrono::milliseconds length) {
+				for(const auto end = now + length; now < end; now += 16ms)
+					peak.Note(nits, now);
+			};
+			// One bright moment among dim frames
+			run(400, 1s);
+			run(4000, 300ms);
+			run(400, 3s);
+			QCOMPARE(peak.Nits(), ContentPeak::assumed_nits);
+			QVERIFY(!peak.Measured());
+			// Something that lasts
+			run(1600, 3s);
+			QCOMPARE(peak.Nits(), 1600.0);
+			QVERIFY(peak.Measured());
+			// It never falls while the stream lasts
+			run(300, 5s);
+			QCOMPARE(peak.Nits(), 1600.0);
+			peak.Reset();
+			QCOMPARE(peak.Nits(), ContentPeak::assumed_nits);
+		}
+
 		void MeasuringLeavesThePictureAlone()
 		{
 			LightMeter meter;

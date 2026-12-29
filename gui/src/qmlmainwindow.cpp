@@ -2181,6 +2181,8 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex,
         av_frame_free(&frame);
         return false;
     }
+    if (q)
+        q->FillContentPeak(out_frame);
     return true;
 }
 
@@ -6847,6 +6849,8 @@ void QmlMainWindow::render()
                 direct_frame = {};
                 if (backend && backend->zeroCopy())
                     backend->disableZeroCopy();
+            } else {
+                FillContentPeak(&direct_frame);
             }
             av_frame_free(&incoming);
         }
@@ -7379,16 +7383,22 @@ void QmlMainWindow::render()
         QMutexLocker locker(&placebo_swapchain_mutex);
         pl_swapchain_colorspace_hint(placebo_swapchain, &hint);
     }
-#if defined(Q_OS_MACOS)
-    if (const int hdr = pl_color_transfer_is_hdr(hint.transfer) && surface_offers_hdr10.loadAcquire() == 1 ? 1 : 0;
-        hdr != hinted_hdr) {
-        hinted_hdr = hdr;
-        if (hdr) {
-            // Zero means the stream carries no such value and libplacebo assumes one
-            const pl_hdr_metadata sent = hint_frame ? hint_frame->color.hdr : pl_hdr_metadata{};
+    if (hint_frame && hint_frame->color.transfer == PL_COLOR_TRC_PQ && hint_frame->color.hdr.max_luma != logged_peak) {
+        const pl_hdr_metadata &sent = hint_frame->color.hdr;
+        logged_peak = sent.max_luma;
+        if (stream_states_peak.load(std::memory_order_relaxed))
             qCInfo(chiakiGui).nospace() << "HDR metadata in the stream: mastering " << sent.min_luma << "-" << sent.max_luma
                 << " nits, MaxCLL " << sent.max_cll << ", MaxFALL " << sent.max_fall;
-        }
+        else
+            qCInfo(chiakiGui).nospace() << "The stream carries no HDR metadata, so it is tone mapped for a peak of "
+                << sent.max_luma << " nits, " << (content_peak.Measured() ? "as measured" : "as assumed");
+    }
+#if defined(Q_OS_MACOS)
+    // A new peak gives the layer new HDR metadata from this thread too
+    if (const int hdr = pl_color_transfer_is_hdr(hint.transfer) && surface_offers_hdr10.loadAcquire() == 1 ? 1 : 0;
+        hdr != hinted_hdr || (hdr && hint.hdr.max_luma != hinted_peak)) {
+        hinted_hdr = hdr;
+        hinted_peak = hdr ? hint.hdr.max_luma : 0;
         QMetaObject::invokeMethod(this, [this, hdr] { SetLayerDynamicRange(hdr); }, Qt::QueuedConnection);
     }
 #endif
@@ -7596,10 +7606,18 @@ void QmlMainWindow::render()
     if (light_reset.fetchAndStoreRelaxed(0)) {
         light_meter.Reset();
         light_shown = 0;
+        content_peak.Reset();
+        content_peak_measurements = 0;
+        content_peak_nits.store(ContentPeak::assumed_nits, std::memory_order_relaxed);
+        logged_peak = -1;
     }
     LightMeter::Request light;
     light.analysis = static_cast<PictureAnalysis>(picture_analysis.loadRelaxed());
-    light.measure = light.analysis != PictureAnalysis::Off || measure_light.loadRelaxed();
+    const bool shows_light = light.analysis != PictureAnalysis::Off || measure_light.loadRelaxed();
+    // An HDR stream that states no peak is always measured, for the peak it is tone mapped for
+    const bool measures_peak = stream_active && hint_frame && hint_frame->color.transfer == PL_COLOR_TRC_PQ
+        && !stream_states_peak.load(std::memory_order_relaxed);
+    light.measure = shows_light || measures_peak;
     if (light.analysis != PictureAnalysis::Off && pl_rect_w(target_frame.crop) && pl_rect_h(target_frame.crop)) {
         // The pointer is in the window, and the picture may be letterboxed or zoomed in it
         const float x = marker_x.load(std::memory_order_relaxed) * swapchain_size.width();
@@ -7609,8 +7627,15 @@ void QmlMainWindow::render()
     }
     const struct pl_hook *light_hook = light_meter.Hook(placeboGpu(), light);
     const LightLevels &light_levels = light_meter.Levels();
+    if (light_levels.measurements != content_peak_measurements) {
+        content_peak_measurements = light_levels.measurements;
+        if (measures_peak && light_levels.hdr) {
+            content_peak.Note(light_levels.peak, std::chrono::steady_clock::now());
+            content_peak_nits.store(static_cast<float>(content_peak.Nits()), std::memory_order_relaxed);
+        }
+    }
     const qint64 light_now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-    if (light.measure && light_levels.measurements != light_shown && light_now_us - light_shown_us >= 250000) {
+    if (shows_light && light_levels.measurements != light_shown && light_now_us - light_shown_us >= 250000) {
         light_shown = light_levels.measurements;
         light_shown_us = light_now_us;
         QMetaObject::invokeMethod(this, [this, levels = light_levels] { showLightLevels(levels); }, Qt::QueuedConnection);
@@ -7965,6 +7990,17 @@ bool QmlMainWindow::displaySupportsHdr()
     // creates the swapchain
     return surface_offers_hdr10.loadAcquire() == 1;
 #endif
+}
+
+// libplacebo takes 10000 nits for an HDR stream that states no peak, which tone maps the picture far too dark
+void QmlMainWindow::FillContentPeak(pl_frame *frame)
+{
+    if (frame->color.transfer != PL_COLOR_TRC_PQ)
+        return;
+    const bool stated = frame->color.hdr.max_luma > 0 || frame->color.hdr.max_cll > 0;
+    stream_states_peak.store(stated, std::memory_order_relaxed);
+    if (!stated)
+        frame->color.hdr.max_luma = content_peak_nits.load(std::memory_order_relaxed);
 }
 
 #if defined(Q_OS_MACOS)

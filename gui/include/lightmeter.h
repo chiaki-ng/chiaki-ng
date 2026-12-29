@@ -5,6 +5,7 @@
 
 #include <libplacebo/shaders/custom.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -37,6 +38,43 @@ struct LightLevels
 
 	// An HDR stream whose bright areas all stop at SDR white, as when the console isn't in HDR itself
 	bool SdrBrightness() const { return hdr && seconds >= 20 && most_above_percent < 0.05 && most_near_white_percent >= 1; }
+};
+
+// The peak an HDR stream without HDR metadata is tone mapped for, as the macOS app does. libplacebo would take
+// 10000 nits, which dims a picture made for much less. A common peak is assumed and raised to the brightest level
+// that lasts about two seconds; it only rises while the stream lasts, so the picture doesn't pump.
+class ContentPeak
+{
+	public:
+		static constexpr double assumed_nits = 1000;
+		static constexpr std::chrono::milliseconds span{500};
+		static constexpr size_t spans = 4;
+
+		void Note(double peak_nits, std::chrono::steady_clock::time_point now)
+		{
+			if(span_start == std::chrono::steady_clock::time_point{})
+				span_start = now;
+			else if(now - span_start >= span)
+			{
+				recent[count++ % spans] = span_top;
+				span_start = now;
+				span_top = 0;
+				// Each of the last spans reached it, so one bright frame doesn't count
+				if(count >= spans)
+					measured = std::max(measured, *std::min_element(recent.begin(), recent.end()));
+			}
+			span_top = std::max(span_top, peak_nits);
+		}
+		double Nits() const { return std::max(assumed_nits, measured); }
+		bool Measured() const { return measured > assumed_nits; }
+		void Reset() { *this = {}; }
+
+	private:
+		std::chrono::steady_clock::time_point span_start;
+		double span_top = 0;
+		std::array<double, spans> recent = {};
+		size_t count = 0;
+		double measured = 0;
 };
 
 // Measures the stream's brightness on the GPU as libplacebo renders it. Belongs to the render thread.

@@ -172,6 +172,8 @@ public:
     void setStreamWindowAdjustable(bool adjustable) { is_stream_window_adjustable = adjustable; }
 
     QmlBackend *getBackend();
+    // Gives a mapped HDR frame without HDR metadata the peak it is tone mapped for
+    void FillContentPeak(pl_frame *frame);
 
     VideoPreset videoPreset() const;
     void setVideoPreset(VideoPreset mode);
@@ -393,6 +395,7 @@ private:
     // The CAMetalLayer the surface draws to, and whether the last colour space hint was HDR; the render thread's
     void *metal_layer = nullptr;
     int hinted_hdr = -1;
+    float hinted_peak = 0;
     // Long enough for the swapchain to have followed the colour space hint
     static constexpr int layer_dynamic_range_delay_ms = 2000;
     void SetLayerDynamicRange(bool hdr);
@@ -475,6 +478,12 @@ private:
     bool marker_follows_pointer = false;
     // The render thread's
     LightMeter light_meter;
+    ContentPeak content_peak;
+    uint64_t content_peak_measurements = 0;
+    float logged_peak = -1;
+    // Written by the render thread, read where frames are mapped
+    std::atomic<float> content_peak_nits = ContentPeak::assumed_nits;
+    std::atomic<bool> stream_states_peak = false;
     uint64_t light_shown = 0;
     qint64 light_shown_us = 0;
     bool measures_brightness = false;
