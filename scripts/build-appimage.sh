@@ -25,6 +25,9 @@ scripts/build-ffmpeg.sh appimage
 scripts/build-sdl3.sh appimage
 scripts/build-libplacebo.sh appimage
 scripts/build-hidapi.sh appimage
+# The image's OpenSSL may be older than the core needs; the libraries that use it and the app link this one statically
+INSTALL_PREFIX=/opt/openssl scripts/build-openssl.sh appimage
+export OPENSSL_ROOT_DIR=/opt/openssl OPENSSL_USE_STATIC_LIBS=ON
 scripts/build-libdatachannel.sh appimage
 
 # The core needs GCC 16, which the builder image doesn't have. The libraries above keep the image's own compiler, as
@@ -51,6 +54,8 @@ qt-cmake \
 	-DCHIAKI_ENABLE_GUI=ON \
 	-DCHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER=ON \
 	-DCMAKE_INSTALL_PREFIX=/usr \
+	-DOPENSSL_ROOT_DIR=/opt/openssl \
+	-DOPENSSL_USE_STATIC_LIBS=ON \
 	..
 cd ..
 
