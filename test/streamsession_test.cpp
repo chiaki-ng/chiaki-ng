@@ -938,8 +938,8 @@ class StreamSessionTest : public QObject
 			QKeyEvent stick(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
 			session.HandleKeyboardEvent(&down);
 			session.HandleKeyboardEvent(&stick);
-			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, uint32_t(CHIAKI_CONTROLLER_BUTTON_CROSS), wait_ms);
-			QVERIFY(Last(f, 0).left_y < 0);
+			// Each key sends a state of its own: the cross can arrive before the stick does
+			QTRY_VERIFY_WITH_TIMEOUT(Last(f, 0).buttons == CHIAKI_CONTROLLER_BUTTON_CROSS && Last(f, 0).left_y < 0, wait_ms);
 			QCOMPARE(Last(f, 0).l2, uint8_t(0));
 			session.HandleKeyboardEvent(&up);
 			QTRY_COMPARE_WITH_TIMEOUT(Last(f, 0).buttons, 0u, wait_ms);
