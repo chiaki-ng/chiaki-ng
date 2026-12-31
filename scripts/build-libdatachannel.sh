@@ -92,5 +92,8 @@ build libsrtp -DENABLE_OPENSSL=ON -DLIBSRTP_TEST_APPS=OFF -DENABLE_WARNINGS_AS_E
 build usrsctp -Dsctp_build_programs=OFF -Dsctp_build_shared_lib=OFF -Dsctp_inet=OFF -Dsctp_inet6=OFF \
 	-Dsctp_werror=OFF -Dsctp_debug=OFF
 build plog -DPLOG_BUILD_SAMPLES=OFF -DPLOG_INSTALL=ON
+# libdatachannel finds libjuice with a module of its own, which leaves out that it is static; on Windows its
+# header then asks for it from a DLL
+case "$(uname -s)" in (MINGW*|MSYS*|CYGWIN*) export CFLAGS="${CFLAGS:-} -DJUICE_STATIC" CXXFLAGS="${CXXFLAGS:-} -DJUICE_STATIC" ;; esac
 build libdatachannel -DUSE_SYSTEM_SRTP=ON -DUSE_SYSTEM_JUICE=ON -DUSE_SYSTEM_USRSCTP=ON -DUSE_SYSTEM_PLOG=ON \
 	-DNO_WEBSOCKET=ON -DNO_EXAMPLES=ON -DNO_TESTS=ON
