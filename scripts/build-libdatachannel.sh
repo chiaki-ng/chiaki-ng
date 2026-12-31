@@ -8,10 +8,10 @@
 #   CMAKE_GENERATOR      default Ninja
 #   CMAKE_TOOLCHAIN_FILE and the rest that CMake reads from the environment work too
 #
-# Both patches are needed: PlayStation's voice server only answers connection checks that carry a network info
-# attribute, and it signs with SHA-1. chiaki-ng's CMake leaves voice chat out when it finds a libdatachannel
-# without them, see doc/party-voice.md. scripts/flatpak/libdatachannel.yaml builds the same for the Flatpak: change
-# both together.
+# The first two patches are needed: PlayStation's voice server only answers connection checks that carry a network
+# info attribute, and it signs with SHA-1. chiaki-ng's CMake leaves voice chat out when it finds a libdatachannel
+# without them, see doc/party-voice.md. The third includes <algorithm> where libc++ 23 no longer brings it in.
+# scripts/flatpak/libdatachannel.yaml builds the same for the Flatpak: change both together.
 
 set -xe
 
@@ -85,6 +85,7 @@ source_of libdatachannel 22a66aebebd8dae561d8e5181da96f2fcc203e067c5b2186c07b39a
 	https://github.com/paullouisageneau/libdatachannel/archive/refs/tags/v$DATACHANNEL_VER.tar.gz
 apply libjuice libjuice-goog-network-info.patch src/stun.c 0xC057
 apply libdatachannel libdatachannel-sha1-dtls-signatures.patch include/rtc/configuration.hpp allowSha1DtlsSignatures
+apply libdatachannel libdatachannel-include-algorithm.patch src/configuration.cpp '<algorithm>'
 
 build libjuice -DNO_TESTS=ON -DNO_SERVER=ON -DUSE_NETTLE=OFF
 build libsrtp -DENABLE_OPENSSL=ON -DLIBSRTP_TEST_APPS=OFF -DENABLE_WARNINGS_AS_ERRORS=OFF

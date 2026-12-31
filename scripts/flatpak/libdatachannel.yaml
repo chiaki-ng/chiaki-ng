@@ -99,3 +99,5 @@ modules:
         sha256: 22a66aebebd8dae561d8e5181da96f2fcc203e067c5b2186c07b39af913464c0
       - type: patch
         path: libdatachannel-sha1-dtls-signatures.patch
+      - type: patch
+        path: libdatachannel-include-algorithm.patch
