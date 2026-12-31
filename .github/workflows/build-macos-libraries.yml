@@ -9,6 +9,8 @@ name: Build the macOS libraries
 on:
   workflow_dispatch:
   push:
+    # Not tags, whose runs would build them again beside the branch's
+    branches: ['**']
     paths:
       - scripts/macos/build-deps.sh
       - scripts/macos/deps-key.sh
