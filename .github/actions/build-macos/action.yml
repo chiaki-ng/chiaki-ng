@@ -1,6 +1,14 @@
 name: Build the universal chiaki-ng for macOS
 description: Builds chiaki-ng.app, unsigned, for Apple Silicon and Intel from the checked out sources, on an arm64 runner
 
+inputs:
+  require-published:
+    description: Fail unless the libraries are published for the build files as they are (see scripts/macos/publish-deps.sh), instead of building them, which takes hours
+    default: 'false'
+  app:
+    description: Build the app too, not only the libraries
+    default: 'true'
+
 runs:
   using: composite
   steps:
@@ -13,13 +21,38 @@ runs:
     - name: Install the build tools
       shell: bash
       run: |
-        for tool in cmake ninja meson nasm; do
+        for tool in cmake ninja meson nasm zstd; do
           command -v "$tool" > /dev/null || brew install "$tool"
         done
         command -v pkg-config > /dev/null || brew install pkgconf
 
+    - name: Name the libraries
+      id: key
+      shell: bash
+      run: |
+        key="$(scripts/macos/deps-key.sh)"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+        echo "prefix=${key%-*}-" >> "$GITHUB_OUTPUT"
+
+    # Built by the workflow Build the macOS libraries
+    - name: Get the published libraries
+      id: published
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if scripts/macos/get-deps.sh macos-deps; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        elif [ "${{ inputs.require-published }}" = true ]; then
+          echo "::error::The macOS libraries aren't published for these build files: run the workflow Build the macOS libraries on this branch first"
+          exit 1
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Get the libraries built before
       id: libraries
+      if: steps.published.outputs.found != 'true'
       uses: actions/cache/restore@v6
       with:
         path: |
@@ -27,12 +60,13 @@ runs:
           !macos-deps/dl
           !macos-deps/src
           !macos-deps/log
-        key: macos-universal-deps-xcode16.4-${{ hashFiles('scripts/macos/build-deps.sh', 'scripts/macos/libcxx-abi-test.sh', 'scripts/macos/libcxx-abi-test/*', 'scripts/build-sdl3.sh', 'scripts/flatpak/sdl3-*.patch', 'scripts/build-libdatachannel.sh', 'scripts/flatpak/libjuice-*.patch', 'scripts/flatpak/libdatachannel-*.patch') }}
+        key: ${{ steps.key.outputs.key }}
         # The script builds again only what has changed since
-        restore-keys: macos-universal-deps-xcode16.4-
+        restore-keys: ${{ steps.key.outputs.prefix }}
 
     # A first build of everything for both processors may not fit in a job's six hours. It stops starting
-    # libraries after three, and what it built is kept: running the job again goes on from there
+    # libraries after three, and what it built is kept: running the job again goes on from there. With
+    # published libraries it only checks that they are all there
     - name: Build the libraries
       id: build
       shell: bash
@@ -40,7 +74,7 @@ runs:
 
     # Before the app is built, so that they are kept if that fails, and kept apart when unfinished
     - name: Keep the libraries
-      if: always() && steps.libraries.outputs.cache-hit != 'true'
+      if: always() && steps.published.outputs.found == 'false' && steps.libraries.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: |
@@ -51,6 +85,7 @@ runs:
         key: ${{ steps.build.outcome == 'success' && steps.libraries.outputs.cache-primary-key || format('{0}-unfinished-{1}-{2}', steps.libraries.outputs.cache-primary-key, github.run_id, github.run_attempt) }}
 
     - name: Build chiaki-ng
+      if: inputs.app == 'true'
       shell: bash
       run: |
         scripts/macos/build-universal.sh macos-deps build-macos

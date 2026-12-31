@@ -1,0 +1,56 @@
+name: Build the macOS libraries
+
+# The libraries of the macOS app take hours to build for both processors, longer than a release should
+# wait, and some of their downloads are taken down as newer versions come out. This builds them once for
+# the build files as they are and publishes them, with copies of the downloads, in the macos-libraries
+# pre-release, where the macOS jobs get them. Run it on the branch whose build files changed. A first build
+# may stop after three hours: run it again and it goes on from there. A push that changes the build files
+# starts it too, as a manual run is only offered for workflows on the default branch.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/macos/build-deps.sh
+      - scripts/macos/deps-key.sh
+      - scripts/macos/publish-deps.sh
+      - scripts/macos/libcxx-abi-test.sh
+      - scripts/macos/libcxx-abi-test/**
+      - scripts/build-sdl3.sh
+      - scripts/flatpak/sdl3-*.patch
+      - scripts/build-libdatachannel.sh
+      - scripts/flatpak/libjuice-*.patch
+      - scripts/flatpak/libdatachannel-*.patch
+      - .github/actions/build-macos/action.yml
+      - .github/workflows/build-macos-libraries.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-libraries-${{ github.ref }}
+
+jobs:
+  build-macos-libraries:
+    name: Build the macOS libraries
+    # Forks get them from here
+    if: github.repository == 'chiaki-ng/chiaki-ng'
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/build-macos
+        with:
+          app: 'false'
+
+      # What was downloaded is kept even when the libraries aren't finished
+      - name: Publish the downloads
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '[ ! -d macos-deps/dl ] || scripts/macos/publish-deps.sh macos-deps --downloads'
+
+      - name: Publish the libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/macos/publish-deps.sh macos-deps

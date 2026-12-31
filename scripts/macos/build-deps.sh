@@ -5,6 +5,8 @@
 # usage: macos/build-deps.sh <folder>
 #   MACOS_TARGET  the oldest macOS (default 12.0)
 #   JOBS          parallel jobs (default: the processors, at most 8)
+#   DEPS_MIRROR   where copies of the downloads are when the originals are gone (default the
+#                 macos-libraries release of chiaki-ng)
 #   DEPS_STOP_AT  a time in seconds since 1970 after which no library is started, so that a CI job ends
 #                 before its limit with what it has built kept
 #   WEBENGINE=1   adds Qt WebEngine, which is 500 MB. On a Mac the app signs in with a QR code or the
@@ -20,6 +22,7 @@ mkdir -p "$1"
 DEPS="$(cd "$1" && pwd)"
 SCRIPTS="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${MACOS_TARGET:-12.0}"
+DEPS_MIRROR="${DEPS_MIRROR:-https://github.com/chiaki-ng/chiaki-ng/releases/download/macos-libraries}"
 WEBENGINE="${WEBENGINE:-0}"
 cpus="$(sysctl -n hw.ncpu)"
 JOBS="${JOBS:-$((cpus < 8 ? cpus : 8))}"
@@ -58,10 +61,13 @@ fi
 echo "$TARGET" > "$DEPS/target"
 
 # fetch <file> <sha256> <url>
+# Qt and others take old versions down, so a copy of each is kept with the published libraries, see
+# publish-deps.sh: it is fetched from there when the original is gone, and must have the same checksum
 fetch() {
 	local file="$DEPS/dl/$1"
 	if [ ! -f "$file" ] || ! echo "$2  $file" | shasum -a 256 -c --status; then
-		curl -fsSL --retry 5 --retry-all-errors -o "$file.part" "$3"
+		curl -fsSL --retry 5 --retry-all-errors -o "$file.part" "$3" ||
+			curl -fsSL --retry 5 --retry-all-errors -o "$file.part" "$DEPS_MIRROR/$1"
 		if ! echo "$2  $file.part" | shasum -a 256 -c --status; then
 			echo "$1 does not have the checksum this script names: $(shasum -a 256 "$file.part")" >&2
 			exit 1
