@@ -1,5 +1,3 @@
-diff --git a/src/configuration.cpp b/src/configuration.cpp
-index fe28aef..74e185b 100644
 --- a/src/configuration.cpp
 +++ b/src/configuration.cpp
 @@ -7,6 +7,7 @@
@@ -10,8 +8,6 @@ index fe28aef..74e185b 100644
  
  #include "impl/utils.hpp"
  
-diff --git a/src/impl/init.cpp b/src/impl/init.cpp
-index 1bc6aab..d7002ef 100644
 --- a/src/impl/init.cpp
 +++ b/src/impl/init.cpp
 @@ -7,6 +7,7 @@
@@ -22,8 +18,6 @@ index 1bc6aab..d7002ef 100644
  #include "certificate.hpp"
  #include "dtlstransport.hpp"
  #include "icetransport.hpp"
-diff --git a/src/impl/tcptransport.cpp b/src/impl/tcptransport.cpp
-index c88a71d..3cfc7e8 100644
 --- a/src/impl/tcptransport.cpp
 +++ b/src/impl/tcptransport.cpp
 @@ -7,6 +7,7 @@
@@ -34,8 +28,6 @@ index c88a71d..3cfc7e8 100644
  #include "internals.hpp"
  #include "threadpool.hpp"
  
-diff --git a/src/message.cpp b/src/message.cpp
-index 0ce3256..2881207 100644
 --- a/src/message.cpp
 +++ b/src/message.cpp
 @@ -7,6 +7,7 @@
@@ -46,8 +38,6 @@ index 0ce3256..2881207 100644
  
  namespace rtc {
  
-diff --git a/src/pacinghandler.cpp b/src/pacinghandler.cpp
-index 3960ccd..519e67f 100644
 --- a/src/pacinghandler.cpp
 +++ b/src/pacinghandler.cpp
 @@ -11,6 +11,7 @@
@@ -58,8 +48,6 @@ index 3960ccd..519e67f 100644
  
  #include "impl/internals.hpp"
  #include "impl/threadpool.hpp"
-diff --git a/src/rtp.cpp b/src/rtp.cpp
-index d69e399..42fd36e 100644
 --- a/src/rtp.cpp
 +++ b/src/rtp.cpp
 @@ -9,6 +9,7 @@
