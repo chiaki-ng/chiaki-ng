@@ -31,13 +31,16 @@ runs:
         # The script builds again only what has changed since
         restore-keys: macos-universal-deps-xcode16.4-
 
+    # A first build of everything for both processors may not fit in a job's six hours. It stops starting
+    # libraries after three, and what it built is kept: running the job again goes on from there
     - name: Build the libraries
+      id: build
       shell: bash
-      run: scripts/macos/build-deps.sh macos-deps
+      run: DEPS_STOP_AT=$(( $(date +%s) + 3 * 60 * 60 )) scripts/macos/build-deps.sh macos-deps
 
-    # Before the app is built, so that they are kept if that fails
+    # Before the app is built, so that they are kept if that fails, and kept apart when unfinished
     - name: Keep the libraries
-      if: steps.libraries.outputs.cache-hit != 'true'
+      if: always() && steps.libraries.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: |
@@ -45,7 +48,7 @@ runs:
           !macos-deps/dl
           !macos-deps/src
           !macos-deps/log
-        key: ${{ steps.libraries.outputs.cache-primary-key }}
+        key: ${{ steps.build.outcome == 'success' && steps.libraries.outputs.cache-primary-key || format('{0}-unfinished-{1}-{2}', steps.libraries.outputs.cache-primary-key, github.run_id, github.run_attempt) }}
 
     - name: Build chiaki-ng
       shell: bash

@@ -5,6 +5,8 @@
 # usage: macos/build-deps.sh <folder>
 #   MACOS_TARGET  the oldest macOS (default 12.0)
 #   JOBS          parallel jobs (default: the processors, at most 8)
+#   DEPS_STOP_AT  a time in seconds since 1970 after which no library is started, so that a CI job ends
+#                 before its limit with what it has built kept
 #   WEBENGINE=1   adds Qt WebEngine, which is 500 MB. On a Mac the app signs in with a QR code or the
 #                 user's own browser and never opens it
 #
@@ -405,6 +407,10 @@ run() {
 		[ "$name" != libdatachannel ] || cat "$SCRIPTS/build-libdatachannel.sh" "$SCRIPTS"/flatpak/lib{juice,datachannel}-*.patch) | shasum -a 256)"
 	if [ "$(cat "$stamp" 2> /dev/null)" = "$key" ]; then
 		return
+	fi
+	if [ -n "${DEPS_STOP_AT:-}" ] && [ "$(date +%s)" -ge "$DEPS_STOP_AT" ]; then
+		echo "Out of time before $name ($arch): what is built is kept, and running this again goes on from here" >&2
+		exit 3
 	fi
 	rm -f "$stamp"
 	REBUILT=1
