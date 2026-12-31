@@ -32,6 +32,7 @@ chiaki_test(chiaki-lightmeter-test lightmeter_test.cpp ../gui/src/lightmeter.cpp
 target_link_libraries(chiaki-lightmeter-test PkgConfig::LIBPLACEBO)
 chiaki_test(chiaki-qrprovider-test qrprovider_test.cpp ../gui/src/qmlqrprovider.cpp)
 target_link_libraries(chiaki-qrprovider-test Qt::Gui Qt::Quick qrcodegen)
+set_tests_properties(chiaki-qrprovider-test PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 chiaki_test(chiaki-uiscale-test uiscale_test.cpp)
 target_link_libraries(chiaki-uiscale-test Qt::Gui Qt::Quick)
 set_tests_properties(chiaki-uiscale-test PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
