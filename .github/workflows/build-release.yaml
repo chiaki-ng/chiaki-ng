@@ -154,6 +154,10 @@ jobs:
     # repository admin can create those); the build job above never sees it. Signing is off until
     # the SIGNPATH_ORGANIZATION_ID variable is set (see .signpath/README.md).
     environment: release
+    env:
+      # Variables, or secrets of the release environment
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID || secrets.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_SIGNING_POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY || secrets.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
     permissions:
       contents: write
       actions: read
@@ -162,14 +166,14 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Sign the files
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
           project-slug: chiaki-ng
           # A test policy while SignPath's test certificate is in use, then release-signing
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY }}
           artifact-configuration-slug: app-files
           github-artifact-id: ${{ needs.build-windows_x64-msys2.outputs.unsigned-artifact-id }}
           wait-for-completion: true
@@ -177,7 +181,7 @@ jobs:
           output-artifact-directory: chiaki-ng-Win
 
       - name: Get the unsigned files
-        if: vars.SIGNPATH_ORGANIZATION_ID == ''
+        if: env.SIGNPATH_ORGANIZATION_ID == ''
         uses: actions/download-artifact@v8
         with:
           name: chiaki-ng-win_x64-unsigned
@@ -207,7 +211,7 @@ jobs:
 
       - name: Hand the unsigned installer to SignPath
         id: unsigned-installer
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         uses: actions/upload-artifact@v7
         with:
           name: chiaki-ng-win_x64-unsigned-installer
@@ -216,14 +220,14 @@ jobs:
           retention-days: 1
 
       - name: Sign the installer
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
           project-slug: chiaki-ng
           # A test policy while SignPath's test certificate is in use, then release-signing
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY }}
           artifact-configuration-slug: installer
           github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
           wait-for-completion: true
@@ -231,7 +235,7 @@ jobs:
           output-artifact-directory: installer-signed
 
       - name: Use the signed installer
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         shell: pwsh
         run: Copy-Item -Force installer-signed/chiaki-ng-win_x64-MSYS2-installer.exe chiaki-ng-win_x64-MSYS2-installer.exe
 
@@ -362,6 +366,10 @@ jobs:
     # repository admin can create those); the build job above never sees it. Signing is off until
     # the SIGNPATH_ORGANIZATION_ID variable is set (see .signpath/README.md).
     environment: release
+    env:
+      # Variables, or secrets of the release environment
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID || secrets.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_SIGNING_POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY || secrets.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
     permissions:
       contents: write
       actions: read
@@ -370,14 +378,14 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Sign the files
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
           project-slug: chiaki-ng
           # A test policy while SignPath's test certificate is in use, then release-signing
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY }}
           artifact-configuration-slug: app-files
           github-artifact-id: ${{ needs.build-windows_arm64-msys2.outputs.unsigned-artifact-id }}
           wait-for-completion: true
@@ -385,7 +393,7 @@ jobs:
           output-artifact-directory: chiaki-ng-Win
 
       - name: Get the unsigned files
-        if: vars.SIGNPATH_ORGANIZATION_ID == ''
+        if: env.SIGNPATH_ORGANIZATION_ID == ''
         uses: actions/download-artifact@v8
         with:
           name: chiaki-ng-win_arm64-unsigned
@@ -415,7 +423,7 @@ jobs:
 
       - name: Hand the unsigned installer to SignPath
         id: unsigned-installer
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         uses: actions/upload-artifact@v7
         with:
           name: chiaki-ng-win_arm64-unsigned-installer
@@ -424,14 +432,14 @@ jobs:
           retention-days: 1
 
       - name: Sign the installer
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
           project-slug: chiaki-ng
           # A test policy while SignPath's test certificate is in use, then release-signing
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY }}
           artifact-configuration-slug: installer
           github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
           wait-for-completion: true
@@ -439,7 +447,7 @@ jobs:
           output-artifact-directory: installer-signed
 
       - name: Use the signed installer
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: env.SIGNPATH_ORGANIZATION_ID != ''
         shell: pwsh
         run: Copy-Item -Force installer-signed/chiaki-ng-win_arm64-MSYS2-installer.exe chiaki-ng-win_arm64-MSYS2-installer.exe
 

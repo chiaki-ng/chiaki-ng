@@ -8,10 +8,10 @@ only serves `v*` tags, signs them, builds the zip and installer, and uploads the
 
 Signing is off until the repository has:
 
-- the variable `SIGNPATH_ORGANIZATION_ID`, which turns the signing steps on
+- `SIGNPATH_ORGANIZATION_ID`, a variable or a secret of the `release` environment, which turns the signing steps on
 - the secret `SIGNPATH_API_TOKEN` in the `release` environment, for a SignPath user that may submit
   signing requests
-- optionally the variable `SIGNPATH_SIGNING_POLICY`, the signing policy to use; without it the jobs use
+- optionally `SIGNPATH_SIGNING_POLICY`, a variable or a secret of the environment: the signing policy to use; without it the jobs use
   `release-signing`. Set it to the test policy while SignPath's self-signed test certificate is in use,
   then remove it once the production certificate is imported
 
