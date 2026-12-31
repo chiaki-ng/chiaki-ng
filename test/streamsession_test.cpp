@@ -1532,7 +1532,7 @@ class StreamSessionTest : public QObject
 			Fixture f;
 			QVERIFY(f.core->PsnUser() == nullptr);
 
-			f.settings->SignedIn({.id = 9, .token = "access", .token_expiry = QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetTimeFormat()),
+			f.settings->SignedIn({.id = 9, .token = "access", .token_expiry = QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetExpiryFormat()),
 				.refresh_token = "refresh"});
 			QTRY_VERIFY_WITH_TIMEOUT(f.core->PsnUser() != nullptr, wait_ms);
 			QCOMPARE(f.core->PsnUser()->account_id().value(), 9u);
@@ -1950,7 +1950,7 @@ class StreamSessionTest : public QObject
 
 		static SavedAccount Account(const Fixture &f, quint64 id, const QString &name)
 		{
-			return {id, name, name + "-token", QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetTimeFormat()), name + "-refresh",
+			return {id, name, name + "-token", QDateTime::currentDateTime().addSecs(3600).toString(f.settings->GetExpiryFormat()), name + "-refresh",
 				name + "-device", name + "-app", QDateTime::currentMSecsSinceEpoch() + 3600000, name + "-app-refresh"};
 		}
 

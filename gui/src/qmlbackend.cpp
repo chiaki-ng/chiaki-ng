@@ -1724,7 +1724,7 @@ void QmlBackend::autoRegister()
         emit error(tr("Not Signed In"), tr("Sign in to PlayStation to register consoles through it."));
         return;
     }
-    QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetTimeFormat());
+    QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetExpiryFormat());
     // give 1 minute buffer
     QDateTime now = QDateTime::currentDateTime().addSecs(60);
     if(now.secsTo(expiry) < 1)
@@ -1934,7 +1934,7 @@ bool QmlBackend::connectTo(DisplayServer server, bool over_internet, const Launc
             emit error(tr("Couldn't start the stream"), tr("Sign in to PlayStation to play over the internet."));
             return false;
         }
-        QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetTimeFormat());
+        QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetExpiryFormat());
         // give 1 minute buffer
         QDateTime now = QDateTime::currentDateTime().addSecs(60);
         if(now.secsTo(expiry) < 1)
@@ -3795,7 +3795,7 @@ void QmlBackend::refreshPsnToken()
         emit psnHostsRefreshed(false, 0);
         return;
     }
-    QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetTimeFormat());
+    QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetExpiryFormat());
     // give 1 minute buffer
     QDateTime now = QDateTime::currentDateTime().addSecs(60);
     if (now >= expiry)

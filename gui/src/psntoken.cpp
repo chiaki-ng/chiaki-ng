@@ -54,7 +54,7 @@ void PSNToken::handleAccessTokenResponse(const QString& url, const QJsonDocument
             return false;
         held.token = access_token;
         held.refresh_token = refresh_token;
-        held.token_expiry = expiry.toString(settings->GetTimeFormat());
+        held.token_expiry = expiry.toString(settings->GetExpiryFormat());
         return true;
     });
     if (!saved && (current.isEmpty() || current == asked_with)) {

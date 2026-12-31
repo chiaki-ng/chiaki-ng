@@ -627,7 +627,8 @@ class Settings : public QObject
 		qint64 GetPsnAppTokenExpiry() const { return accounts->Current().app_token_expiry; }
 		QString GetPsnAppRefreshToken() const { return accounts->Current().app_refresh_token; }
 
-		QString GetTimeFormat() const     { return time_format; }
+		// Not GetTimeFormat, which windows.h turns into GetTimeFormatW
+		QString GetExpiryFormat() const   { return time_format; }
 		void ClearKeyMapping();
 
 #if CHIAKI_GUI_ENABLE_SPEEX

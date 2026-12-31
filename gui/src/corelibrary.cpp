@@ -191,8 +191,8 @@ class SettingsRecords final : public CoreRecords
 			}
 			OnSettingsThread([settings = settings, sign_in_run = sign_in_run, base, sign_in, signs_in, run] {
 				const auto merged = [&](const SavedAccount &current) {
-					const SavedAccount before = current.HasSignIn() ? SavedOf(base, settings->GetTimeFormat()) : SavedAccount();
-					return MergedSignIn(before, SavedOf(sign_in, settings->GetTimeFormat()), current);
+					const SavedAccount before = current.HasSignIn() ? SavedOf(base, settings->GetExpiryFormat()) : SavedAccount();
+					return MergedSignIn(before, SavedOf(sign_in, settings->GetExpiryFormat()), current);
 				};
 				bool saved = false;
 				if(!signs_in)
@@ -259,7 +259,7 @@ class SettingsRecords final : public CoreRecords
 	private:
 		StoredSignIn StoredOf(const SavedAccount &account) const
 		{
-			const QDateTime expiry = QDateTime::fromString(account.token_expiry, settings->GetTimeFormat());
+			const QDateTime expiry = QDateTime::fromString(account.token_expiry, settings->GetExpiryFormat());
 			return {account.id, account.name.isEmpty() ? unnamed_user_name : account.name, account.token, expiry.isValid() ? expiry.toMSecsSinceEpoch() : 0,
 				account.refresh_token, account.device_id, account.app_token, account.app_token_expiry, account.app_refresh_token};
 		}

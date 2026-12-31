@@ -34,7 +34,7 @@ void PSNAccountID::handleAccessTokenResponse(const QString& url, const QJsonDocu
     QDateTime currentTime = QDateTime::currentDateTime();
     auto secondsLeft = object.value("expires_in").toInt();
     QDateTime expiry = currentTime.addSecs(secondsLeft);
-    access_token_expiry = expiry.toString(settings->GetTimeFormat());
+    access_token_expiry = expiry.toString(settings->GetExpiryFormat());
 
     QString accountInfoUrl = QString("%1/%2").arg(PSNAuth::TOKEN_URL).arg(access_token);
     JsonRequester* requester = new JsonRequester(this);
