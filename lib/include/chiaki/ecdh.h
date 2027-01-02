@@ -31,8 +31,7 @@ typedef struct chiaki_ecdh_t
 	// deterministic random bit generator
 	mbedtls_ctr_drbg_context drbg;
 #else
-	struct ec_group_st *group;
-	struct ec_key_st *key_local;
+	struct evp_pkey_st *key_local;
 #endif
 } ChiakiECDH;
 
