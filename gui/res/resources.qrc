@@ -5,6 +5,7 @@
     <file>discover-24px.svg</file>
     <file>discover-off-24px.svg</file>
     <file>chiaking.svg</file>
+    <file alias="chiaking-beta.svg">../beta/chiaking.svg</file>
     <file>chiaking-logo.svg</file>
     <file>chiaking-logo-white.svg</file>
     <file>chiaki.svg</file>

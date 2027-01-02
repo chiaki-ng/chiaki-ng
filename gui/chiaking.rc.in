@@ -37,4 +37,4 @@ BEGIN
         VALUE "Translation", 0x809, 1200
     END
 END
-IDI_ICON1 ICON DISCARDABLE "chiaking.ico"
+IDI_ICON1 ICON DISCARDABLE "@CHIAKI_ICON_DIR@/chiaking.ico"

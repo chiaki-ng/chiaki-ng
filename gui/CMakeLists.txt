@@ -172,8 +172,15 @@ set(SOURCE_FILES
 	)
 set(RESOURCE_FILES "")
 
+# A version with a tag, such as 2.0.0-beta, has the icons with the BETA badge
+if(CHIAKI_VERSION_TAG)
+	set(CHIAKI_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/beta")
+else()
+	set(CHIAKI_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 if(APPLE)
-	list(APPEND RESOURCE_FILES "chiaking.icns")
+	list(APPEND RESOURCE_FILES "${CHIAKI_ICON_DIR}/chiaking.icns")
 	if(CHIAKI_PARTY_VOICE)
 		list(APPEND RESOURCE_FILES "${CMAKE_SOURCE_DIR}/LICENSES/party-voice-libraries.txt")
 	endif()
@@ -223,6 +230,9 @@ add_custom_target(chiaki-buildinfo
 add_dependencies(chiaki chiaki-buildinfo)
 target_include_directories(chiaki PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/buildinfo")
 target_compile_features(chiaki PRIVATE cxx_std_23)
+if(CHIAKI_VERSION_TAG)
+	target_compile_definitions(chiaki PRIVATE CHIAKI_BETA_ICON)
+endif()
 
 # Draws the sign-in QR code
 add_library(qrcodegen STATIC "${CMAKE_CURRENT_SOURCE_DIR}/../third-party/qrcodegen/qrcodegen.cpp")
@@ -295,8 +305,12 @@ install(FILES chiaking.desktop DESTINATION share/applications)
 if(CHIAKI_PARTY_VOICE)
 	install(FILES "${CMAKE_SOURCE_DIR}/LICENSES/party-voice-libraries.txt" DESTINATION share/licenses/chiaki-ng)
 endif()
-install(FILES chiaking.png DESTINATION share/icons/hicolor/512x512/apps)
-install(FILES res/chiaking.svg DESTINATION share/icons/hicolor/scalable/apps)
+install(FILES "${CHIAKI_ICON_DIR}/chiaking.png" DESTINATION share/icons/hicolor/512x512/apps)
+if(CHIAKI_VERSION_TAG)
+	install(FILES "${CHIAKI_ICON_DIR}/chiaking.svg" DESTINATION share/icons/hicolor/scalable/apps)
+else()
+	install(FILES res/chiaking.svg DESTINATION share/icons/hicolor/scalable/apps)
+endif()
 install(FILES io.github.streetpea.Chiaki4deck.appdata.xml DESTINATION share/metainfo)
 
 add_subdirectory(translations)

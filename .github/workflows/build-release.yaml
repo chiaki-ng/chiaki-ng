@@ -16,6 +16,17 @@ jobs:
     - uses: actions/checkout@v7
       with:
         ref: ${{ github.ref }}
+    - name: Check the tag against the version
+      # The BETA icon follows CMakeLists.txt, and the pre-release and its announcement follow the tag: a tag with
+      # a hyphen goes with a version tag such as beta, and one without goes with none; a -rc tag goes with either
+      run: |
+        version_tag=$(sed -n 's/^set(CHIAKI_VERSION_TAG "\(.*\)")$/\1/p' CMakeLists.txt)
+        case "$GITHUB_REF_NAME" in
+          # A release candidate tests the build of either
+          *-rc*) ;;
+          *-*) [ -n "$version_tag" ] || { echo "::error::$GITHUB_REF_NAME is a pre-release tag, but CMakeLists.txt sets no CHIAKI_VERSION_TAG, so the apps would have the final icon"; exit 1; } ;;
+          *) [ -z "$version_tag" ] || { echo "::error::$GITHUB_REF_NAME is a final release tag, but CMakeLists.txt sets CHIAKI_VERSION_TAG \"$version_tag\", so the apps would have the BETA icon"; exit 1; } ;;
+        esac
     - name: generate release notes
       working-directory: ${{ github.workspace }}
       run: |

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a2530"/>
+      <stop offset="1" stop-color="#0e131a"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="23" fill="#b9d10f"/>
+  <rect x="16" y="16" width="96" height="96" rx="19" fill="url(#tile)"/>
+  <g transform="translate(6.1 9.2) scale(0.92)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
+      <path d="M44 41 L57.5 62.5 H30.5 Z" stroke="#c3d921"/>
+      <path d="M33.5 73.5 L54.5 94.5 M54.5 73.5 L33.5 94.5" stroke="#c3d921" stroke-width="7"/>
+      <rect x="72" y="73" width="22" height="22" rx="1" stroke="#c3d921"/>
+      <path d="M36.5 33.6 A10.6 10.6 0 0 1 51.5 33.6 M30.5 27.4 A19.2 19.2 0 0 1 57.5 27.4" stroke="#ffffff" stroke-width="4"/>
+    </g>
+    <circle cx="83" cy="49" r="16" fill="#ffffff"/>
+    <path d="M76 42 h4.6 v14 h-4.6 Z M85.4 42 h4.6 v14 h-4.6 Z" fill="#0e131a"/>
+  </g>
+  <g>
+    <rect x="39.2" y="103.6" width="49.6" height="20.8" rx="10.4" fill="#0e131a"/>
+    <rect x="41" y="105.4" width="46" height="17.2" rx="8.6" fill="#aec70a"/>
+    <text x="64" y="118.1" text-anchor="middle" font-family="-apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+          font-size="11.6" font-weight="900" letter-spacing="0.75" fill="#0e131a">BETA</text>
+  </g>
+</svg>

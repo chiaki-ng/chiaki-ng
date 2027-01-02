@@ -133,7 +133,11 @@ int real_main(int argc, char *argv[])
 
 	// macOS shows the bundle's own icon
 #ifndef Q_OS_MACOS
+#ifdef CHIAKI_BETA_ICON
+	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking-beta.svg"));
+#else
 	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking.svg"));
+#endif
 #endif
 
 	LogHistory::CaptureMessages();

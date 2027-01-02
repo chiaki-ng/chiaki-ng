@@ -40,7 +40,12 @@ LicenseFile=..\LICENSES\AGPL-3.0-only-OpenSSL.txt
 PrivilegesRequiredOverridesAllowed=dialog
 OutputBaseFilename=chiaki-ng-windows-installer
 OutputDir=..
+; A version with a tag, such as 2.0.0-beta, has the icon with the BETA badge
+#if Pos("-", GetStringFileInfo(MyAppPath + "\" + MyAppExeName, "ProductVersion")) > 0
+SetupIconFile=..\gui\beta\chiaking.ico
+#else
 SetupIconFile=..\gui\chiaking.ico
+#endif
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
