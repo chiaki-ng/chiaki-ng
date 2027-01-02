@@ -551,6 +551,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	err = chiaki_session_init(&session, &chiaki_connect_info, GetChiakiLog());
 	if(err != CHIAKI_ERR_SUCCESS)
 		throw ChiakiException("Chiaki Session Init failed: " + QString::fromLocal8Bit(chiaki_error_string(err)));
+	memcpy(session.expected_server_mac, connect_info.expected_server_mac.GetMAC(), sizeof(session.expected_server_mac));
 	ChiakiCtrlDisplaySink display_sink;
 	display_sink.user = this;
 	display_sink.cantdisplay_cb = CantDisplayCb;
@@ -2748,8 +2749,6 @@ ChiakiErrorCode StreamSession::InitiatePsnConnection(QString psn_token)
 ChiakiErrorCode StreamSession::ConnectPsnConnection(QString duid, bool ps5)
 {
 	ChiakiLog *log = GetChiakiLog();
-	if(ps5)
-		CHIAKI_LOGI(log, "Duid: %s", duid.toUtf8().constData());
 	size_t duid_len = duid.size();
 	size_t duid_bytes_len = duid_len / 2;
 	size_t duid_bytes_lenr = duid_bytes_len;

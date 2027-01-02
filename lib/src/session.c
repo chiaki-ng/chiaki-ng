@@ -454,7 +454,8 @@ static void *session_thread_func(void *arg)
 		if(!session->rudp)
 		{
 			CHIAKI_LOGE(session->log, "Initializing rudp failed");
-			CHECK_STOP(quit);
+			session->quit_reason = CHIAKI_QUIT_REASON_PSN_REGIST_FAILED;
+			QUIT(quit);
 		}
 	}
 	// PSN Connection
@@ -477,6 +478,18 @@ static void *session_thread_func(void *arg)
 		chiaki_regist_stop(&regist);
 		chiaki_regist_fini(&regist);
 		CHECK_STOP(quit);
+		static const uint8_t unset_mac[6] = { 0 };
+		if(memcmp(session->expected_server_mac, unset_mac, sizeof(unset_mac)) != 0)
+		{
+			if(!session->psn_regist_succeeded ||
+				memcmp(session->expected_server_mac, session->psn_server_mac, sizeof(session->psn_server_mac)) != 0)
+			{
+				CHIAKI_LOGE(session->log, "PSN console identity mismatch, refusing to stream");
+				session->quit_reason = CHIAKI_QUIT_REASON_PSN_REGIST_FAILED;
+				QUIT(quit);
+			}
+			CHIAKI_LOGI(session->log, "PS5 registration verified");
+		}
 	}
 	if(session->auto_regist)
 	{
@@ -1108,7 +1121,8 @@ static void regist_cb(ChiakiRegistEvent *event, void *user)
 	switch(event->type)
 	{
 		case CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS:
-			CHIAKI_LOGI(session->log, "%s successfully registered for Remote Play", event->registered_host->server_nickname);
+			memcpy(session->psn_server_mac, event->registered_host->server_mac, sizeof(session->psn_server_mac));
+			CHIAKI_LOGI(session->log, "Console successfully registered for Remote Play");
 			if(session->auto_regist)
 			{
 				ChiakiEvent event_auto_regist = { 0 };

@@ -154,10 +154,11 @@ PsnHost::PsnHost()
 	ps5 = false;
 }
 
-PsnHost::PsnHost(const QString &duid, const QString &name, bool ps5)
+PsnHost::PsnHost(const QString &duid, const QString &name, bool ps5, HostMAC expected_mac)
 	: duid(duid),
 	name(name),
-	ps5(ps5)
+	ps5(ps5),
+	expected_mac(expected_mac)
 {
 }
 

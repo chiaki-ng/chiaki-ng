@@ -116,10 +116,12 @@ class PsnHost
 	    QString duid;
 		QString name;
 		bool ps5;
+		HostMAC expected_mac;
 
 	public:
 		PsnHost();
-		PsnHost(const QString &duid, const QString &name, bool ps5);
+		PsnHost(const QString &duid, const QString &name, bool ps5, HostMAC expected_mac = {});
+		HostMAC GetExpectedMAC() const { return expected_mac; }
 
 		QString GetDuid() const          { return duid; }
 		QString GetName() const          { return name; }

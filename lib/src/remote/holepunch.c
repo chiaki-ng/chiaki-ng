@@ -464,6 +464,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
     ChiakiHolepunchDeviceInfo **devices, size_t *device_count,
     ChiakiLog *log)
 {
+    *devices = NULL;
+    *device_count = 0;
     CURL *curl = curl_easy_init();
     if(!curl)
     {
@@ -525,7 +527,6 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
             long http_code = 0;
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
             CHIAKI_LOGE(log, "chiaki_holepunch_list_devices: Fetching device list from %s failed with HTTP code %ld", url, http_code);
-            CHIAKI_LOGV(log, "Response Body: %.*s.", (int)response_data.size, response_data.data);
             err = CHIAKI_ERR_HTTP_NONOK;
         } else {
             CHIAKI_LOGE(log, "chiaki_holepunch_list_devices: Fetching device list from %s failed with CURL error %s", url, curl_easy_strerror(res));
@@ -546,6 +547,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
     if(!tok)
     {
         CHIAKI_LOGE(log, "Couldn't create new json tokener");
+        err = CHIAKI_ERR_MEMORY;
         goto cleanup;
     }
     json_object *json = json_tokener_parse_ex(tok, response_data.data, response_data.size);
@@ -569,19 +571,19 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
         goto cleanup_json;
     }
     CHIAKI_LOGV(log, console_type == CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 ? "PS5 devices: ": "PS4 devices: ");
-    const char *json_str = json_object_to_json_string_ext(clients, JSON_C_TO_STRING_PRETTY);
-    CHIAKI_LOGV(log, "chiaki_holepunch_list_devices: retrieved devices \n%s", json_str);
     size_t num_clients = json_object_array_length(clients);
-    *devices = malloc(sizeof(ChiakiHolepunchDeviceInfo) * num_clients);
+    if (num_clients == 0)
+        goto cleanup_json;
+    *devices = calloc(num_clients, sizeof(**devices));
     if(!(*devices))
     {
         CHIAKI_LOGE(log, "chiaki_holepunch_list_devices: Memory could not be allocated for %zu devices", num_clients);
-        return CHIAKI_ERR_MEMORY;
+        err = CHIAKI_ERR_MEMORY;
+        goto cleanup_json;
     }
-    *device_count = num_clients;
     for (size_t i = 0; i < num_clients; i++)
     {
-        ChiakiHolepunchDeviceInfo device;
+        ChiakiHolepunchDeviceInfo device = { 0 };
         device.type = console_type;
 
         json_object *client = json_object_array_get_idx(clients, i);
@@ -597,12 +599,20 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
             err = CHIAKI_ERR_UNKNOWN;
             goto cleanup_devices;
         }
-        err = hex_to_bytes(json_object_get_string(duid), device.device_uid, sizeof(device.device_uid));
+        const char *uid = json_object_get_string(duid);
+        if (json_object_get_string_len(duid) != sizeof(device.device_uid) * 2 ||
+            strspn(uid, "0123456789abcdefABCDEF") != sizeof(device.device_uid) * 2)
+        {
+            CHIAKI_LOGE(log, "Invalid PSN device identifier");
+            err = CHIAKI_ERR_INVALID_DATA;
+            goto cleanup_devices;
+        }
+        err = hex_to_bytes(uid, device.device_uid, sizeof(device.device_uid));
         if(err != CHIAKI_ERR_SUCCESS)
         {
             CHIAKI_LOGE(log, "chiaki_holepunch_list_devices: Could not convert duid to bytes");
             err = CHIAKI_ERR_UNKNOWN;
-            goto cleanup_json;
+            goto cleanup_devices;
         }
 
         json_object *device_json;
@@ -654,9 +664,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
             err = CHIAKI_ERR_UNKNOWN;
             goto cleanup_devices;
         }
-        strncpy(device.device_name, json_object_get_string(device_name), sizeof(device.device_name));
+        strncpy(device.device_name, json_object_get_string(device_name), sizeof(device.device_name) - 1);
         (*devices)[i] = device;
     }
+    *device_count = num_clients;
 
 cleanup_devices:
 if (err != CHIAKI_ERR_SUCCESS)

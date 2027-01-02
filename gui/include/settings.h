@@ -425,6 +425,9 @@ class Settings : public QObject
 		int GetPortGuessSocketCount() const;
 		void SetPortGuessSocketCount(int count);
 
+		QByteArray GetVerifiedPsnPair() const { return settings.value("settings/verified_psn_pair").toByteArray(); }
+		void SetVerifiedPsnPair(const QByteArray &pair) { settings.setValue("settings/verified_psn_pair", pair); }
+
 		QString GetPsnAuthToken() const;
 		void SetPsnAuthToken(QString auth_token);
 

@@ -265,6 +265,8 @@ typedef struct chiaki_session_t
 	bool ctrl_first_heartbeat_received;
 	bool login_pin_entered;
 	bool psn_regist_succeeded;
+	uint8_t psn_server_mac[6]; // Returned by the authenticated PSN registration exchange
+	uint8_t expected_server_mac[6]; // Optional identity check before starting a stream
 	bool stream_connection_switch_received;
 	uint8_t *login_pin;
 	size_t login_pin_size;

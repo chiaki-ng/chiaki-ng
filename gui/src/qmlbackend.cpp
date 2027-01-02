@@ -5,6 +5,7 @@
 #include "controllermanager.h"
 #include "psnaccountid.h"
 #include "psntoken.h"
+#include "psnhostmatch.h"
 #include "systemdinhibit.h"
 #include "chiaki/remote/holepunch.h"
 #ifdef Q_OS_MACOS
@@ -307,7 +308,6 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(&psn_connection_thread, &QThread::finished, worker, &QObject::deleteLater);
     connect(this, &QmlBackend::psnConnect, worker, &PsnConnectionWorker::ConnectPsnConnection);
     connect(worker, &PsnConnectionWorker::resultReady, this, &QmlBackend::checkPsnConnection);
-    connect(&psn_hosts_watcher, &QFutureWatcher<void>::finished, [this]{ this->updating_psn_hosts = false; });
     psn_connection_thread.start();
 
     setConnectState(PsnConnectState::NotStarted);
@@ -358,21 +358,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     wakeup_resend_timer->setInterval(WAKEUP_RESEND_MS);
     if(autoConnect() && !auto_connect_nickname.isEmpty())
     {
-        connect(psn_auto_connect_timer, &QTimer::timeout, this, [this]
-        {
-            int i = 0;
-            for (const auto &host : std::as_const(psn_hosts))
-            {
-                if(host.GetName() == auto_connect_nickname)
-                {
-                    int index = discovery_manager.GetHosts().size() + this->settings->GetManualHosts().size() + i;
-                    connectToHost(index);
-                    return;
-                }
-                i++;
-            }
-            qCWarning(chiakiGui) << "Couldn't find PSN host with the requested nickname: " << auto_connect_nickname;
-        });
+        connect(psn_auto_connect_timer, &QTimer::timeout, this, &QmlBackend::tryPsnAutoConnect);
         psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
     }
     connect(psn_reconnect_timer, &QTimer::timeout, this, [this]{
@@ -433,7 +419,6 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             qCWarning(chiakiGui) << "Failed to resend Wakeup packet:" << e.what();
         }
     });
-    psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
     sleep_inhibit = new SystemdInhibit(QGuiApplication::applicationName(), tr("Remote Play session"), "sleep", "delay", this);
     connect(sleep_inhibit, &SystemdInhibit::sleep, this, &QmlBackend::goToSleep);
     connect(sleep_inhibit, &SystemdInhibit::resume, this, &QmlBackend::resumeFromSleep);
@@ -631,6 +616,10 @@ void QmlBackend::profileChanged()
         settings->deleteLater();
     settings_allocd = true;
     settings = settings_copy;
+    pending_psn_rename = {};
+    psn_hosts_watcher = nullptr; // Ignore outstanding lookups for the previous profile.
+    psn_hosts.clear();
+    psn_nickname_hosts.clear();
     emit hostsChanged();
     updateControllerMappings();
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
@@ -646,6 +635,7 @@ void QmlBackend::profileChanged()
     auto_connect_mac = settings->GetAutoConnectHost().GetServerMAC();
     auto_connect_nickname = settings->GetAutoConnectHost().GetServerNickname();
     psn_reconnect_timer->deleteLater();
+    psn_auto_connect_timer->stop();
     psn_auto_connect_timer->deleteLater();
     psn_auto_connect_timer = new QTimer(this);
     psn_auto_connect_timer->setSingleShot(true);
@@ -653,21 +643,7 @@ void QmlBackend::profileChanged()
     psn_reconnect_timer = new QTimer(this);
     if(autoConnect() && !auto_connect_nickname.isEmpty())
     {
-        connect(psn_auto_connect_timer, &QTimer::timeout, this, [this]
-        {
-            int i = 0;
-            for (const auto &host : std::as_const(psn_hosts))
-            {
-                if(host.GetName() == auto_connect_nickname)
-                {
-                    int index = discovery_manager.GetHosts().size() + this->settings->GetManualHosts().size() + i;
-                    connectToHost(index);
-                    return;
-                }
-                i++;
-            }
-            qCWarning(chiakiGui) << "Couldn't find PSN host with the requested nickname: " << auto_connect_nickname;
-        });
+        connect(psn_auto_connect_timer, &QTimer::timeout, this, &QmlBackend::tryPsnAutoConnect);
         psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
     }
     connect(psn_reconnect_timer, &QTimer::timeout, this, [this]{
@@ -1220,7 +1196,16 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             return;
 
         if (session_for_connections->IsConnected())
+        {
             setDiscoveryEnabled(false);
+            // The session requires the console's actual MAC to match before streaming.
+            if (session_info.expected_server_mac.GetValue() && settings == session_info.settings
+                && settings->GetRegisteredHostRegistered(session_info.expected_server_mac)
+                && settings->GetVerifiedPsnPair().isEmpty()
+                && settings->GetRegisteredHosts().size() == settings->GetPS4RegisteredHostsRegistered() + 1)
+                settings->SetVerifiedPsnPair(PsnHostMatch::fingerprint(
+                    session_info.duid, session_info.expected_server_mac.ToString()));
+        }
     });
     chiaki_log_mutex.lock();
     chiaki_log_ctx = session->GetChiakiLog();
@@ -1624,6 +1609,7 @@ void QmlBackend::connectToHost(int index, QString nickname)
                 zoom,
                 stretch);
 
+        info.expected_server_mac = server.psn_host.GetExpectedMAC();
         QString expiry_s = settings->GetPsnAuthTokenExpiry();
         QString refresh = settings->GetPsnRefreshToken();
         if(expiry_s.isEmpty() || refresh.isEmpty())
@@ -1727,6 +1713,7 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
 
 void QmlBackend::stopAutoConnect()
 {
+    psn_auto_connect_timer->stop();
     auto_connect_mac = {};
     if(!wakeup_nickname.isEmpty())
     {
@@ -1790,40 +1777,28 @@ QmlBackend::DisplayServer QmlBackend::displayServerAt(int index) const
         }
         return server;
     }
-    index -= manual.size();
-    if (index < psn_hosts.count())
-    {
-        DisplayServer server;
-
-        QMapIterator<QString, PsnHost> i(psn_hosts);
-        size_t j = 0;
-        while (i.hasNext())
-        {
-            i.next();
-            PsnHost psn_host = i.value();
-            bool hidden = false;
-            for (const auto &host : discovery_manager.GetHosts())
-            {
-                if(host.host_name == psn_host.GetName())
-                    hidden = true;
-            }
-            if(hidden)
-                continue;
-            if(j == index)
-            {
-                server.valid = true;
-                server.discovered = false;
-                server.psn_host = std::move(psn_host);
-                server.duid = i.key();
-                server.registered = true;
-                server.registered_host = settings->GetNicknameRegisteredHost(server.psn_host.GetName());
-                return server;
-            }
-            j++;
-        }
+    // hosts() hides LAN duplicates and waking consoles. Use the DUID of the
+    // actual visible row instead of maintaining a second set of index rules.
+    const auto row = hosts().value(index + discovered.size()).toMap();
+    const QString duid = row.value("duid").toString();
+    if (!psn_hosts.contains(duid))
         return {};
+    DisplayServer server;
+    server.psn_host = psn_hosts.value(duid);
+    server.duid = duid;
+    if (server.psn_host.IsPS5())
+    {
+        const HostMAC expected = server.psn_host.GetExpectedMAC();
+        if (!settings->GetRegisteredHostRegistered(expected))
+            return {};
+        server.registered_host = settings->GetRegisteredHost(expected);
     }
-    return {};
+    else
+        server.registered_host = settings->GetNicknameRegisteredHost(server.psn_host.GetName());
+    server.valid = true;
+    server.discovered = false;
+    server.registered = true;
+    return server;
 }
 
 bool QmlBackend::sendWakeup(const DisplayServer &server)
@@ -2579,76 +2554,155 @@ void QmlBackend::refreshAuth()
     psnToken->RefreshPsnToken(std::move(refresh_token));
 }
 
-void QmlBackend::updatePsnHosts()
+void QmlBackend::tryPsnAutoConnect()
 {
-    if(updating_psn_hosts)
-    {
-        qCInfo(chiakiGui) << "Already updating psn hosts, skipping...";
+    if (!autoConnect() || session || psn_auto_connect_timer->isActive() || psn_hosts_watcher)
         return;
+
+    // Use the visible index, since LAN discovery can hide a PSN host.
+    const auto visible = hosts();
+    for (int i = 0; i < visible.size(); ++i)
+    {
+        const auto host = visible.at(i).toMap();
+        if (!host.value("discovered").toBool() && !host.value("manual").toBool()
+            && host.value("name").toString() == auto_connect_nickname)
+        {
+            const auto psn = psn_hosts.value(host.value("duid").toString());
+            if (!psn.IsPS5() || psn.GetExpectedMAC() == auto_connect_mac)
+                connectToHost(i);
+            return;
+        }
     }
-    psn_hosts_future = QtConcurrent::run(&QmlBackend::updatePsnHostsThread, this);
-    psn_hosts_watcher.setFuture(psn_hosts_future);
-    updating_psn_hosts = true;
+    qCWarning(chiakiGui) << "No matching PSN host for auto-connect";
 }
 
-void QmlBackend::updatePsnHostsThread()
+void QmlBackend::updatePsnHosts()
 {
-    QString psn_token = settings->GetPsnAuthToken();
-    if(psn_token.isEmpty())
+    const QString token = settings->GetPsnAuthToken();
+    if (psn_hosts_watcher || token.isEmpty())
         return;
 
-    ChiakiHolepunchDeviceInfo *device_info_ps5 = nullptr;
-    size_t num_devices_ps5 = 0;
-    ChiakiLog backend_log;
-    chiaki_log_init(&backend_log, settings->GetLogLevelMask(), chiaki_log_cb_print, nullptr);
-    for(int i = 0; i < PSN_DEVICES_TRIES; i++)
-    {
-        ChiakiErrorCode err = chiaki_holepunch_list_devices(psn_token.toUtf8().constData(), CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5, &device_info_ps5, &num_devices_ps5, &backend_log);
-        if (err != CHIAKI_ERR_SUCCESS)
+    pending_psn_rename = {};
+    // Only the GUI thread may read Settings or publish the host maps.
+    auto *watcher = new QFutureWatcher<PsnDiscovery>(this);
+    psn_hosts_watcher = watcher;
+    connect(watcher, &QFutureWatcher<PsnDiscovery>::finished, this, [this, watcher, token] {
+        watcher->deleteLater();
+        if (watcher != psn_hosts_watcher)
+            return;
+        psn_hosts_watcher = nullptr;
+        if (token != settings->GetPsnAuthToken())
         {
-            if(PSN_DEVICES_TRIES - i > 1)
-            {
-                qCWarning(chiakiGui) << "Failed to get PS5 devices trying again";
-                continue;
-            }
-            else
-            {
-                qCWarning(chiakiGui) << "Failed to get PS5 devices after max tries: " << PSN_DEVICES_TRIES;
-                num_devices_ps5 = 0;
-            }
+            psn_hosts.clear();
+            psn_nickname_hosts.clear();
+            emit hostsChanged();
+            updatePsnHosts();
+            return;
         }
+        applyPsnHosts(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run(&QmlBackend::updatePsnHostsThread, token, settings->GetLogLevelMask()));
+}
+
+QmlBackend::PsnDiscovery QmlBackend::updatePsnHostsThread(const QString &token, uint32_t log_mask)
+{
+    PsnDiscovery result;
+    ChiakiLog log;
+    chiaki_log_init(&log, log_mask, chiaki_log_cb_print, nullptr);
+    for (int i = 0; i < PSN_DEVICES_TRIES; ++i)
+    {
+        ChiakiHolepunchDeviceInfo *devices = nullptr;
+        result.error = chiaki_holepunch_list_devices(token.toUtf8().constData(),
+            CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5, &devices, &result.device_count, &log);
+        if (result.error != CHIAKI_ERR_SUCCESS)
+            continue;
+        for (size_t j = 0; j < result.device_count; ++j)
+        {
+            const auto &device = devices[j];
+            if (!device.remoteplay_enabled)
+                continue;
+            const QByteArray uid(reinterpret_cast<const char *>(device.device_uid), sizeof(device.device_uid));
+            result.enabled.append(PsnHost(QString::fromLatin1(uid.toHex()), QString::fromUtf8(device.device_name), true));
+        }
+        chiaki_holepunch_free_device_list(&devices);
         break;
     }
-    for (size_t i = 0; i < num_devices_ps5; i++)
+    return result;
+}
+
+void QmlBackend::applyPsnHosts(const PsnDiscovery &result)
+{
+    const auto registrations = settings->GetRegisteredHosts();
+    QList<RegisteredHost> ps5s;
+    for (const auto &host : registrations)
+        if (chiaki_target_is_ps5(host.GetTarget()))
+            ps5s.append(host);
+
+    if (result.error != CHIAKI_ERR_SUCCESS)
     {
-        ChiakiHolepunchDeviceInfo dev = device_info_ps5[i];
-        // skip devices that don't have remote play enabled
-        if(!dev.remoteplay_enabled)
-            continue;
-        QByteArray duid_bytes(reinterpret_cast<char*>(dev.device_uid), sizeof(dev.device_uid));
-        QString duid = QString(duid_bytes.toHex());
-        QString name = QString(dev.device_name);
-        bool ps5 = true;
-        PsnHost psn_host(duid, name, ps5);
-        if(!psn_nickname_hosts.contains(name))
-            psn_nickname_hosts.insert(name, psn_host);
-	    if(!psn_hosts.contains(duid) && settings->GetNicknameRegisteredHostRegistered(name))
-		    psn_hosts.insert(duid, psn_host);
+        // Preserve the last successful list and the independent PS4 fallback.
+        emit error(tr("PSN discovery failed"), tr("Could not retrieve PS5 consoles from PSN. Error code %1.").arg(int(result.error)));
     }
-    QByteArray duid_bytes(32, 'A');
-    QString duid = QString(duid_bytes.toHex());
-    QString name = QString("Main PS4 Console");
-    bool ps5 = false;
-    PsnHost psn_host(duid, name, ps5);
-    if(!psn_nickname_hosts.contains(name))
-        psn_nickname_hosts.insert(name, psn_host);
-    if(!psn_hosts.contains(duid) && (settings->GetPS4RegisteredHostsRegistered() > 0))
-        psn_hosts.insert(duid, psn_host);
+    else
+    {
+        psn_hosts.clear();
+        psn_nickname_hosts.clear();
+        const auto pair = settings->GetVerifiedPsnPair();
+        for (const auto &host : result.enabled)
+        {
+            psn_nickname_hosts.insert(host.GetName(), host);
+            for (const auto &saved : ps5s)
+            {
+                const auto &mac = saved.GetServerMAC();
+                const auto &name = saved.GetServerNickname();
+                const PsnHost candidate(host.GetDuid(), name, true, mac);
+                if (host.GetName() == name && mac.GetValue() && !name.isEmpty())
+                {
+                    psn_hosts.insert(host.GetDuid(), candidate);
+                    continue;
+                }
+                const auto decision = PsnHostMatch::checkRename(host.GetDuid(), mac.ToString(),
+                    host.GetName(), name, result.device_count, ps5s.size(), pair);
+                if (decision == PsnHostMatch::Decision::Ask)
+                    pending_psn_rename = candidate;
+                else if (decision == PsnHostMatch::Decision::Match)
+                    psn_hosts.insert(host.GetDuid(), candidate);
+            }
+        }
+        qCInfo(chiakiGui) << "PSN discovery clients" << result.device_count << "enabled" << result.enabled.size()
+                          << "matches" << psn_hosts.size();
+        if (!result.enabled.isEmpty() && !ps5s.isEmpty() && psn_hosts.isEmpty() && pending_psn_rename.GetDuid().isEmpty())
+            emit error(tr("PSN console not matched"), tr("Could not match the PS5 on PSN to a registered console."));
+    }
+
+    const QString duid = QString::fromLatin1(QByteArray(32, 'A').toHex());
+    const PsnHost ps4(duid, QStringLiteral("Main PS4 Console"), false);
+    psn_nickname_hosts.insert(ps4.GetName(), ps4);
+    if (settings->GetPS4RegisteredHostsRegistered() > 0)
+        psn_hosts.insert(duid, ps4);
+    else
+        psn_hosts.remove(duid);
 
     emit hostsChanged();
-    qCInfo(chiakiGui) << "Updated PSN hosts";
-    if(device_info_ps5)
-        chiaki_holepunch_free_device_list(&device_info_ps5);
+    // A slow request can finish after the initial LAN discovery timer.
+    tryPsnAutoConnect();
+    if (pending_psn_rename.GetDuid().isEmpty() || session
+        || (autoConnect() && pending_psn_rename.GetExpectedMAC() != auto_connect_mac))
+        return;
+    for (const auto &local : discovery_manager.GetHosts())
+        if (local.GetHostMAC() == pending_psn_rename.GetExpectedMAC())
+            return;
+    emit psnRenameRequested(pending_psn_rename.GetDuid());
+}
+
+void QmlBackend::confirmPsnRename(const QString &duid)
+{
+    if (duid.isEmpty() || duid != pending_psn_rename.GetDuid() || session
+        || !settings->GetRegisteredHostRegistered(pending_psn_rename.GetExpectedMAC()))
+        return;
+    psn_hosts.insert(duid, pending_psn_rename);
+    pending_psn_rename = {};
+    emit hostsChanged();
 }
 
 void QmlBackend::refreshPsnToken()
