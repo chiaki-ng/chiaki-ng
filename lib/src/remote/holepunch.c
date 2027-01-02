@@ -4114,6 +4114,10 @@ static ChiakiErrorCode check_candidates(
     int socks_count = 0;
     int socks_capacity = 0;
     chiaki_socket_t *socks = NULL;
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+    // Must be initialized before the first goto cleanup_sockets, which frees what it holds.
+    CandidateEventContext poll_ctx = {0};
+#endif
 
     if(session->stun_random_allocation)
     {
@@ -4289,7 +4293,6 @@ static ChiakiErrorCode check_candidates(
     bool connecting = false;
     int retry_counter = 0;
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
-    CandidateEventContext poll_ctx = {0};
     size_t socket_slots = 0;
     if (!CHIAKI_SOCKET_IS_INVALID(session->ipv4_sock))
         socket_slots++;
