@@ -1,4 +1,8 @@
-chiaki-ng standalone for Linux, Windows and macOS. For iPhone and iPad see [chiaki-ng for Apple](https://chiaki-ng.github.io/chiaki-ng/apple/), for the Nintendo Switch [akira](https://chiaki-ng.github.io/chiaki-ng/switch/), and for Android [chiaki-ng-kt](https://chiaki-ng.github.io/chiaki-ng/android/) (coming soon).
+chiaki-ng standalone for Linux, Windows and macOS.
+
+**iPhone, iPad and Apple silicon Macs:** with iOS 26, iPadOS 26 or macOS 26 or later, get [chiaki-ng for Apple on the App Store](https://apps.apple.com/app/chiaki-ng/id6829672217) instead ([guide](https://chiaki-ng.github.io/chiaki-ng/apple/)). Its Mac version is awaiting App Store review: until it's out, every Mac uses the legacy macOS download here, which after that is for Intel Macs and Macs with macOS 12 to 15.
+
+For the Nintendo Switch see [akira](https://chiaki-ng.github.io/chiaki-ng/switch/), and for Android [chiaki-ng-kt](https://chiaki-ng.github.io/chiaki-ng/android/) (coming soon).
 
 
 The Windows downloads are signed: free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See the [Code signing policy](https://chiaki-ng.github.io/chiaki-ng/code-signing-policy/).
@@ -8,9 +12,12 @@ The Windows downloads are signed: free code signing provided by [SignPath.io](ht
 ### All Systems
 - GPU or integrated graphics supporting Vulkan 1.2 or higher
 
-### MacOS
-- macOS 12 (Monterey) or later, on an Intel or Apple Silicon Mac
-- On Apple Silicon with macOS 26 (Tahoe) or later you'll also be able to use [chiaki-ng for Apple](https://chiaki-ng.github.io/chiaki-ng/apple/), whose Mac version is coming soon
+### macOS
+- The legacy download here needs macOS 12 (Monterey) or later, on an Intel or Apple silicon Mac
+- On an Apple silicon Mac with macOS 26 (Tahoe) or later, [chiaki-ng for Apple](https://apps.apple.com/app/chiaki-ng/id6829672217) from the App Store takes its place once its Mac version is out; it's awaiting review
+
+### iPhone and iPad
+- iOS 26 or iPadOS 26 or later: use [chiaki-ng for Apple](https://apps.apple.com/app/chiaki-ng/id6829672217) from the App Store
 
 ### Linux Flatpak
 - pipewire
@@ -30,7 +37,10 @@ The Windows downloads are signed: free code signing provided by [SignPath.io](ht
   ```
   brew install --cask streetpea/streetpea/chiaki-ng
   ```
-- One attached release (universal) for Intel and Apple Silicon Macs
+- Attached legacy release (`chiaki-ng-macos_universal-legacy-Release.dmg`, universal) for Intel and Apple silicon Macs with macOS 12 or later
+
+### iPhone, iPad, and Apple silicon Macs with macOS 26 or later
+- [chiaki-ng for Apple on the App Store](https://apps.apple.com/app/chiaki-ng/id6829672217): iOS 26 or iPadOS 26 or later; its Mac version is awaiting review
 
 ### Windows:
 - winget

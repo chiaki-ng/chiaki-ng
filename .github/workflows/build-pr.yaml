@@ -141,14 +141,14 @@ jobs:
       - name: Package chiaki-ng
         run: |
           codesign --force --entitlements gui/entitlements.xml --deep --sign - chiaki-ng.app
-          hdiutil create -srcfolder chiaki-ng.app chiaki-ng-macos_universal-Release.dmg
-          codesign --force --sign - chiaki-ng-macos_universal-Release.dmg
+          hdiutil create -srcfolder chiaki-ng.app chiaki-ng-macos_universal-legacy-Release.dmg
+          codesign --force --sign - chiaki-ng-macos_universal-legacy-Release.dmg
 
       - name: Upload chiaki-ng Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: chiaki-ng-macos_universal-Release.dmg
-          path: chiaki-ng-macos_universal-Release.dmg
+          name: chiaki-ng-macos_universal-legacy-Release.dmg
+          path: chiaki-ng-macos_universal-legacy-Release.dmg
           if-no-files-found: error
           retention-days: 7
 

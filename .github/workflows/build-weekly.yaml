@@ -46,7 +46,7 @@ jobs:
         }
         check win_x64 "chiaki-ng-win_x64-MSYS2-portable-.*-test-build-$SHA\.zip" 'chiaki-ng-win_x64-MSYS2-installer\.exe'
         check win_arm64 "chiaki-ng-win_arm64-MSYS2-portable-.*-test-build-$SHA\.zip" 'chiaki-ng-win_arm64-MSYS2-installer\.exe'
-        check mac_universal 'chiaki-ng-macos_universal-Release\.dmg'
+        check mac_universal 'chiaki-ng-macos_universal-legacy-Release\.dmg'
         check appimage_x64 'chiaki-ng\.AppImage_x86_64'
         check appimage_arm64 'chiaki-ng\.AppImage_arm64'
         check flatpak_x64 'chiaki-ng-x64\.flatpak' 'chiaki-ng-x64-debug\.flatpak'
@@ -381,8 +381,8 @@ jobs:
             tar -czf chiaki-ng-macos_universal-unsigned.tar.gz chiaki-ng.app
           else
             codesign --force --entitlements gui/entitlements.xml --deep --sign - chiaki-ng.app
-            ./scripts/macos-dmg.sh chiaki-ng.app chiaki-ng-macos_universal-Release.dmg weekly
-            codesign --force --sign - chiaki-ng-macos_universal-Release.dmg
+            ./scripts/macos-dmg.sh chiaki-ng.app chiaki-ng-macos_universal-legacy-Release.dmg weekly
+            codesign --force --sign - chiaki-ng-macos_universal-legacy-Release.dmg
           fi
 
       - name: Hand the unsigned app to the signing job
@@ -399,7 +399,7 @@ jobs:
         uses: nanoufo/action-upload-artifacts-and-release-assets@v2
         with:
           path: |
-            chiaki-ng-macos_universal-Release.dmg
+            chiaki-ng-macos_universal-legacy-Release.dmg
           if-no-files-found: error
           upload-release-files: true
           release-upload-url: ${{ needs.create-release.outputs.upload_url }}
@@ -432,14 +432,14 @@ jobs:
           notary-key-p8: ${{ secrets.NOTARY_KEY_P8 }}
           notary-key-id: ${{ secrets.NOTARY_KEY_ID }}
           notary-issuer-id: ${{ secrets.NOTARY_ISSUER_ID }}
-          dmg: chiaki-ng-macos_universal-Release.dmg
+          dmg: chiaki-ng-macos_universal-legacy-Release.dmg
           label: weekly
 
       - name: Upload chiaki-ng Artifact
         uses: nanoufo/action-upload-artifacts-and-release-assets@v2
         with:
           path: |
-            chiaki-ng-macos_universal-Release.dmg
+            chiaki-ng-macos_universal-legacy-Release.dmg
           if-no-files-found: error
           upload-release-files: true
           release-upload-url: ${{ needs.create-release.outputs.upload_url }}

@@ -529,13 +529,13 @@ jobs:
           notary-key-p8: ${{ secrets.NOTARY_KEY_P8 }}
           notary-key-id: ${{ secrets.NOTARY_KEY_ID }}
           notary-issuer-id: ${{ secrets.NOTARY_ISSUER_ID }}
-          dmg: chiaki-ng-macos_universal-Release.dmg
+          dmg: chiaki-ng-macos_universal-legacy-Release.dmg
 
       - name: Upload chiaki-ng Artifact
         uses: nanoufo/action-upload-artifacts-and-release-assets@v2
         with:
           path: |
-            chiaki-ng-macos_universal-Release.dmg
+            chiaki-ng-macos_universal-legacy-Release.dmg
           if-no-files-found: error
           upload-release-files: true
           release-upload-url: ${{ needs.create-release.outputs.upload_url }}
