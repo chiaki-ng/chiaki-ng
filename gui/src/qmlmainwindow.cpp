@@ -26,6 +26,7 @@ extern "C" {
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QThread>
+#include <algorithm>
 #include <QShortcut>
 #include <QStandardPaths>
 #include <QCoreApplication>
@@ -173,12 +174,18 @@ public:
         packetLossRow = makeRow(tr("packet loss"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, packetLossValue);
         droppedFramesRow = makeRow(tr("dropped frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, droppedFramesValue);
         lostFramesRow = makeRow(tr("lost frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, lostFramesValue);
+        cadenceRow = makeRow(tr("frame cadence"), QColor(QStringLiteral("#a5d6a7")), titleFont, valueFont, cadenceValue);
+        repeatsRow = makeRow(tr("repeats dropped/s"), QColor(QStringLiteral("#a5d6a7")), titleFont, valueFont, repeatsValue);
+        interpolatedRow = makeRow(tr("interpolated frames/s"), QColor(QStringLiteral("#a5d6a7")), titleFont, valueFont, interpolatedValue);
 
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::droppedFramesChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::frameCadenceChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::repeatedFramesDroppedChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::interpolatedFramesChanged, this, &StatsOverlayWidget::refresh);
         if (backend) {
             connect(backend, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
                 setSession(s);
@@ -272,6 +279,15 @@ public:
             lostFramesValue->setText(QString::number(session->GetFramesLost()));
         else
             lostFramesValue->clear();
+
+        cadenceRow->setVisible(hasSession);
+        cadenceValue->setText(owner ? owner->frameCadence() : QString());
+        const int repeatsDropped = owner ? owner->repeatedFramesDropped() : 0;
+        repeatsValue->setText(QString::number(repeatsDropped));
+        repeatsRow->setVisible(hasSession && repeatsDropped > 0);
+        const int interpolated = owner ? owner->interpolatedFrames() : 0;
+        interpolatedValue->setText(QString::number(interpolated));
+        interpolatedRow->setVisible(hasSession && interpolated > 0);
     }
 
 private:
@@ -284,12 +300,18 @@ private:
     QWidget *packetLossRow = nullptr;
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
+    QWidget *cadenceRow = nullptr;
+    QWidget *repeatsRow = nullptr;
+    QWidget *interpolatedRow = nullptr;
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
     QLabel *packetLossValue = nullptr;
     QLabel *droppedFramesValue = nullptr;
     QLabel *lostFramesValue = nullptr;
+    QLabel *cadenceValue = nullptr;
+    QLabel *repeatsValue = nullptr;
+    QLabel *interpolatedValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread
@@ -2678,6 +2700,8 @@ QmlMainWindow::~QmlMainWindow()
     }
     pl_cache_destroy(&placebo_cache);
     pl_queue_destroy(&placebo_queue);
+    // holds textures and passes of the GPU
+    frame_interpolator.reset();
     pl_renderer_destroy(&placebo_renderer);
     // User shader hooks hold a reference to the GPU (their descriptors destroy
     // buffers/textures via p->gpu), so they must be released before the GPU is.
@@ -2731,6 +2755,317 @@ bool QmlMainWindow::hasVideo() const
 int QmlMainWindow::droppedFrames() const
 {
     return dropped_frames;
+}
+
+QString QmlMainWindow::frameCadence() const
+{
+    switch (static_cast<ChiakiCadenceMode>(frame_cadence_mode)) {
+    case CHIAKI_CADENCE_MODE_FULL:
+        return QStringLiteral("1:1");
+    case CHIAKI_CADENCE_MODE_HALF:
+        return QStringLiteral("1:2");
+    case CHIAKI_CADENCE_MODE_VARIABLE:
+        return tr("variable");
+    default:
+        return QStringLiteral("-");
+    }
+}
+
+int QmlMainWindow::repeatedFramesDropped() const
+{
+    return repeated_frames_dropped;
+}
+
+void QmlMainWindow::noteFrameCadence(int cadence_mode, bool dropped_repeat)
+{
+    frame_cadence_mode_current.storeRelaxed(cadence_mode);
+    if (dropped_repeat)
+        repeated_frames_dropped_current.fetchAndAddRelaxed(1);
+}
+
+int QmlMainWindow::interpolatedFrames() const
+{
+    return interpolated_frames;
+}
+
+void QmlMainWindow::framegenRenderInfo(void *priv, const struct pl_render_info *info)
+{
+    auto *window = static_cast<QmlMainWindow *>(priv);
+    if (!info || !info->pass)
+        return;
+    // the latest GPU time measured for this pass (from an earlier frame: results arrive late)
+    auto &sum = window->framegen_rendering_interpolated ? window->framegen_render_interp_ns : window->framegen_render_mix_ns;
+    sum.fetch_add(info->pass->last, std::memory_order_relaxed);
+    const char *desc = info->pass->shader && info->pass->shader->description ? info->pass->shader->description : "?";
+    QMutexLocker locker(&window->framegen_gpu_times_mutex);
+    window->framegen_render_passes[QString::asprintf("%s%s", window->framegen_rendering_interpolated ? "i:" : "m:", desc)]
+        += info->pass->last;
+}
+
+void QmlMainWindow::noteFramegenRender(double vsync_duration)
+{
+    if (!framegen_log)
+        return;
+    const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    if (frame_interpolator && now_us - framegen_gpu_times_us >= 1000000) {
+        framegen_gpu_times_us = now_us;
+        const std::string times = frame_interpolator->takeGpuTimes();
+        QMutexLocker locker(&framegen_gpu_times_mutex);
+        framegen_gpu_times = QString::fromStdString(times);
+    }
+    if (framegen_last_render_us > 0) {
+        const int interval_us = static_cast<int>(qMin<qint64>(now_us - framegen_last_render_us, 1000000));
+        if (interval_us > framegen_max_interval_us.load(std::memory_order_relaxed))
+            framegen_max_interval_us.store(interval_us, std::memory_order_relaxed);
+        if (interval_us > vsync_duration * 1.5e6)
+            framegen_stats[FramegenLate].fetch_add(1, std::memory_order_relaxed);
+    }
+    framegen_last_render_us = now_us;
+    framegen_delay_us.store(static_cast<int>(interpolation_delay_s * 1e6), std::memory_order_relaxed);
+    framegen_stats[FramegenRenders].fetch_add(1, std::memory_order_relaxed);
+}
+
+// Frame interpolation can be turned on and off at any time. Within the frame queue that is only
+// a different way of drawing the queued frames, so it applies with the next render. Moving between
+// direct rendering (Direct Frame Mapping) and the frame queue restarts the frame timeline, so
+// during a stream it waits for the next one; while no stream runs, or as one starts, it is done
+// at once. Called by render() first, so no frames of the queue are being drawn.
+void QmlMainWindow::setFrameInterpolation(bool enabled)
+{
+    if (frame_interpolation_wanted.exchange(enabled) == enabled)
+        return;
+    if (enabled && bypass_frame_queue && stream_session_active.loadAcquire() != 0)
+        qCInfo(chiakiGui) << "Frame interpolation starts with the next stream: this one renders frames directly";
+    scheduleUpdate(true, UpdateRequestReason::RenderRequested);
+}
+
+void QmlMainWindow::applyFrameInterpolationSetting()
+{
+    const bool stream_starting = frame_queue_switch_allowed.exchange(false, std::memory_order_acq_rel);
+    const bool wanted = frame_interpolation_wanted.load(std::memory_order_acquire);
+    const bool bypass = direct_frame_mapping && !wanted;
+    if (bypass != bypass_frame_queue && (stream_starting || stream_session_active.loadAcquire() == 0))
+        switchFrameQueue(bypass);
+    const bool interpolation = wanted && !bypass_frame_queue;
+    if (interpolation == frame_interpolation.load(std::memory_order_relaxed))
+        return;
+    resetFramegenPacing();
+    frame_interpolation.store(interpolation, std::memory_order_relaxed);
+    qCInfo(chiakiGui) << (interpolation ? "Frame interpolation on" : "Frame interpolation off");
+    QMetaObject::invokeMethod(this, [this]() { emit frameInterpolationActiveChanged(); }, Qt::QueuedConnection);
+}
+
+void QmlMainWindow::switchFrameQueue(bool bypass)
+{
+    qCInfo(chiakiGui) << (bypass ? "Rendering frames directly" : "Rendering frames through the frame queue");
+    {
+        QMutexLocker locker(&direct_frame_mutex);
+        av_frame_free(&direct_pending_frame);
+        direct_frame_reset.storeRelease(0);
+    }
+    if (direct_frame.num_planes > 0) {
+        pl_unmap_avframe(placeboGpu(), &direct_frame);
+        direct_frame = {};
+    }
+    {
+        // between renders nothing draws the queued frames (frame_mix_in_use is false)
+        QMutexLocker locker(&placebo_state_mutex);
+        if (placebo_queue) {
+            pl_queue_reset(placebo_queue);
+            placebo_queue_resets++;
+        }
+        queue_rollback_pending = false;
+        newest_queued_frame_pts = -1.0;
+        queue_pts_origin = -1.0;
+        setQueuePtsOriginCached(queue_pts_origin);
+        playback_started = false;
+        ts_start = 0;
+        bypass_frame_queue = bypass;
+    }
+    resetQueueDepthTracking();
+    schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
+}
+
+void QmlMainWindow::resetFramegenPacing()
+{
+    interpolation_delay_s = 0.0;
+    framegen_display_pts_s = -1.0;
+    framegen_phase_err_frames = 0.0;
+    framegen_phase_err_valid = false;
+    framegen_phase_corr_s = 0.0;
+    framegen_grid_anchor_s = -1.0;
+    framegen_lead_min_s = 1e9;
+    for (double &w : framegen_lead_windows_s)
+        w = 1e9;
+    framegen_lead_window_us = 0;
+    framegen_pace_last_us = 0;
+    framegen_lead_ignore_until_us = 0;
+    framegen_load_last_render_us = 0;
+    framegen_load_quiet_until_us = 0;
+    framegen_load_window_us = 0;
+    framegen_load_late = 0;
+    framegen_load_late_previous = 0;
+    framegen_backoff_until_us = 0;
+    framegen_backoff_s = 0;
+    framegen_backoff_clean_since_us = 0;
+    framegen_backoff_active = false;
+    framegen_interpolated_last = false;
+}
+
+// Interpolating costs the GPU a lot more per vsync than showing frames. When it cannot keep up
+// (a busy scene, a Mac that throttles when warm), vsyncs are missed and the frames shown get out of
+// step: the real frames are the ones that fall out, the picture judders and the generated frames
+// stay on screen twice as long, so their flaws show ("ripple" in motion). An even 30 fps is better
+// than that, so interpolation pauses after kFramegenLateBurst missed vsyncs within a second, or
+// kFramegenLateLimit in each of two seconds in a row: 5 s at first, twice as long each time it
+// happens again soon after (up to a minute). A busy but coping M4 misses up to about 5 a second
+// now and then, and up to 7 with no interpolation at all (a 60 fps game while the screen was being
+// recorded); one that cannot keep up missed 12-28 a second. With 6 and 12 the pauses came every
+// few seconds in motion and grew to 40 s, mostly for misses interpolation did not cause.
+constexpr int kFramegenLateLimit = 10;
+constexpr int kFramegenLateBurst = 16;
+
+void QmlMainWindow::checkFramegenLoad(double vsync_duration)
+{
+    const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    // after a pause of the window (hidden, on another Space) the renders catch up unevenly for a
+    // few seconds; that says nothing about the GPU either
+    if (framegen_load_last_render_us > 0 && now_us - framegen_load_last_render_us >= 250000)
+        framegen_load_quiet_until_us = now_us + 3000000;
+    const bool late = framegen_load_last_render_us > 0
+        && now_us - framegen_load_last_render_us > static_cast<qint64>(vsync_duration * 1.5e6)
+        && now_us - framegen_load_last_render_us < 250000 // not a pause of the window
+        && now_us >= framegen_load_quiet_until_us;
+    framegen_load_last_render_us = now_us;
+    // while another app is in front macOS may hold back chiaki's vsyncs whatever it renders; those
+    // do not mean the GPU is too slow for interpolation
+    const bool in_front = QGuiApplication::applicationState() == Qt::ApplicationActive;
+    if (late && framegen_interpolated_last && in_front)
+        framegen_load_late++;
+    if (framegen_load_window_us == 0 || now_us - framegen_load_window_us >= 1000000) {
+        const bool overloaded = framegen_load_late >= kFramegenLateBurst
+            || (framegen_load_late >= kFramegenLateLimit && framegen_load_late_previous >= kFramegenLateLimit);
+        framegen_load_late_previous = framegen_load_late;
+        if (overloaded && !framegen_backoff_active) {
+            const bool soon_again = framegen_backoff_clean_since_us > 0 && now_us - framegen_backoff_clean_since_us < 30000000;
+            framegen_backoff_s = framegen_backoff_s > 0 && soon_again ? qMin<qint64>(framegen_backoff_s * 2, 60) : 5;
+            framegen_backoff_until_us = now_us + framegen_backoff_s * 1000000;
+            framegen_backoff_active = true;
+            qCInfo(chiakiGui).nospace() << "[framegen] the GPU missed " << framegen_load_late
+                                        << " vsyncs in a second while interpolating; pausing interpolation for "
+                                        << framegen_backoff_s << " s";
+        }
+        framegen_load_late = 0;
+        framegen_load_window_us = now_us;
+    }
+    if (framegen_backoff_active && now_us >= framegen_backoff_until_us) {
+        framegen_backoff_active = false;
+        framegen_backoff_clean_since_us = now_us;
+    }
+}
+
+bool QmlMainWindow::ensureFrameInterpolator()
+{
+    if (frame_interpolator)
+        return true;
+    if (frame_interpolator_disabled)
+        return false;
+    auto loader = [](const std::string &name) {
+        QFile file(QStringLiteral(":/shaders/framegen/") + QString::fromStdString(name));
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return std::string();
+        return file.readAll().toStdString();
+    };
+    frame_interpolator = std::make_unique<FrameInterpolator>(placebo_log, placeboGpu(), loader);
+    if (!frame_interpolator->usable()) {
+        qCWarning(chiakiGui) << "Frame interpolation unavailable:" << QString::fromStdString(frame_interpolator->error());
+        frame_interpolator.reset();
+        frame_interpolator_disabled = true;
+        return false;
+    }
+    qCInfo(chiakiGui) << "Frame interpolation ready";
+    frame_interpolator->setTiming(framegen_log);
+    return true;
+}
+
+bool QmlMainWindow::interpolatedFrameForMix(const struct pl_frame_mix &mix, struct pl_frame *out)
+{
+    auto stat = [this](FramegenStat s) {
+        if (framegen_log)
+            framegen_stats[s].fetch_add(1, std::memory_order_relaxed);
+    };
+    if (framegen_log)
+        framegen_vsync_milli.store(static_cast<int>(mix.vsync_duration * 1000.0), std::memory_order_relaxed);
+    if (frame_interpolator_disabled || mix.num_frames < 2 || !mix.signatures) {
+        stat(FramegenSingleFrame);
+        return false;
+    }
+    // only when frames last longer than a vsync (e.g. a 30 fps game on a 60 Hz display): otherwise
+    // there is no time between frames to fill, and showing frames as they are has less latency
+    if (mix.vsync_duration <= 0.0f || mix.vsync_duration > 0.75f) {
+        stat(FramegenVsync);
+        return false;
+    }
+    int a = -1;
+    for (int i = 0; i < mix.num_frames; i++)
+        if (mix.timestamps[i] <= 0.0)
+            a = i;
+    if (a < 0 || a + 1 >= mix.num_frames) {
+        stat(FramegenNoNext);
+        return false;
+    }
+    const double ta = mix.timestamps[a];
+    const double tb = mix.timestamps[a + 1];
+    // more than about one frame apart: a frame is missing, do not guess across the gap
+    if (tb - ta <= 0.0 || tb - ta > 1.5) {
+        stat(FramegenGap);
+        return false;
+    }
+    const float t = static_cast<float>(-ta / (tb - ta));
+    // how far this vsync fell from the nearest point of the display grid (0 and 1/2 between two
+    // frames on 60 Hz, quarters on 120 Hz), in frames: render() shifts its grid by it
+    {
+        const double sub = 1.0 / qMax(1.0, std::round(1.0 / qMax(1e-3, static_cast<double>(mix.vsync_duration))));
+        framegen_phase_err_frames = t - std::round(t / sub) * sub;
+        framegen_phase_err_valid = true;
+    }
+    if (framegen_log)
+        framegen_t_hist[qBound(0, static_cast<int>(t * 10.0f), 9)].fetch_add(1, std::memory_order_relaxed);
+    if (framegen_backoff_active) {
+        stat(FramegenBackoff);
+        return false;
+    }
+    if (t < 0.02f || t > 0.98f) {
+        stat(FramegenEdge);
+        // This vsync shows a real frame, which costs the GPU little. If the next frame is already
+        // here, estimate the motion of the pair now, so the vsync of the frame between only warps:
+        // estimating and warping in one vsync took longer than a vsync on an M4 in busy scenes,
+        // and every late vsync then cost a real frame (judder).
+        if (t < 0.02f && ensureFrameInterpolator()
+            && frame_interpolator->prepare(*mix.frames[a], mix.signatures[a], *mix.frames[a + 1], mix.signatures[a + 1]))
+            stat(FramegenPrepared);
+        return false;
+    }
+
+    if (!ensureFrameInterpolator())
+        return false;
+
+    if (!frame_interpolator->interpolate(*mix.frames[a], mix.signatures[a], *mix.frames[a + 1], mix.signatures[a + 1], t, out)) {
+        // frames that cannot be interpolated (no luma, size change) just show as usual; a GPU
+        // error that keeps happening turns interpolation off for this run
+        if (!frame_interpolator->error().empty() && ++frame_interpolator_failures >= 120) {
+            qCWarning(chiakiGui) << "Frame interpolation disabled after repeated errors:"
+                                 << QString::fromStdString(frame_interpolator->error());
+            frame_interpolator.reset();
+            frame_interpolator_disabled = true;
+        }
+        stat(FramegenFailed);
+        return false;
+    }
+    frame_interpolator_failures = 0;
+    interpolated_frames_current.fetchAndAddRelaxed(1);
+    stat(FramegenDone);
+    return true;
 }
 
 void QmlMainWindow::increaseDroppedFrames()
@@ -2932,14 +3267,28 @@ namespace {
 constexpr int kDefaultQueueDepthLimit = 2;
 
 constexpr double kPtsStaleMarginS = 0.0005; // 500 µs
+// frame interpolation: how far ahead of the display the next frame should be queued. The lead is
+// measured against the display's wall clock, while frames are shown on the grid of frame times,
+// which may run up to half a vsync ahead of it; with only 4 ms the next frame was missing on 20-40%
+// of the vsyncs in a PS5 session although the frames themselves came in within a few ms of their
+// usual time. So: half a vsync for the grid and some room for jitter.
+constexpr double kInterpolationLeadMarginS = 0.006;
+double interpolationLeadMargin(double vsync_duration)
+{
+    return kInterpolationLeadMarginS + vsync_duration * 0.5;
+}
 
-static const struct pl_filter_config *frame_mixer_config(Settings *settings)
+static const struct pl_filter_config *frame_mixer_config(Settings *settings, bool frame_interpolation)
 {
     if (!settings)
         return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
 
     switch (settings->GetPlaceboFrameMixer()) {
     case PlaceboFrameMixer::None:
+        // frame interpolation renders at the display rate, which only happens with a mixer; oversample
+        // shows frames unchanged whenever no interpolated frame is used
+        if (frame_interpolation)
+            return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
         return nullptr;
     case PlaceboFrameMixer::Oversample:
         return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
@@ -2964,18 +3313,18 @@ const struct pl_filter_config *QmlMainWindow::effectiveFrameMixerConfig(const st
 
     switch (video_preset) {
     case VideoPreset::Fast:
-        return frame_mixer_config(settings);
+        return frame_mixer_config(settings, frame_interpolation);
     case VideoPreset::Custom: {
-        return frame_mixer_config(settings);
+        return frame_mixer_config(settings, frame_interpolation);
     }
     case VideoPreset::Default:
     case VideoPreset::HighQuality:
     case VideoPreset::HighQualitySpatial:
     case VideoPreset::HighQualityAdvancedSpatial:
-        return frame_mixer_config(settings);
+        return frame_mixer_config(settings, frame_interpolation);
     }
 
-    return frame_mixer_config(settings);
+    return frame_mixer_config(settings, frame_interpolation);
 }
 
 bool QmlMainWindow::effectiveFrameMixerEnabled(const struct pl_render_params *render_params) const
@@ -2989,18 +3338,18 @@ bool QmlMainWindow::configuredFrameMixerEnabledForScheduling() const
         return false;
     switch (video_preset) {
     case VideoPreset::Fast:
-        return frame_mixer_config(settings) != nullptr;
+        return frame_mixer_config(settings, frame_interpolation) != nullptr;
     case VideoPreset::Custom: {
-        return frame_mixer_config(settings) != nullptr;
+        return frame_mixer_config(settings, frame_interpolation) != nullptr;
     }
     case VideoPreset::Default:
     case VideoPreset::HighQuality:
     case VideoPreset::HighQualitySpatial:
     case VideoPreset::HighQualityAdvancedSpatial:
-        return frame_mixer_config(settings) != nullptr;
+        return frame_mixer_config(settings, frame_interpolation) != nullptr;
     }
 
-    return frame_mixer_config(settings) != nullptr;
+    return frame_mixer_config(settings, frame_interpolation) != nullptr;
 }
 
 void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us)
@@ -3036,6 +3385,12 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
     }
 
     const bool synthetic_warmup_frame = startup_warmup_frame_active;
+    // newest frame that arrived, queued or not: the interpolation delay is measured against it (a
+    // frame still waiting for room in the queue has arrived all the same)
+    if (frame_interpolation && !synthetic_warmup_frame)
+        framegen_newest_arrival_pts.store(frame.pts, std::memory_order_relaxed);
+    if (framegen_log && !synthetic_warmup_frame)
+        framegen_stats[FramegenArrived].fetch_add(1, std::memory_order_relaxed);
     double frame_queue_origin = synthetic_warmup_frame ? 0.0 : queue_pts_origin;
 
     if (frame.recovered)
@@ -3144,6 +3499,9 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
         queuePendingFrameRelease();
         return;
     }
+
+    if (!synthetic_warmup_frame && frame.duration > 0.0)
+        queued_frame_duration_us.storeRelaxed(static_cast<int>(frame.duration * 1000000.0));
 
     struct pl_source_frame src_frame{
         .pts = frame.pts - frame_queue_origin,
@@ -4679,6 +5037,11 @@ int QmlMainWindow::effectiveQueueDepthLimit() const
             depth_limit = v;
     }
 
+    // Frame interpolation shows frames late (a frame plus how unevenly they arrive) and keeps the
+    // frames on both sides of the vsync. With room for only 4, a full queue made render() skip a
+    // vsync whenever the delay grew (up to 20 a second on a PS5); 6 leaves room for both.
+    if (frame_interpolation)
+        depth_limit = qMax(depth_limit, 6);
     // Always use low-latency queue depth regardless of frame mixer mode.
     return qMax(depth_limit, 2);
 }
@@ -4834,7 +5197,15 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
-    bypass_frame_queue = settings->GetDirectFrameMapping();
+    direct_frame_mapping = settings->GetDirectFrameMapping();
+    const bool interpolation = settings->GetFrameInterpolation();
+    frame_interpolation = interpolation;
+    frame_interpolation_wanted = interpolation;
+    // interpolation needs the frame queue: it renders between the queued frames around each vsync
+    bypass_frame_queue = direct_frame_mapping && !interpolation;
+    framegen_log = !qEnvironmentVariableIsEmpty("CHIAKI_FRAMEGEN_LOG");
+    if (interpolation)
+        qCInfo(chiakiGui) << "Frame interpolation enabled (frame queue forced on)";
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -5247,6 +5618,10 @@ renderer_backend_ready:
             }
             startup_video_visible_pending.storeRelease(0);
         }
+        // before the stream's frames are shown, render() may still move between direct rendering
+        // and the frame queue for a frame interpolation setting changed since the last stream
+        if (s)
+            frame_queue_switch_allowed.store(true, std::memory_order_release);
         if(session && exit_app_on_stream_exit)
         {
             connect(session, &StreamSession::SessionQuit, qGuiApp, &QGuiApplication::quit);
@@ -5319,6 +5694,58 @@ renderer_backend_ready:
         if (dropped_frames != dropped_frames_next) {
             dropped_frames = dropped_frames_next;
             emit droppedFramesChanged();
+        }
+        const int cadence_mode_next = frame_cadence_mode_current.loadRelaxed();
+        if (frame_cadence_mode != cadence_mode_next) {
+            frame_cadence_mode = cadence_mode_next;
+            emit frameCadenceChanged();
+        }
+        const int repeated_frames_dropped_next = repeated_frames_dropped_current.fetchAndStoreRelaxed(0);
+        if (repeated_frames_dropped != repeated_frames_dropped_next) {
+            repeated_frames_dropped = repeated_frames_dropped_next;
+            emit repeatedFramesDroppedChanged();
+        }
+        const int interpolated_frames_next = interpolated_frames_current.fetchAndStoreRelaxed(0);
+        if (interpolated_frames != interpolated_frames_next) {
+            interpolated_frames = interpolated_frames_next;
+            emit interpolatedFramesChanged();
+        }
+        if (framegen_log && stream_session_active.loadAcquire() != 0) {
+            int s[FramegenStatCount];
+            for (int i = 0; i < FramegenStatCount; i++)
+                s[i] = framegen_stats[i].exchange(0, std::memory_order_relaxed);
+            const int max_interval_us = framegen_max_interval_us.exchange(0, std::memory_order_relaxed);
+            QString t_hist;
+            for (auto &h : framegen_t_hist)
+                t_hist += QString::number(h.exchange(0, std::memory_order_relaxed)) + QLatin1Char(',');
+            qCInfo(chiakiGui).nospace()
+                << "[framegen] renders=" << s[FramegenRenders] << " done=" << s[FramegenDone]
+                << " single=" << s[FramegenSingleFrame] << " vsync=" << s[FramegenVsync]
+                << " no_next=" << s[FramegenNoNext] << " gap=" << s[FramegenGap]
+                << " edge=" << s[FramegenEdge] << " prepared=" << s[FramegenPrepared]
+                << " backoff=" << s[FramegenBackoff] << " failed=" << s[FramegenFailed]
+                << " late=" << s[FramegenLate] << " deferred=" << s[FramegenDeferred]
+                << " arrived=" << s[FramegenArrived] << " max_interval_ms=" << max_interval_us / 1000.0
+                << " mix_vsync=" << framegen_vsync_milli.load(std::memory_order_relaxed) / 1000.0
+                << " delay_ms=" << framegen_delay_us.load(std::memory_order_relaxed) / 1000.0
+                << " lead_min_ms=" << framegen_lead_min_us.load(std::memory_order_relaxed) / 1000.0
+                << " refresh_hz=" << (screen() ? screen()->refreshRate() : 0.0)
+                << " queue=" << queue_depth_cached.loadAcquire()
+                << " t_hist=" << qPrintable(t_hist)
+                << " gpu_render_interp_ms=" << framegen_render_interp_ns.exchange(0, std::memory_order_relaxed) / 1e6
+                << " gpu_render_mix_ms=" << framegen_render_mix_ns.exchange(0, std::memory_order_relaxed) / 1e6;
+            {
+                QMutexLocker locker(&framegen_gpu_times_mutex);
+                if (!framegen_gpu_times.isEmpty())
+                    qCInfo(chiakiGui).noquote() << "[framegen] gpu_interp_ms" << framegen_gpu_times;
+                framegen_gpu_times.clear();
+                QString passes;
+                for (auto it = framegen_render_passes.cbegin(); it != framegen_render_passes.cend(); ++it)
+                    passes += QStringLiteral(" [%1]=%2").arg(it.key()).arg(it.value() / 1e6, 0, 'f', 1);
+                if (!passes.isEmpty())
+                    qCInfo(chiakiGui).noquote() << "[framegen] gpu_render_passes_ms" << passes;
+                framegen_render_passes.clear();
+            }
         }
     });
 
@@ -6460,6 +6887,7 @@ void QmlMainWindow::render()
         render_pending_during_cycle.storeRelaxed(0);
         return;
     }
+    applyFrameInterpolationSetting();
     const qint64 render_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     last_render_entry_us.storeRelease(render_entry_us);
     render_pending_during_cycle.storeRelaxed(0);
@@ -6766,12 +7194,161 @@ void QmlMainWindow::render()
     };
     qparams.timeout = 0;
     schedule_frame_mixer_active.storeRelaxed(mixer_active ? 1 : 0);
-    qparams.interpolation_threshold = mixer_active ? 0.01 : 0.0;
+    // libplacebo hands out a single frame when the source and display rates divide evenly (30 fps on
+    // 60/120 Hz), which is exactly the case frame interpolation is for: it needs both neighbours
+    qparams.interpolation_threshold = mixer_active && !frame_interpolation ? 0.01 : 0.0;
     qparams.radius = pl_frame_mix_radius(&params);
+    // interpolation needs the frames on both sides of the vsync, which oversample alone does not ask for
+    // (a little more than one frame, so that a real frame shown on its own vsync still comes with
+    // the next one and the motion between them can be estimated in advance)
+    if (frame_interpolation && !bypass_frame_queue && qparams.radius < 1.5f)
+        qparams.radius = 1.5f;
     qparams.vsync_duration = vsync_duration;
     qparams.pts = playback_started
         ? (double)(ts_pre_update - ts_start) / 1000000.0 + vsync_duration - kPtsStaleMarginS
         : 0.0;
+    if (frame_interpolation && !bypass_frame_queue) {
+        // Content slower than the display (a 30 fps game) is shown late enough that the next frame
+        // is already queued when a frame between two is due. How late is measured, not assumed:
+        // frame times are counted at the nominal stream rate (frame number / 60), while the console's
+        // real rate differs slightly (59.94 drifts about 1 ms a second) and the network adds jitter.
+        // So the delay follows the lead the newest queued frame had over the display: the smallest
+        // lead of each half second, ignoring the single worst half second of the last two seconds
+        // so one network hiccup does not add latency for long. It grows quickly when frames start
+        // to come in too late and shrinks slowly, so the picture only speeds up or slows down by a
+        // few percent while it adapts. The delay has no upper bound because most of it can be that
+        // drift of the counted frame times, not latency. Content as fast as the display keeps its
+        // latency.
+        const double frame_s = queued_frame_duration_us.loadRelaxed() / 1000000.0;
+        const bool slower_than_display = playback_started && frame_s > vsync_duration * 1.33;
+        // While the window is not drawn (hidden, on another Space) macOS stops handing out vsyncs and
+        // the frames pile up on their way to the queue. The first renders after that saw the newest
+        // frame seconds behind and raised the delay by as much (4.5 s once), which then came down at
+        // 15 ms a second. So the leads of the few seconds after a pause are not counted (the frames took about 3 s to catch
+        // up after a 2 s pause), and a delay left too high is dropped at once (below).
+        const qint64 pace_now_us = static_cast<qint64>(ts_pre_update);
+        if (framegen_pace_last_us > 0 && pace_now_us - framegen_pace_last_us > 250000) {
+            framegen_lead_ignore_until_us = pace_now_us + 3000000;
+            framegen_lead_min_s = 1e9;
+            framegen_lead_window_us = 0;
+        }
+        framegen_pace_last_us = pace_now_us;
+        const bool measure_lead = pace_now_us >= framegen_lead_ignore_until_us;
+        if (slower_than_display) {
+            double newest_s = -1.0;
+            framegen_grid_anchor_s = -1.0;
+            {
+                const double arrival_pts = framegen_newest_arrival_pts.load(std::memory_order_relaxed);
+                QMutexLocker locker(&placebo_state_mutex);
+                if (arrival_pts >= 0.0 && queue_pts_origin >= 0.0 && arrival_pts >= queue_pts_origin)
+                    newest_s = arrival_pts - queue_pts_origin;
+            }
+            framegen_grid_anchor_s = newest_s;
+            if (newest_s >= 0.0 && measure_lead) {
+                // how far the newest frame is ahead of "now" on the queue timeline: negative while the
+                // display waits for the next frame, smallest just before it arrives
+                const double lead_s = newest_s - qparams.pts;
+                framegen_lead_min_s = qMin(framegen_lead_min_s, lead_s);
+                const qint64 now_us = static_cast<qint64>(ts_pre_update);
+                if (framegen_lead_window_us == 0)
+                    framegen_lead_window_us = now_us;
+                if (now_us - framegen_lead_window_us >= 500000) {
+                    for (int i = kLeadWindows - 1; i > 0; i--)
+                        framegen_lead_windows_s[i] = framegen_lead_windows_s[i - 1];
+                    framegen_lead_windows_s[0] = framegen_lead_min_s;
+                    framegen_lead_min_s = 1e9;
+                    framegen_lead_window_us = now_us;
+                }
+            }
+        } else {
+            framegen_lead_min_s = 1e9;
+            for (double &w : framegen_lead_windows_s)
+                w = 1e9;
+            framegen_lead_window_us = 0;
+        }
+        // second smallest of the finished windows (a lasting change shows up in two of them within
+        // a second); before two have finished, whatever has been measured
+        double sorted[kLeadWindows];
+        std::copy(std::begin(framegen_lead_windows_s), std::end(framegen_lead_windows_s), sorted);
+        std::sort(std::begin(sorted), std::end(sorted));
+        const double lead_min_s = sorted[1] < 1e8 ? sorted[1] : qMin(sorted[0], framegen_lead_min_s);
+        double target_delay_s = 0.0;
+        if (slower_than_display) {
+            // until a lead has been measured, one frame late as before
+            target_delay_s = lead_min_s < 1e8 ? -lead_min_s + interpolationLeadMargin(vsync_duration) : frame_s + 0.002;
+            target_delay_s = qMax(vsync_duration, target_delay_s);
+        }
+        // per vsync: up to 2 ms later (about 12% slower at 60 Hz), 0.25 ms earlier (1.5% faster)
+        const double scale = qMax(1.0, refresh_interval_s / (1.0 / 120.0));
+        const double up_s = 0.001 * scale;
+        const double down_s = 0.000125 * scale;
+        // The console now and then sends a frame two frame slots (33 ms) later than its number says,
+        // and the later timing stays. Easing into that at 2 ms per vsync left the display ahead of the
+        // newest frame for up to a second, with nothing to interpolate towards. A lead that drops
+        // by more than half a vsync below what the delay covers is taken at once: one frame shows
+        // a little longer, instead of a second of plain frames.
+        if (slower_than_display && framegen_lead_min_s < 1e8) {
+            const double now_target_s = -framegen_lead_min_s + interpolationLeadMargin(vsync_duration);
+            if (now_target_s > interpolation_delay_s + vsync_duration * 0.5) {
+                interpolation_delay_s = now_target_s;
+                for (double &w : framegen_lead_windows_s)
+                    w = qMin(w, framegen_lead_min_s);
+            }
+        }
+        // A delay more than two frames above what the last two seconds needed (after a pause, or
+        // a lead that has come back) is dropped at once: easing down at 15 ms a second would show
+        // the picture that much later for a long while, or hold it still with the queue full.
+        if (slower_than_display && sorted[1] < 1e8 && target_delay_s < interpolation_delay_s - 2.0 * frame_s)
+            interpolation_delay_s = target_delay_s;
+        // Content as fast as the display (a 60 fps game, or one back from a 30 fps cutscene) is
+        // shown as it comes, as without interpolation. Easing the delay down instead kept a 60 fps
+        // game 5 frames (80 ms) late for seconds after a cutscene had raised it.
+        if (!slower_than_display)
+            interpolation_delay_s = 0.0;
+        interpolation_delay_s += qBound(-down_s, target_delay_s - interpolation_delay_s, up_s);
+        if (framegen_log) {
+            framegen_lead_min_us.store(lead_min_s < 1e8 ? static_cast<int>(lead_min_s * 1e6) : 0,
+                                       std::memory_order_relaxed);
+        }
+        if (playback_started)
+            qparams.pts = qMax(0.0, qparams.pts - interpolation_delay_s);
+        if (slower_than_display && playback_started) {
+            // Step the display clock exactly one vsync per render, on the grid of frame times (frames
+            // are timed in steps of the stream's frame interval, which the display interval divides
+            // for 30 fps on 60/120 Hz). Every source frame then lands on a vsync and the vsyncs
+            // between fall at fixed points (halfway on 60 Hz), so motion is even and every other
+            // picture on 60 Hz is a real frame the renderer can reuse rather than a new interpolated
+            // one. The clock jumps to the wall clock only when it is off by half a vsync or more
+            // (a missed vsync, the delay adapting, the display and console rates drifting apart).
+            // The grid is laid from the newest frame with the frames' own step split into whole
+            // vsyncs: frame times are counted in whole microseconds (16667 us, not 1/60 s), and a
+            // grid of exact vsyncs would drift off the frames by a millisecond in about 40 s.
+            const double steps = qMax(1.0, std::round(frame_s / vsync_duration));
+            const double step_s = frame_s / steps;
+            // libplacebo times frames slightly differently from our bookkeeping (it compensates
+            // drift and jitter itself), so the grid is also steered by where the last vsync really
+            // fell between two frames, halfway per render
+            if (framegen_phase_err_valid) {
+                framegen_phase_corr_s -= framegen_phase_err_frames * frame_s * 0.5;
+                framegen_phase_corr_s = std::remainder(framegen_phase_corr_s, step_s);
+                framegen_phase_err_valid = false;
+            }
+            const double anchor_s = (framegen_grid_anchor_s >= 0.0 ? framegen_grid_anchor_s : 0.0)
+                + framegen_phase_corr_s;
+            auto on_grid = [anchor_s, step_s](double t) {
+                return anchor_s + std::round((t - anchor_s) / step_s) * step_s;
+            };
+            const double target_s = qparams.pts;
+            const double next_s = framegen_display_pts_s + step_s;
+            if (framegen_display_pts_s < 0.0 || qAbs(target_s - next_s) >= step_s * 0.5)
+                framegen_display_pts_s = on_grid(target_s);
+            else
+                framegen_display_pts_s = on_grid(next_s);
+            qparams.pts = qMax(0.0, framegen_display_pts_s);
+        } else {
+            framegen_display_pts_s = -1.0;
+        }
+    }
     const int depth_limit = effectiveQueueDepthLimit();
     enum pl_queue_status queue_status;
     bool kept_frame_enqueued = false;
@@ -6961,6 +7538,8 @@ void QmlMainWindow::render()
     const int queue_depth_before_start = snapshotQueueDepth();
     const bool start_frame_backlogged = pending_frame_waiting;
     if (start_frame_backlogged && queue_depth_before_start >= depth_limit) {
+        if (framegen_log)
+            framegen_stats[FramegenDeferred].fetch_add(1, std::memory_order_relaxed);
         logRenderPhaseStall(start_frame_begin_us,
                             "start_frame_deferred",
                             0,
@@ -7614,7 +8193,32 @@ void QmlMainWindow::render()
         logLatencyStats("render_prep", render_call_begin_us - render_entry_us_local);
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
-    if (!(bypass_frame_queue
+    noteFramegenRender(vsync_duration);
+    if (frame_interpolation && !bypass_frame_queue)
+        checkFramegenLoad(vsync_duration);
+    struct pl_frame interpolated_frame = {};
+    const bool use_interpolated_frame = !bypass_frame_queue && frame_interpolation
+        && interpolatedFrameForMix(frame_mix, &interpolated_frame);
+    // a missed vsync right after interpolating counts against interpolation (see checkFramegenLoad)
+    framegen_interpolated_last = use_interpolated_frame || (frame_interpolation && !framegen_backoff_active
+        && frame_mix.num_frames >= 2);
+    // With frame interpolation the frames between two source frames are generated, and on the
+    // display grid every source frame is shown once, so libplacebo's frame mixing and redraw cache
+    // only add a full-resolution pass per vsync (about 70 ms of GPU time a second at 60 Hz on an
+    // M4). The mixer stays configured for queue timing (qparams.radius above); rendering picks the
+    // nearest frame instead.
+    if (frame_interpolation && !bypass_frame_queue) {
+        params.frame_mixer = nullptr;
+        params.skip_caching_single_frame = true;
+    }
+    if (framegen_log) {
+        params.info_callback = &QmlMainWindow::framegenRenderInfo;
+        params.info_priv = this;
+        framegen_rendering_interpolated = use_interpolated_frame;
+    }
+    if (!(use_interpolated_frame
+        ? pl_render_image(placebo_renderer, &interpolated_frame, &target_frame, &params)
+        : bypass_frame_queue
         ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
         : pl_render_image_mix(placebo_renderer, &frame_mix, &target_frame, &params)))
     {

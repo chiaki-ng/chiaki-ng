@@ -40,6 +40,8 @@ set(HEADER_FILES
 		include/chiaki/opusencoder.h
 		include/chiaki/orientation.h
 		include/chiaki/bitstream.h
+		include/chiaki/cadence.h
+		include/chiaki/framediff.h
 		include/chiaki/remote/holepunch.h
 		include/chiaki/remote/rudp.h
 		include/chiaki/remote/rudpsendbuffer.h)
@@ -85,6 +87,8 @@ set(SOURCE_FILES
 		src/opusencoder.c
 		src/orientation.c
 		src/bitstream.c
+		src/cadence.c
+		src/framediff.c
 		src/aia.c
 		src/aia.h
 		src/remote/holepunch.c

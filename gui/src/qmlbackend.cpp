@@ -313,6 +313,13 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     setConnectState(PsnConnectState::NotStarted);
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
+    // dropping repeats and interpolating apply at once, also during a stream
+    auto updateFrameRateSettings = [this]() {
+        drop_repeated_frames = this->settings->GetDropRepeatedFrames() || this->settings->GetFrameInterpolation();
+        this->window->setFrameInterpolation(this->settings->GetFrameInterpolation());
+    };
+    connect(settings_qml, &QmlSettings::dropRepeatedFramesChanged, this, updateFrameRateSettings);
+    connect(settings_qml, &QmlSettings::frameInterpolationChanged, this, updateFrameRateSettings);
         connect(settings_qml,
             &QmlSettings::vSyncEnabledChanged,
             window,
@@ -972,6 +979,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     session_info = connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
+    // interpolating between a frame and its repeat would show no motion half of the time
+    drop_repeated_frames = settings->GetDropRepeatedFrames() || settings->GetFrameInterpolation();
     {
         QMutexLocker locker(&hw_transfer_state_mutex);
         logged_hw_transfer_formats.clear();
@@ -1130,6 +1139,17 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         ChiakiFfmpegFrame frame = chiaki_ffmpeg_decoder_pull_frame(decoder, &frames_lost);
         if (!frame.frame)
             return;
+
+        // A game rendering at half the stream rate arrives as new frame, repeat, new frame, ...
+        // Dropping the repeats leaves only new frames, each shown for two stream frames.
+        const bool drop_repeat = drop_repeated_frames && frame.duplicate && !frame.recovered && frames_lost == 0;
+        window->noteFrameCadence(static_cast<int>(frame.cadence_mode), drop_repeat);
+        if (drop_repeat) {
+            av_frame_free(&frame.frame);
+            return;
+        }
+        if (drop_repeated_frames && frame.cadence_repeat > 1 && frame.duration > 0.0)
+            frame.duration *= frame.cadence_repeat;
         logDecoderDeliveryStats(static_cast<qint64>(chiaki_time_now_monotonic_us()), frames_lost, frame.recovered);
         logDecoderFramePtsStats(static_cast<qint64>(chiaki_time_now_monotonic_us()), frame.pts, frame.duration);
         if (frame.recovered)

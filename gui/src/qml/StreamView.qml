@@ -445,6 +445,72 @@ Item {
                         font.pixelSize: 18
                     }
                 }
+
+                Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: qsTr("frame cadence")
+                    font.pixelSize: 15
+                    opacity: Chiaki.session ? 1 : 0
+                    visible: opacity > 0
+
+                    Behavior on opacity { NumberAnimation { duration: 250 } }
+
+                    Label {
+                        anchors {
+                            right: parent.left
+                            baseline: parent.baseline
+                            rightMargin: 5
+                        }
+                        text: parent.visible ? Chiaki.window.frameCadence : ""
+                        color: "#a5d6a7"
+                        font.bold: true
+                        font.pixelSize: 18
+                    }
+                }
+
+                Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: qsTr("repeats dropped/s")
+                    font.pixelSize: 15
+                    opacity: Chiaki.session && Chiaki.window.repeatedFramesDropped > 0 ? 1 : 0
+                    visible: opacity > 0
+
+                    Behavior on opacity { NumberAnimation { duration: 250 } }
+
+                    Label {
+                        anchors {
+                            right: parent.left
+                            baseline: parent.baseline
+                            rightMargin: 5
+                        }
+                        text: parent.visible ? Chiaki.window.repeatedFramesDropped : ""
+                        color: "#a5d6a7"
+                        font.bold: true
+                        font.pixelSize: 18
+                    }
+                }
+
+                Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: qsTr("interpolated frames/s")
+                    font.pixelSize: 15
+                    opacity: Chiaki.session && Chiaki.window.interpolatedFrames > 0 ? 1 : 0
+                    visible: opacity > 0
+
+                    Behavior on opacity { NumberAnimation { duration: 250 } }
+
+                    Label {
+                        anchors {
+                            right: parent.left
+                            baseline: parent.baseline
+                            rightMargin: 5
+                        }
+                        text: parent.visible ? Chiaki.window.interpolatedFrames : ""
+                        color: "#a5d6a7"
+                        font.bold: true
+                        font.pixelSize: 18
+                    }
+                }
             }
         }
     }
@@ -544,6 +610,26 @@ Item {
                 checked: Chiaki.session && !Chiaki.session.muted
                 onToggled: Chiaki.session.muted = !Chiaki.session.muted
                 KeyNavigation.left: volumeSlider
+                KeyNavigation.right: frameGenButton
+                Keys.onReturnPressed: toggled()
+                Keys.onEscapePressed: menuController.close()
+            }
+
+            ToolButton {
+                id: frameGenButton
+                Layout.rightMargin: 20
+                // frame interpolation, applied at once (or from the next stream when this one renders
+                // frames directly, see QmlMainWindow::applyFrameInterpolationSetting)
+                text: Chiaki.settings.frameInterpolation && !Chiaki.window.frameInterpolationActive
+                    ? qsTr("Frame Gen (next stream)") : qsTr("Frame Gen")
+                padding: 10
+                checkable: true
+                checked: Chiaki.settings.frameInterpolation
+                onToggled: {
+                    Chiaki.settings.frameInterpolation = !Chiaki.settings.frameInterpolation;
+                    checked = Qt.binding(() => Chiaki.settings.frameInterpolation);
+                }
+                KeyNavigation.left: muteButton
                 KeyNavigation.right: zoomButton
                 Keys.onReturnPressed: toggled()
                 Keys.onEscapePressed: menuController.close()
@@ -556,7 +642,7 @@ Item {
                 checkable: true
                 checked: Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom
                 onToggled: Chiaki.window.videoMode = Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom ? ChiakiWindow.VideoMode.Normal : ChiakiWindow.VideoMode.Zoom
-                KeyNavigation.left: muteButton
+                KeyNavigation.left: frameGenButton
                 KeyNavigation.right: {
                     if(Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom)
                         zoomFactor

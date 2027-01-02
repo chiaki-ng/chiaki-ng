@@ -520,6 +520,14 @@ class Settings : public QObject
 		PlaceboFrameMixer GetPlaceboFrameMixer() const;
 		bool GetDirectFrameMapping() const { return settings.value("settings/direct_frame_mapping", true).toBool(); }
 		void SetDirectFrameMapping(bool enabled) { settings.setValue("settings/direct_frame_mapping", enabled); }
+		// drop the repeats a console sends when a game renders at half the stream rate (see chiaki/cadence.h)
+		bool GetDropRepeatedFrames() const { return settings.value("settings/drop_repeated_frames", false).toBool(); }
+		void SetDropRepeatedFrames(bool enabled) { settings.setValue("settings/drop_repeated_frames", enabled); }
+		// motion compensated frames between the frames of a game slower than the display (see framegen.h);
+		// implies dropping repeated frames and the frame queue; applies at once, see
+		// QmlMainWindow::applyFrameInterpolationSetting
+		bool GetFrameInterpolation() const { return settings.value("settings/frame_interpolation", false).toBool(); }
+		void SetFrameInterpolation(bool enabled) { settings.setValue("settings/frame_interpolation", enabled); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);
 
 		bool GetPlaceboDeinterlaceEnabled() const;

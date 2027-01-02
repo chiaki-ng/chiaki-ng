@@ -2,6 +2,8 @@
 #define CHIAKI_FFMPEG_DECODER_H
 
 #include <chiaki/config.h>
+#include <chiaki/cadence.h>
+#include <chiaki/framediff.h>
 #include <chiaki/log.h>
 #include <chiaki/thread.h>
 
@@ -26,7 +28,28 @@ struct chiaki_ffmpeg_frame_t
 	double pts;
 	double duration;
 	bool recovered;
+	/** the frame repeats the previous new frame (see cadence.h); only set in CHIAKI_CADENCE_MODE_HALF */
+	bool duplicate;
+	ChiakiCadenceMode cadence_mode;
+	/** stream frames a new frame covers in the current cadence (1 or 2), 0 if unknown */
+	unsigned cadence_repeat;
+	/** compressed size of the frame in bytes, 0 if unknown */
+	size_t encoded_size;
+	/** monotonic time the compressed frame arrived at the decoder, 0 if unknown */
+	uint64_t arrival_us;
 };
+
+#define CHIAKI_FFMPEG_FRAME_META_COUNT 64
+
+/** what is known about a compressed frame, looked up by pts once it is decoded */
+typedef struct chiaki_ffmpeg_frame_meta_t
+{
+	int64_t pts;
+	uint32_t encoded_size;
+	uint64_t arrival_us;
+	bool discontinuity;
+	bool valid;
+} ChiakiFfmpegFrameMeta;
 
 struct chiaki_ffmpeg_decoder_t
 {
@@ -50,6 +73,25 @@ struct chiaki_ffmpeg_decoder_t
 	double synthetic_candidate_duration_us;
 	uint64_t synthetic_last_sample_time_us;
 	uint8_t synthetic_candidate_count;
+
+	ChiakiFfmpegFrameMeta frame_meta[CHIAKI_FFMPEG_FRAME_META_COUNT];
+	unsigned frame_meta_next;
+	ChiakiCadenceDetector cadence;
+	/** log every decoded frame's size and classification (CHIAKI_CADENCE_LOG=1) */
+	bool cadence_log_frames;
+	uint64_t cadence_last_summary_us;
+	uint64_t cadence_summary_frames;
+	uint64_t cadence_summary_duplicates;
+	/**
+	 * Repeats are told apart by how much the decoded picture changed (framediff.h), which holds up
+	 * in busy scenes where the console's repeat frames are nearly as large as new ones. Falls back
+	 * to the encoded size for good when a picture cannot be read (CHIAKI_CADENCE_BY_SIZE=1 forces it).
+	 */
+	bool cadence_by_content;
+	ChiakiFrameDiff frame_diff;
+	AVFrame *frame_diff_map;
+	uint64_t frame_diff_time_us;
+	uint64_t frame_diff_count;
 };
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *decoder, ChiakiLog *log,
@@ -59,6 +101,7 @@ CHIAKI_EXPORT void chiaki_ffmpeg_decoder_fini(ChiakiFfmpegDecoder *decoder);
 CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
 CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDecoder *decoder, int32_t *frames_lost);
 CHIAKI_EXPORT enum AVPixelFormat chiaki_ffmpeg_decoder_get_pixel_format(ChiakiFfmpegDecoder *decoder);
+CHIAKI_EXPORT void chiaki_ffmpeg_decoder_get_cadence_stats(ChiakiFfmpegDecoder *decoder, ChiakiCadenceStats *stats);
 
 /**
  * Compute the wall-clock pts (seconds) and frame duration (seconds) from raw
