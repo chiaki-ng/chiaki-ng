@@ -446,6 +446,9 @@ class Settings : public QObject
 		bool GetDpadTouchEnabled() const;
 		void SetDpadTouchEnabled(bool enabled);
 
+		bool GetTouchpadClickOnly() const;
+		void SetTouchpadClickOnly(bool enabled);
+
 		uint16_t GetDpadTouchIncrement() const;
 		void SetDpadTouchIncrement(uint16_t increment);
 
