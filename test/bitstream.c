@@ -3,7 +3,9 @@
 #include <munit.h>
 
 #include <chiaki/bitstream.h>
+#include <chiaki/session.h>
 #include <stdio.h>
+#include "test_log.h"
 
 #define ARRAY_SIZE(a) sizeof(a) / sizeof(a[0])
 
@@ -170,6 +172,58 @@ static MunitResult test_bitstream_set_ref_h265(const MunitParameter params[], vo
 	return MUNIT_OK;
 }
 
+typedef struct
+{
+	ChiakiVideoReceiver *receiver;
+	int frames;
+} IdrSamples;
+
+static bool reject_first_idr(uint8_t *buf, size_t size, int32_t lost, bool recovered, void *user)
+{
+	IdrSamples *samples = user;
+	samples->frames++;
+	if(samples->frames == 1)
+		return false;
+	if(samples->frames == 2)
+		chiaki_video_receiver_set_waiting_for_idr(samples->receiver, true);
+	return true;
+}
+
+static MunitResult test_retry_rejected_idr(const MunitParameter params[], void *fixture)
+{
+	ChiakiSession session = { .log = get_test_log() };
+	session.connect_info.video_profile.codec = CHIAKI_CODEC_H264;
+	ChiakiVideoReceiver receiver;
+	chiaki_video_receiver_init(&receiver, &session, NULL);
+	receiver.profile_cur = 0; // Profile header already accepted.
+	IdrSamples samples = { .receiver = &receiver };
+	chiaki_session_set_video_sample_cb(&session, reject_first_idr, &samples);
+	chiaki_video_receiver_set_waiting_for_idr(&receiver, true);
+
+	// One video unit with a two-byte padding length and an H.264 IDR.
+	uint8_t unit[] = { 0, 0, 0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x3a, 0x26, 0x28, 0x00, 0x09, 0x02, 0xe0 };
+	ChiakiTakionAVPacket packet = {
+		.is_video = true, .units_in_frame_total = 1, .data = unit, .data_size = sizeof(unit),
+	};
+	chiaki_video_receiver_av_packet(&receiver, &packet);
+	munit_assert_int(samples.frames, ==, 1);
+	munit_assert_true(chiaki_video_receiver_get_waiting_for_idr(&receiver));
+
+	// Accepting a frame must not cancel a new request made by the callback.
+	packet.frame_index++;
+	chiaki_video_receiver_av_packet(&receiver, &packet);
+	munit_assert_int(samples.frames, ==, 2);
+	munit_assert_true(chiaki_video_receiver_get_waiting_for_idr(&receiver));
+
+	packet.frame_index++;
+	chiaki_video_receiver_av_packet(&receiver, &packet);
+	munit_assert_int(samples.frames, ==, 3);
+	munit_assert_false(chiaki_video_receiver_get_waiting_for_idr(&receiver));
+	munit_assert_int(receiver.frame_index_prev_complete, ==, packet.frame_index);
+	chiaki_video_receiver_fini(&receiver);
+	return MUNIT_OK;
+}
+
 MunitTest tests_bitstream[] = {
 	{
 		"/bitstream_parse_h264",
@@ -198,6 +252,14 @@ MunitTest tests_bitstream[] = {
 	{
 		"/bitstream_set_ref_h265",
 		test_bitstream_set_ref_h265,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/retry_rejected_idr",
+		test_retry_rejected_idr,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,

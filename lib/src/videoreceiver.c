@@ -59,6 +59,7 @@ CHIAKI_EXPORT void chiaki_video_receiver_init(ChiakiVideoReceiver *video_receive
 	chiaki_bitstream_init(&video_receiver->bitstream, video_receiver->log, video_receiver->session->connect_info.video_profile.codec);
 	chiaki_mutex_init(&video_receiver->waiting_for_idr_mutex, false);
 	video_receiver->waiting_for_idr = false;
+	video_receiver->processing_idr = false;
 	video_receiver->idr_request_last_ms = 0;
 	chiaki_mutex_init(&video_receiver->frames_lost_mutex, false);
 }
@@ -76,6 +77,7 @@ CHIAKI_EXPORT void chiaki_video_receiver_set_waiting_for_idr(ChiakiVideoReceiver
 {
 	chiaki_mutex_lock(&video_receiver->waiting_for_idr_mutex);
 	video_receiver->waiting_for_idr = waiting_for_idr;
+	video_receiver->processing_idr = false;
 	if(waiting_for_idr)
 		video_receiver->idr_request_last_ms = chiaki_time_now_monotonic_ms();
 	chiaki_mutex_unlock(&video_receiver->waiting_for_idr_mutex);
@@ -274,24 +276,22 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 
 	bool succ = flush_result != CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_FAILED;
 	bool recovered = false;
+	bool received_idr = false;
 
 	ChiakiBitstreamSlice slice;
 	if(chiaki_bitstream_slice(&video_receiver->bitstream, frame, frame_size, &slice))
 	{
-		if(chiaki_video_receiver_get_waiting_for_idr(video_receiver))
+		chiaki_mutex_lock(&video_receiver->waiting_for_idr_mutex);
+		bool waiting_for_idr = video_receiver->waiting_for_idr;
+		received_idr = waiting_for_idr && slice.slice_type == CHIAKI_BITSTREAM_SLICE_I;
+		video_receiver->processing_idr = received_idr;
+		chiaki_mutex_unlock(&video_receiver->waiting_for_idr_mutex);
+		if(waiting_for_idr && !received_idr)
 		{
-			if(slice.slice_type == CHIAKI_BITSTREAM_SLICE_I)
-			{
-				chiaki_video_receiver_set_waiting_for_idr(video_receiver, false);
-				CHIAKI_LOGI(video_receiver->log, "Received IDR frame, resuming decode");
-			}
-			else
-			{
-				CHIAKI_LOGV(video_receiver->log, "Skipping P-frame %d while waiting for IDR", (int)video_receiver->frame_index_cur);
-				video_receiver_retry_idr_request(video_receiver);
-				video_receiver->frame_index_prev = video_receiver->frame_index_cur;
-				return CHIAKI_ERR_SUCCESS;
-			}
+			CHIAKI_LOGV(video_receiver->log, "Skipping P-frame %d while waiting for IDR", (int)video_receiver->frame_index_cur);
+			video_receiver_retry_idr_request(video_receiver);
+			video_receiver->frame_index_prev = video_receiver->frame_index_cur;
+			return CHIAKI_ERR_SUCCESS;
 		}
 
 		if(slice.slice_type == CHIAKI_BITSTREAM_SLICE_P)
@@ -341,6 +341,21 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 			add_ref_frame(video_receiver, video_receiver->frame_index_cur);
 			CHIAKI_LOGV(video_receiver->log, "Added reference %c frame %d", slice.slice_type == CHIAKI_BITSTREAM_SLICE_I ? 'I' : 'P', (int)video_receiver->frame_index_cur);
 		}
+	}
+
+	if(received_idr)
+	{
+		// The callback can request another IDR. Only complete the original wait.
+		chiaki_mutex_lock(&video_receiver->waiting_for_idr_mutex);
+		bool resume = succ && video_receiver->processing_idr;
+		if(resume)
+			video_receiver->waiting_for_idr = false;
+		video_receiver->processing_idr = false;
+		chiaki_mutex_unlock(&video_receiver->waiting_for_idr_mutex);
+		if(resume)
+			CHIAKI_LOGI(video_receiver->log, "Received IDR frame, resuming decode");
+		else if(!succ)
+			video_receiver_retry_idr_request(video_receiver);
 	}
 
 	video_receiver->frame_index_prev = video_receiver->frame_index_cur;
