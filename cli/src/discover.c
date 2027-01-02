@@ -2,6 +2,8 @@
 
 #include <chiaki-cli.h>
 
+#include "registered_host.h"
+
 #include <chiaki/discovery.h>
 
 #include <argp.h>
@@ -11,7 +13,8 @@
 #include <string.h>
 #include <netinet/in.h>
 
-static char doc[] = "Send a PS4 or PS5 discovery request.";
+static char doc[] = "Send a PS4 or PS5 discovery request."
+	"\vNICKNAME is the name of a console registered in the GUI. Its keys come from the settings of the GUI and it is searched in the local network if no host is given (macOS only).";
 
 #define ARG_KEY_HOST 'h'
 #define ARG_KEY_TIMEOUT 't'
@@ -24,6 +27,7 @@ static struct argp_option options[] = {
 
 typedef struct arguments
 {
+	const char *nickname;
 	const char *host;
 	const char *timeout;
 } Arguments;
@@ -41,7 +45,9 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 			arguments->timeout = arg;
 			break;
 		case ARGP_KEY_ARG:
-			argp_usage(state);
+			if(state->arg_num > 0)
+				argp_usage(state);
+			arguments->nickname = arg;
 			break;
 		default:
 			return ARGP_ERR_UNKNOWN;
@@ -50,11 +56,18 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 	return 0;
 }
 
-static struct argp argp = { options, parse_opt, 0, doc, 0, 0, 0 };
+static struct argp argp = { options, parse_opt, "[NICKNAME]", doc, 0, 0, 0 };
+
+typedef struct discover_context
+{
+	ChiakiLog *log;
+	ChiakiBoolPredCond done;
+} DiscoverContext;
 
 static void discovery_cb(ChiakiDiscoveryHost *host, void *user)
 {
-	ChiakiLog *log = user;
+	DiscoverContext *ctx = user;
+	ChiakiLog *log = ctx->log;
 
 	CHIAKI_LOGI(log, "--");
 	CHIAKI_LOGI(log, "Discovered Host:");
@@ -85,6 +98,8 @@ static void discovery_cb(ChiakiDiscoveryHost *host, void *user)
 		CHIAKI_LOGI(log, "Running App Name:                  %s%s", host->running_app_name, (strcmp(host->running_app_name, "Persona 5") == 0 ? " (best game ever)" : ""));
 
 	CHIAKI_LOGI(log, "--");
+
+	chiaki_bool_pred_cond_signal(&ctx->done);
 }
 
 CHIAKI_EXPORT int chiaki_cli_cmd_discover(ChiakiLog *log, int argc, char *argv[])
@@ -94,6 +109,20 @@ CHIAKI_EXPORT int chiaki_cli_cmd_discover(ChiakiLog *log, int argc, char *argv[]
 	error_t argp_r = argp_parse(&argp, argc, argv, ARGP_IN_ORDER, NULL, &arguments);
 	if(argp_r != 0)
 		return 1;
+
+	RegisteredHost registered;
+	char addr[64];
+	if(arguments.nickname)
+	{
+		if(!registered_host_load(log, arguments.nickname, &registered))
+			return 1;
+		if(!arguments.host)
+		{
+			if(!registered_host_find_addr(log, &registered, addr, sizeof(addr)))
+				return 1;
+			arguments.host = addr;
+		}
+	}
 
 	if(!arguments.host)
 	{
@@ -164,11 +193,21 @@ CHIAKI_EXPORT int chiaki_cli_cmd_discover(ChiakiLog *log, int argc, char *argv[]
 		goto cleanup_host_addr;
 	}
 
+	DiscoverContext ctx = { 0 };
+	ctx.log = log;
+	err = chiaki_bool_pred_cond_init(&ctx.done);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		CHIAKI_LOGE(log, "Discovery cond init failed");
+		goto cleanup;
+	}
+
 	ChiakiDiscoveryThread thread;
-	err = chiaki_discovery_thread_start_oneshot(&thread, &discovery, discovery_cb, NULL);
+	err = chiaki_discovery_thread_start_oneshot(&thread, &discovery, discovery_cb, &ctx);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(log, "Discovery thread init failed");
+		chiaki_bool_pred_cond_fini(&ctx.done);
 		goto cleanup;
 	}
 	err = chiaki_discovery_send(&discovery, &packet, host_addr, host_addr_len);
@@ -183,14 +222,15 @@ CHIAKI_EXPORT int chiaki_cli_cmd_discover(ChiakiLog *log, int argc, char *argv[]
 	if(err != CHIAKI_ERR_SUCCESS)
 		CHIAKI_LOGE(log, "Failed to send discovery packet for PS5: %s", chiaki_error_string(err));
 	uint64_t timeout_ms=(timeout_sec * 1000);
-	err = chiaki_thread_timedjoin(&thread.thread, NULL, timeout_ms);
+	chiaki_bool_pred_cond_lock(&ctx.done);
+	err = chiaki_bool_pred_cond_timedwait(&ctx.done, timeout_ms);
+	chiaki_bool_pred_cond_unlock(&ctx.done);
+	chiaki_discovery_thread_stop(&thread);
+	chiaki_bool_pred_cond_fini(&ctx.done);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		if(err == CHIAKI_ERR_TIMEOUT)
-		{
 			CHIAKI_LOGE(log, "Discovery request timed out after timeout: %.*f seconds", 1, timeout_sec);
-			chiaki_discovery_thread_stop(&thread);
-		}
 		goto cleanup;
 	}
 	chiaki_discovery_fini(&discovery);

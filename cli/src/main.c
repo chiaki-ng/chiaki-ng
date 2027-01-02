@@ -13,6 +13,7 @@ static const char doc[] =
 	"\v"
 	"Supported commands are:\n"
 	"  discover    Discover Consoles.\n"
+	"  sleep       Put Console into Rest Mode.\n"
 	"  wakeup      Send Wakeup Packet.\n";
 
 #define ARG_KEY_VERBOSE 'v'
@@ -59,6 +60,8 @@ static int parse_opt(int key, char *arg, struct argp_state *state)
 		case ARGP_KEY_ARG:
 			if(strcmp(arg, "discover") == 0)
 				exit(call_subcmd(state, "discover", chiaki_cli_cmd_discover));
+			else if(strcmp(arg, "sleep") == 0)
+				exit(call_subcmd(state, "sleep", chiaki_cli_cmd_sleep));
 			else if(strcmp(arg, "wakeup") == 0)
 				exit(call_subcmd(state, "wakeup", chiaki_cli_cmd_wakeup));
 			// fallthrough
