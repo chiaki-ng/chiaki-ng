@@ -2,7 +2,7 @@
 
 !!! Note "Copy of the chiaki-ng for Apple privacy policy"
 
-    This page is a copy of [PRIVACY.md in the chiaki-ng-swift repository](https://github.com/chiaki-ng/chiaki-ng-swift/blob/main/PRIVACY.md){target="_blank" rel="noopener"}, where its history is kept. For chiaki-ng for Windows, Linux and macOS, see [its own privacy policy](../privacy.md).
+    This page is a copy of [PRIVACY.md in the chiaki-ng-apple repository](https://github.com/chiaki-ng/chiaki-ng-apple/blob/main/PRIVACY.md){target="_blank" rel="noopener"}, where its history is kept. For chiaki-ng for Windows, Linux and macOS, see [its own privacy policy](../privacy.md).
 
 Effective 16 December 2026.
 
@@ -63,4 +63,4 @@ If this policy changes, the new version will be published here with a new effect
 
 ## Contact
 
-Questions about this policy can be asked through the project's GitHub issues at https://github.com/chiaki-ng/chiaki-ng-swift/issues or by email to streetpea@proton.me.
+Questions about this policy can be asked through the project's GitHub issues at https://github.com/chiaki-ng/chiaki-ng-apple/issues or by email to streetpea@proton.me.
