@@ -22,6 +22,8 @@ static QVector<QPair<uint32_t, Qt::Key>> key_map = {
     { CHIAKI_CONTROLLER_BUTTON_OPTIONS, Qt::Key_Menu },
     { CHIAKI_CONTROLLER_BUTTON_L3, Qt::Key_F1},
     { CHIAKI_CONTROLLER_BUTTON_R3, Qt::Key_F2},
+    { CHIAKI_CONTROLLER_ANALOG_BUTTON_L2, Qt::Key_F3 },
+    { CHIAKI_CONTROLLER_ANALOG_BUTTON_R2, Qt::Key_F4 },
 };
 
 QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObject *parent)
@@ -34,7 +36,7 @@ QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObje
     connect(repeat_timer, &QTimer::timeout, this, [this]() {
         if (!repeat_running++)
             repeat_timer->start(80);
-        sendKey(pressed_key);
+        sendKey(pressed_key, Qt::NoModifier, true);
         if (repeat_running == 50)
             repeat_timer->stop();
     });
@@ -42,6 +44,10 @@ QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObje
     connect(controller, &Controller::StateChanged, this, [this]() {
         auto state = controller->GetState();
         auto buttons = state.buttons;
+        if (state.l2_state > 128)
+            buttons |= CHIAKI_CONTROLLER_ANALOG_BUTTON_L2;
+        if (state.r2_state > 128)
+            buttons |= CHIAKI_CONTROLLER_ANALOG_BUTTON_R2;
 
         if (state.left_x > 30000)
             buttons |= CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT;
@@ -114,7 +120,7 @@ QString QmlController::GetVIDPID() const
     return controller->GetVIDPIDString();
 }
 
-void QmlController::sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers)
+void QmlController::sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers, bool autorep)
 {
     // SDL2-compat/SDL3 on macOS can expose a single physical controller as
     // two devices, creating two QmlController instances that both fire for
@@ -139,8 +145,8 @@ void QmlController::sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers)
             receiver = focus_window;
     }
 
-    QKeyEvent press(QEvent::KeyPress, key, modifiers);
-    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+    QKeyEvent press(QEvent::KeyPress, key, modifiers, QString(), autorep);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, QString(), autorep);
     QGuiApplication::sendEvent(receiver, &press);
     QGuiApplication::sendEvent(receiver, &release);
 }

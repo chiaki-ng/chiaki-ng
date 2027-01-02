@@ -8,6 +8,7 @@ import org.streetpea.chiaking
 import "controls" as C
 
 DialogView {
+    id: dialog
     property var consoleIndex
     title: qsTr("Set console pin")
     buttonText: qsTr("Set")
@@ -31,11 +32,10 @@ DialogView {
                             text: qsTr("Remote Play PIN (4 digits):")
                         }
 
-                        TextField {
+                        PinPad {
                             id: pin
-                            validator: RegularExpressionValidator { regularExpression: /[0-9]{4}/ }
-                            echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                            Layout.preferredWidth: 400
+                            onEntered: dialog.accepted()
+                            onCanceled: dialog.close()
                         }
         }
 
