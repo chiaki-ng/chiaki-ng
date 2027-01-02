@@ -186,7 +186,8 @@ class StreamSession : public QObject
 		QList<double> packet_loss_history;
 		QAtomicInteger<quint64> decoder_flush_generation{0};
 		bool cant_display = false;
-		int haptics_handheld;
+		QAtomicInteger<bool> handheld_haptics_enabled{true};
+		bool IsHandheldRumbleTarget(Controller *controller) const;
 		float rumble_multiplier;
 		int ps5_rumble_intensity;
 		int ps5_trigger_intensity;

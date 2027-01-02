@@ -369,7 +369,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	audio_out(0),
 	audio_in(0),
 	haptics_output(0),
-	haptics_handheld(0),
 	session_started(false),
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	sdeck(nullptr),
@@ -673,7 +672,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		// Connect Steam Deck haptics with a delay to give other potential haptics time to set up
 		if(sdeck)
 		{
-			haptics_handheld++;
 			QTimer::singleShot(STEAMDECK_HAPTIC_CONNECT_DELAY_MS, this, &StreamSession::ConnectSdeckHaptics);
 		}
 #endif
@@ -1157,6 +1155,15 @@ void StreamSession::HandleDpadTouchEvent(ChiakiControllerState *state, bool plac
 	CHIAKI_LOGW(GetChiakiLog(), "Dpad Touch event called without dpad press, ignoring...");
 }
 
+bool StreamSession::IsHandheldRumbleTarget(Controller *controller) const
+{
+#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
+	if(sdeck && controller->IsSteamVirtualUnmasked())
+		return true;
+#endif
+	return controller->IsHandheld();
+}
+
 void StreamSession::UpdateGamepads()
 {
 #if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
@@ -1170,10 +1177,6 @@ void StreamSession::UpdateGamepads()
 			if (controller->IsDualSense() || controller->IsDualSenseEdge())
 			{
 				DisconnectHaptics();
-			}
-			if (!controller->IsHandheld() && !controller->IsSteamVirtualUnmasked())
-			{
-				haptics_handheld++;
 			}
 			controller->Unref();
 		}
@@ -1194,20 +1197,6 @@ void StreamSession::UpdateGamepads()
 			connect(controller, &Controller::StateChanged, this, &StreamSession::SendFeedbackState);
 			connect(controller, &Controller::MicButtonPush, this, &StreamSession::ToggleMute);
 			controllers[controller_id] = controller;
-			if(controller->IsHandheld())
-			{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-				// let sdeck handle haptics bc sdeck works even if Steam is running whereas checking via SDL only works if Steam is not running
-				if(!sdeck)
-					haptics_handheld++;
-#else
-				haptics_handheld++;
-#endif
-			}
-			if (!controller->IsHandheld() && !controller->IsSteamVirtualUnmasked())
-			{
-				haptics_handheld--;
-			}
 			QTimer::singleShot(1000, this, [this, controller_id] {
 				// The controller may have been removed (and released) before this fires
 				// (e.g. a quick disconnect), so re-look it up instead of capturing a raw pointer.
@@ -1228,6 +1217,25 @@ void StreamSession::UpdateGamepads()
 				QTimer::singleShot(1000, this, &StreamSession::WaitHaptics);
 			}
 		}
+	}
+	// A handheld can expose multiple endpoints. Any external pad takes
+	// priority, regardless of how many times those endpoints reconnect.
+	bool external_connected = false;
+	for(auto controller : controllers)
+	{
+		if(!controller->IsHandheld() && !controller->IsSteamVirtualUnmasked())
+		{
+			external_connected = true;
+			break;
+		}
+	}
+	const bool was_enabled = handheld_haptics_enabled.fetchAndStoreRelaxed(!external_connected);
+	if(external_connected && was_enabled)
+	{
+		// An SDL rumble already in flight could otherwise last another five seconds.
+		for(auto controller : controllers)
+			if(IsHandheldRumbleTarget(controller))
+				controller->SetRumble(0, 0);
 	}
 	SendFeedbackState();
 #endif
@@ -1829,11 +1837,7 @@ void StreamSession::ConnectRumbleHaptics()
 		QMetaObject::invokeMethod(this, [this, strength]() {
 			for(auto controller : controllers)
 			{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-				if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
-#else
-				if(haptics_handheld < 1 && controller->IsHandheld())
-#endif
+				if(!handheld_haptics_enabled.loadRelaxed() && IsHandheldRumbleTarget(controller))
 					continue;
 
 				if(strength > 0 || rumble_haptics_on)
@@ -2212,7 +2216,7 @@ void StreamSession::PushHapticsFrame(uint8_t *buf, size_t buf_size)
 	}
 
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-	if(sdeck && haptics_handheld > 0 && enable_steamdeck_haptics)
+	if(sdeck && handheld_haptics_enabled.loadRelaxed() && enable_steamdeck_haptics)
 	{
 		if(ps5_rumble_intensity < 0 || haptic_override < 0.01)
 			return;
@@ -2309,11 +2313,7 @@ void StreamSession::PushHapticsFrame(uint8_t *buf, size_t buf_size)
 		bool send_rumble_haptics = false;
 		for(auto controller : controllers)
 		{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-			if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
-#else
-			if(haptics_handheld < 1 && controller->IsHandheld())
-#endif
+			if(!handheld_haptics_enabled.loadRelaxed() && IsHandheldRumbleTarget(controller))
 				continue;
 			send_rumble_haptics = true;
 		}
@@ -2421,11 +2421,7 @@ void StreamSession::Event(ChiakiEvent *event)
 			QMetaObject::invokeMethod(this, [this, left, right, left_adj, right_adj]() {
 				for(auto controller : controllers)
 				{
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-					if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
-#else
-					if(haptics_handheld < 1 && controller->IsHandheld())
-#endif
+					if(!handheld_haptics_enabled.loadRelaxed() && IsHandheldRumbleTarget(controller))
 						continue;
 					if(controller->IsDualSense() || controller->IsDualSenseEdge())
 						controller->SetRumble(left, right);
