@@ -24,6 +24,10 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool verticalDeck READ verticalDeck WRITE setVerticalDeck NOTIFY verticalDeckChanged)
 #endif
     Q_PROPERTY(bool buttonsByPosition READ buttonsByPosition WRITE setButtonsByPosition NOTIFY buttonsByPositionChanged)
+    Q_PROPERTY(int gyroAimActivation READ gyroAimActivation WRITE setGyroAimActivation NOTIFY gyroAimActivationChanged)
+    Q_PROPERTY(int gyroAimSensitivity READ gyroAimSensitivity WRITE setGyroAimSensitivity NOTIFY gyroAimSensitivityChanged)
+    Q_PROPERTY(int gyroAimAntiDeadzone READ gyroAimAntiDeadzone WRITE setGyroAimAntiDeadzone NOTIFY gyroAimAntiDeadzoneChanged)
+    Q_PROPERTY(bool gyroAimInvertY READ gyroAimInvertY WRITE setGyroAimInvertY NOTIFY gyroAimInvertYChanged)
     Q_PROPERTY(bool startMicUnmuted READ startMicUnmuted WRITE setStartMicUnmuted NOTIFY startMicUnmutedChanged)
 #ifdef CHIAKI_GUI_ENABLE_SPEEX
     Q_PROPERTY(bool speechProcessing READ speechProcessing WRITE setSpeechProcessing NOTIFY speechProcessingChanged)
@@ -221,6 +225,18 @@ public:
 
     bool buttonsByPosition() const;
     void setButtonsByPosition(bool buttonsByPosition);
+
+    int gyroAimActivation() const;
+    void setGyroAimActivation(int activation);
+
+    int gyroAimSensitivity() const;
+    void setGyroAimSensitivity(int percent);
+
+    int gyroAimAntiDeadzone() const;
+    void setGyroAimAntiDeadzone(int percent);
+
+    bool gyroAimInvertY() const;
+    void setGyroAimInvertY(bool invert);
 
     bool iDROnFECFailureEnabled() const;
     void setIDROnFECFailureEnabled(bool enabled);
@@ -623,6 +639,10 @@ signals:
     void vSyncEnabledChanged();
     void rumbleHapticsIntensityChanged();
     void buttonsByPositionChanged();
+    void gyroAimActivationChanged();
+    void gyroAimSensitivityChanged();
+    void gyroAimAntiDeadzoneChanged();
+    void gyroAimInvertYChanged();
     void allowJoystickBackgroundEventsChanged();
     void startMicUnmutedChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE

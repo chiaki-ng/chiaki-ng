@@ -182,6 +182,16 @@ Gryo directly maps for games that support it (i.e., Concrete genie, Astro's Play
 
 Additionally, you can use gyro controls for camera options with any game by mapping gyro `As joystick` and adding a condition for when it's used (i.e., `On` with a condition of `right joystick touch`) in the gyro settings for `chiaki-ng`. I have done this in the [default `chiaki-ng` control setting](#default-chiaki-ng-layout-mapping-full-view) and you can do it in your custom control scheme. However, when playing games that have native gyro support (such as Concrete Genie or The Last of Us) you will most likely want to change the gyro mapping from `As joystick` to `None` so that gyro only maps to gyro in the game (i.e., you don't make your camera move when you're trying to shake your flashlight, etc.).
 
+#### Gyro Aiming
+
+Without Steam Input, `chiaki-ng` can turn the controller's gyro into right stick movement itself, for games without gyro aiming of their own. Set `Gyro Aiming` in Settings->Controllers to `Always`, `While L2 is held` or `While L1 is held`. The setting takes effect from the next stream.
+
+- `Gyro Aim Sensitivity`: at 100 %, turning the controller at 120 degrees per second pushes the stick all the way
+- `Gyro Aim Anti-Deadzone`: the smallest stick deflection the gyro produces, so that slow movements get past the game's own deadzone. Lower it if the camera jumps when you start turning, raise it if slow turns don't move the camera
+- `Gyro Aim Invert Y`: tilting the controller up looks down
+
+Leave it `Off` in games with native gyro support, otherwise the camera moves twice.
+
 ### Haptics and Adaptive Triggers
 
 PlayStation 5 haptics are mapped for both the DualSense controller (usb connection required) and the Steam Deck controller and adaptive triggers are mapped for the DualSense controller (usb or bluetooth).

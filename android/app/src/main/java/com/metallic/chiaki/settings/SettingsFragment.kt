@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.*
 import com.metallic.chiaki.R
+import com.metallic.chiaki.common.GyroAimActivation
 import com.metallic.chiaki.common.Preferences
 import com.metallic.chiaki.common.exportAndShareAllSettings
 import com.metallic.chiaki.common.ext.viewModelFactory
@@ -27,6 +28,7 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 		preferences.rumbleEnabledKey -> preferences.rumbleEnabled
 		preferences.motionEnabledKey -> preferences.motionEnabled
 		preferences.buttonHapticEnabledKey -> preferences.buttonHapticEnabled
+		preferences.gyroAimInvertYKey -> preferences.gyroAimInvertY
 		else -> defValue
 	}
 
@@ -39,6 +41,23 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 			preferences.rumbleEnabledKey -> preferences.rumbleEnabled = value
 			preferences.motionEnabledKey -> preferences.motionEnabled = value
 			preferences.buttonHapticEnabledKey -> preferences.buttonHapticEnabled = value
+			preferences.gyroAimInvertYKey -> preferences.gyroAimInvertY = value
+		}
+	}
+
+	override fun getInt(key: String?, defValue: Int) = when(key)
+	{
+		preferences.gyroAimSensitivityKey -> preferences.gyroAimSensitivity
+		preferences.gyroAimAntiDeadzoneKey -> preferences.gyroAimAntiDeadzone
+		else -> defValue
+	}
+
+	override fun putInt(key: String?, value: Int)
+	{
+		when(key)
+		{
+			preferences.gyroAimSensitivityKey -> preferences.gyroAimSensitivity = value
+			preferences.gyroAimAntiDeadzoneKey -> preferences.gyroAimAntiDeadzone = value
 		}
 	}
 
@@ -48,6 +67,7 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 		preferences.fpsKey -> preferences.fps.value
 		preferences.bitrateKey -> preferences.bitrate?.toString() ?: ""
 		preferences.codecKey -> preferences.codec.value
+		preferences.gyroAimActivationKey -> preferences.gyroAimActivation.value
 		else -> defValue
 	}
 
@@ -71,6 +91,7 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 				val codec = Preferences.Codec.values().firstOrNull { it.value == value } ?: return
 				preferences.codec = codec
 			}
+			preferences.gyroAimActivationKey -> preferences.gyroAimActivation = GyroAimActivation.of(value)
 		}
 	}
 }
@@ -124,6 +145,8 @@ class SettingsFragment: PreferenceFragmentCompat(), TitleFragment
 			it.entries = Preferences.codecAll.map { codec -> getString(codec.title) }.toTypedArray()
 		}
 
+		setupGyroAim(preferences)
+
 		val registeredHostsPreference = preferenceScreen.findPreference<Preference>("registered_hosts")
 		viewModel.registeredHostsCount.observe(this, Observer {
 			registeredHostsPreference?.summary = getString(R.string.preferences_registered_hosts_summary, it)
@@ -131,6 +154,26 @@ class SettingsFragment: PreferenceFragmentCompat(), TitleFragment
 
 		preferenceScreen.findPreference<Preference>(getString(R.string.preferences_export_settings_key))?.setOnPreferenceClickListener { exportSettings(); true }
 		preferenceScreen.findPreference<Preference>(getString(R.string.preferences_import_settings_key))?.setOnPreferenceClickListener { importSettings(); true }
+	}
+
+	private fun setupGyroAim(preferences: Preferences)
+	{
+		val tuning = listOf(
+			R.string.preferences_gyro_aim_sensitivity_key,
+			R.string.preferences_gyro_aim_anti_deadzone_key,
+			R.string.preferences_gyro_aim_invert_y_key
+		).mapNotNull { preferenceScreen.findPreference<Preference>(getString(it)) }
+		fun updateEnabled(activation: GyroAimActivation) = tuning.forEach { it.isEnabled = activation != GyroAimActivation.OFF }
+
+		preferenceScreen.findPreference<ListPreference>(getString(R.string.preferences_gyro_aim_activation_key))?.let {
+			it.entryValues = GyroAimActivation.values().map { activation -> activation.value }.toTypedArray()
+			it.entries = GyroAimActivation.values().map { activation -> getString(activation.title) }.toTypedArray()
+			it.setOnPreferenceChangeListener { _, value ->
+				updateEnabled(GyroAimActivation.of(value as String?))
+				true
+			}
+		}
+		updateEnabled(preferences.gyroAimActivation)
 	}
 
 	override fun getTitle(resources: Resources): String = resources.getString(R.string.title_settings)

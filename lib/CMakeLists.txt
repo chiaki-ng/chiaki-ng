@@ -39,6 +39,7 @@ set(HEADER_FILES
 		include/chiaki/opusdecoder.h
 		include/chiaki/opusencoder.h
 		include/chiaki/orientation.h
+		include/chiaki/gyroaim.h
 		include/chiaki/bitstream.h
 		include/chiaki/remote/holepunch.h
 		include/chiaki/remote/rudp.h
@@ -84,6 +85,7 @@ set(SOURCE_FILES
 		src/opusdecoder.c
 		src/opusencoder.c
 		src/orientation.c
+		src/gyroaim.c
 		src/bitstream.c
 		src/aia.c
 		src/aia.h
@@ -146,6 +148,11 @@ target_include_directories(chiaki-lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/includ
 
 find_package(Threads REQUIRED)
 target_link_libraries(chiaki-lib Threads::Threads)
+
+find_library(CHIAKI_LIB_MATH m)
+if(CHIAKI_LIB_MATH)
+	target_link_libraries(chiaki-lib ${CHIAKI_LIB_MATH})
+endif()
 
 if(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT)
 	target_link_libraries(chiaki-lib json-c)

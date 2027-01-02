@@ -52,6 +52,37 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        app:key="category_gyro_aim"
+        app:title="@string/preferences_category_title_gyro_aim"
+        app:summary="@string/preferences_category_summary_gyro_aim">
+        <ListPreference
+            app:key="@string/preferences_gyro_aim_activation_key"
+            app:title="@string/preferences_gyro_aim_activation_title"
+            app:summary="%s"
+            app:icon="@drawable/ic_motion"/>
+
+        <SeekBarPreference
+            app:key="@string/preferences_gyro_aim_sensitivity_key"
+            app:title="@string/preferences_gyro_aim_sensitivity_title"
+            app:summary="@string/preferences_gyro_aim_sensitivity_summary"
+            app:min="10"
+            android:max="400"
+            app:showSeekBarValue="true"/>
+
+        <SeekBarPreference
+            app:key="@string/preferences_gyro_aim_anti_deadzone_key"
+            app:title="@string/preferences_gyro_aim_anti_deadzone_title"
+            app:summary="@string/preferences_gyro_aim_anti_deadzone_summary"
+            android:max="50"
+            app:showSeekBarValue="true"/>
+
+        <SwitchPreference
+            app:key="@string/preferences_gyro_aim_invert_y_key"
+            app:title="@string/preferences_gyro_aim_invert_y_title"
+            app:summary="@string/preferences_gyro_aim_invert_y_summary"/>
+    </PreferenceCategory>
+
+    <PreferenceCategory
         app:key="category_stream"
         app:title="@string/preferences_category_title_stream">
         <ListPreference

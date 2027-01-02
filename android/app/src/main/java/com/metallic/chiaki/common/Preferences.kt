@@ -99,6 +99,28 @@ class Preferences(context: Context)
 		get() = sharedPreferences.getBoolean(swapCrossMoonKey, false)
 		set(value) { sharedPreferences.edit().putBoolean(swapCrossMoonKey, value).apply() }
 
+	val gyroAimActivationKey get() = resources.getString(R.string.preferences_gyro_aim_activation_key)
+	var gyroAimActivation
+		get() = GyroAimActivation.of(sharedPreferences.getString(gyroAimActivationKey, null))
+		set(value) { sharedPreferences.edit().putString(gyroAimActivationKey, value.value).apply() }
+
+	val gyroAimSensitivityKey get() = resources.getString(R.string.preferences_gyro_aim_sensitivity_key)
+	var gyroAimSensitivity
+		get() = sharedPreferences.getInt(gyroAimSensitivityKey, GyroAimSettings.SENSITIVITY_DEFAULT)
+		set(value) { sharedPreferences.edit().putInt(gyroAimSensitivityKey, value).apply() }
+
+	val gyroAimAntiDeadzoneKey get() = resources.getString(R.string.preferences_gyro_aim_anti_deadzone_key)
+	var gyroAimAntiDeadzone
+		get() = sharedPreferences.getInt(gyroAimAntiDeadzoneKey, GyroAimSettings.ANTI_DEADZONE_DEFAULT)
+		set(value) { sharedPreferences.edit().putInt(gyroAimAntiDeadzoneKey, value).apply() }
+
+	val gyroAimInvertYKey get() = resources.getString(R.string.preferences_gyro_aim_invert_y_key)
+	var gyroAimInvertY
+		get() = sharedPreferences.getBoolean(gyroAimInvertYKey, false)
+		set(value) { sharedPreferences.edit().putBoolean(gyroAimInvertYKey, value).apply() }
+
+	val gyroAim get() = GyroAimSettings.gyroAim(gyroAimActivation, gyroAimSensitivity, gyroAimAntiDeadzone, gyroAimInvertY)
+
 	val resolutionKey get() = resources.getString(R.string.preferences_resolution_key)
 	var resolution
 		get() = sharedPreferences.getString(resolutionKey, resolutionDefault.value)?.let { value ->

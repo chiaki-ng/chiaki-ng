@@ -447,6 +447,35 @@ void Settings::SetRumbleHapticsIntensity(RumbleHapticsIntensity intensity)
 	settings.setValue("settings/rumble_haptics_intensity", intensities[intensity]);
 }
 
+static const QMap<ChiakiGyroAimActivation, QString> gyro_aim_activations = {
+	{ CHIAKI_GYRO_AIM_OFF, "off" },
+	{ CHIAKI_GYRO_AIM_ALWAYS, "always" },
+	{ CHIAKI_GYRO_AIM_WHILE_L2, "l2" },
+	{ CHIAKI_GYRO_AIM_WHILE_L1, "l1" }
+};
+
+ChiakiGyroAimActivation Settings::GetGyroAimActivation() const
+{
+	auto s = settings.value("settings/gyro_aim_activation", gyro_aim_activations[CHIAKI_GYRO_AIM_OFF]).toString();
+	return gyro_aim_activations.key(s, CHIAKI_GYRO_AIM_OFF);
+}
+
+void Settings::SetGyroAimActivation(ChiakiGyroAimActivation activation)
+{
+	settings.setValue("settings/gyro_aim_activation", gyro_aim_activations.value(activation, gyro_aim_activations[CHIAKI_GYRO_AIM_OFF]));
+}
+
+ChiakiGyroAim Settings::GetGyroAim() const
+{
+	ChiakiGyroAim aim;
+	chiaki_gyro_aim_init(&aim);
+	aim.activation = GetGyroAimActivation();
+	aim.sensitivity = qBound(10, GetGyroAimSensitivity(), 400) / 100.0f;
+	aim.anti_deadzone = qBound(0, GetGyroAimAntiDeadzone(), 50) / 100.0f;
+	aim.invert_y = GetGyroAimInvertY();
+	return aim;
+}
+
 static const QMap<ChiakiVideoResolutionPreset, QString> resolutions = {
 	{ CHIAKI_VIDEO_RESOLUTION_PRESET_360p, "360p" },
 	{ CHIAKI_VIDEO_RESOLUTION_PRESET_540p, "540p" },

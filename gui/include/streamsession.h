@@ -7,6 +7,7 @@
 #include <chiaki/opusdecoder.h>
 #include <chiaki/opusencoder.h>
 #include <chiaki/ffmpegdecoder.h>
+#include <chiaki/gyroaim.h>
 
 #if CHIAKI_LIB_ENABLE_PI_DECODER
 #include <chiaki/pidecoder.h>
@@ -98,6 +99,7 @@ class SdeckHapticsWorker;
 		bool enable_dualsense;
 		bool auto_regist;
 		float haptic_override;
+		ChiakiGyroAim gyro_aim;
 		ChiakiDisableAudioVideo audio_video_disabled;
 		RumbleHapticsIntensity rumble_haptics_intensity;
 		bool buttons_by_pos;
@@ -227,6 +229,7 @@ class StreamSession : public QObject
 		uint16_t dpad_touch_increment;
 		float trigger_override;
 		float haptic_override;
+		ChiakiGyroAim gyro_aim;
 		bool keyboard_controller_enabled;
 		bool mouse_touch_enabled;
 		bool dpad_regular;

@@ -17,6 +17,7 @@ extern MunitTest tests_regist[];
 extern MunitTest tests_aia[];
 #endif
 extern MunitTest tests_bitstream[];
+extern MunitTest tests_gyro_aim[];
 #if CHIAKI_LIB_ENABLE_FFMPEG_DECODER
 extern MunitTest tests_ffmpegdecoder[];
 #endif
@@ -81,6 +82,13 @@ static MunitSuite suites[] = {
 	{
 		"/fec",
 		tests_fec,
+		NULL,
+		1,
+		MUNIT_SUITE_OPTION_NONE
+	},
+	{
+		"/gyro_aim",
+		tests_gyro_aim,
 		NULL,
 		1,
 		MUNIT_SUITE_OPTION_NONE
