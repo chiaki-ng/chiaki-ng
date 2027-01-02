@@ -62,6 +62,7 @@ extern "C" {
 #include <utility>
 #include <atomic>
 #if defined(Q_OS_MACOS)
+#include <CoreGraphics/CoreGraphics.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #endif
@@ -5968,6 +5969,7 @@ void QmlMainWindow::createSwapchain()
     VkMetalSurfaceCreateInfoEXT surfaceInfo = {};
     surfaceInfo.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
     surfaceInfo.pLayer = reinterpret_cast<const CAMetalLayer*>(layer);
+    metal_layer = layer;
     err = vk_funcs.vkCreateMetalSurfaceEXT(placebo_vk_inst->instance, &surfaceInfo, nullptr, &surface);
 #elif defined(Q_OS_WIN)
     VkWin32SurfaceCreateInfoKHR surfaceInfo = {};
@@ -6075,6 +6077,7 @@ void QmlMainWindow::destroySwapchain()
         if (!makeOpenGLContextCurrent()) {
             qCWarning(chiakiGui) << "Failed to make OpenGL context current while destroying swapchain";
             swapchain_size = QSize();
+            quick_size = QSize();
             return;
         }
         delete quick_fbo;
@@ -6085,6 +6088,74 @@ void QmlMainWindow::destroySwapchain()
         quick_fbo = nullptr;
     }
     swapchain_size = QSize();
+    quick_size = QSize();
+}
+
+#if defined(Q_OS_MACOS)
+// With a "more space" scaling (e.g. looks like 1710x1112 on a 2560x1664 panel) macOS draws the
+// desktop at twice the points (3420x2224) and scales that down to the panel. A window then asks
+// for almost twice the pixels the panel has, and scaling the stream up to that and the desktop
+// back down cost the GPU about as much as frame interpolation itself (MacBook Air M4). Returns
+// the panel's pixels per point in that case, 0 when the desktop is not drawn larger than the panel.
+static double macPanelPixelsPerPoint(QPoint global_point)
+{
+    CGDirectDisplayID display = 0;
+    uint32_t count = 0;
+    if (CGGetDisplaysWithPoint(CGPointMake(global_point.x(), global_point.y()), 1, &display, &count) != kCGErrorSuccess
+        || count == 0)
+        return 0.0;
+    CGDisplayModeRef current = CGDisplayCopyDisplayMode(display);
+    if (!current)
+        return 0.0;
+    const double points_w = static_cast<double>(CGDisplayModeGetWidth(current));
+    const double backing_w = static_cast<double>(CGDisplayModeGetPixelWidth(current));
+    CGDisplayModeRelease(current);
+    const void *keys[] = { kCGDisplayShowDuplicateLowResolutionModes };
+    const void *values[] = { kCFBooleanTrue };
+    CFDictionaryRef options = CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks,
+                                                 &kCFTypeDictionaryValueCallBacks);
+    CFArrayRef modes = CGDisplayCopyAllDisplayModes(display, options);
+    if (options)
+        CFRelease(options);
+    double panel_w = 0.0;
+    if (modes) {
+        constexpr uint32_t kNativeModeFlag = 0x02000000; // kDisplayModeNativeFlag (IOGraphicsTypes.h)
+        for (CFIndex i = 0; i < CFArrayGetCount(modes); i++) {
+            auto mode = static_cast<CGDisplayModeRef>(const_cast<void *>(CFArrayGetValueAtIndex(modes, i)));
+            if (CGDisplayModeGetIOFlags(mode) & kNativeModeFlag)
+                panel_w = qMax(panel_w, static_cast<double>(CGDisplayModeGetPixelWidth(mode)));
+        }
+        CFRelease(modes);
+    }
+    if (points_w <= 0.0 || panel_w <= 0.0 || panel_w >= backing_w * 0.97)
+        return 0.0;
+    return panel_w / points_w;
+}
+#endif
+
+void QmlMainWindow::updateRenderScale()
+{
+    Q_ASSERT(QThread::currentThread() == QGuiApplication::instance()->thread());
+    double scale = devicePixelRatio();
+#if defined(Q_OS_MACOS)
+    // the video is drawn at the panel's resolution and Core Animation stretches it to the window;
+    // CHIAKI_FULL_BACKING_RESOLUTION=1 keeps drawing at the full size of the window
+    static const bool full_backing = qEnvironmentVariableIntValue("CHIAKI_FULL_BACKING_RESOLUTION") != 0;
+    if (render_backend == RenderBackend::Vulkan && metal_layer && !full_backing) {
+        const double panel = macPanelPixelsPerPoint(mapToGlobal(QPoint(width() / 2, height() / 2)));
+        if (panel > 0.0 && panel < scale)
+            scale = panel;
+        auto send_get = reinterpret_cast<double (*)(id, SEL)>(objc_msgSend);
+        auto send_set = reinterpret_cast<void (*)(id, SEL, double)>(objc_msgSend);
+        id layer = static_cast<id>(metal_layer);
+        if (std::abs(send_get(layer, sel_registerName("contentsScale")) - scale) > 1e-3) {
+            send_set(layer, sel_registerName("setContentsScale:"), scale);
+            qCInfo(chiakiGui).nospace() << "Drawing the video at " << scale << " pixels per point (window "
+                                        << devicePixelRatio() << ")";
+        }
+    }
+#endif
+    render_scale.store(scale, std::memory_order_relaxed);
 }
 
 void QmlMainWindow::resizeSwapchain()
@@ -6097,10 +6168,16 @@ void QmlMainWindow::resizeSwapchain()
         return;
 
     const QSize window_size(width() * devicePixelRatio(), height() * devicePixelRatio());
+    // the Qt Quick interface keeps the window's own resolution; the video may be drawn at a lower one
+    // (see updateRenderScale), its swapchain then smaller than the interface texture
+    double scale = render_scale.load(std::memory_order_relaxed);
+    if (render_backend != RenderBackend::Vulkan || scale <= 0.0)
+        scale = devicePixelRatio();
+    const QSize render_size(qRound(width() * scale), qRound(height() * scale));
     const bool swapchain_ready = quick_tex &&
                                  (render_backend != RenderBackend::OpenGL || quick_fbo) &&
                                  (render_backend != RenderBackend::Vulkan || quick_vk_image);
-    if (window_size == swapchain_size && swapchain_ready)
+    if (render_size == swapchain_size && window_size == quick_size && swapchain_ready)
         return;
 
     // Present work may still be touching the live swapchain, so wait before
@@ -6108,7 +6185,7 @@ void QmlMainWindow::resizeSwapchain()
     if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
         drainDeferredSwaps();
 
-    QSize new_swapchain_size = window_size;
+    QSize new_swapchain_size = render_backend == RenderBackend::Vulkan ? render_size : window_size;
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
         pl_swapchain_resize(placebo_swapchain, &new_swapchain_size.rwidth(), &new_swapchain_size.rheight());
@@ -6162,6 +6239,7 @@ void QmlMainWindow::resizeSwapchain()
         quick_fbo = new_quick_fbo;
         quick_tex = new_quick_tex;
         swapchain_size = new_swapchain_size;
+        quick_size = new_swapchain_size;
         quick_window->setRenderTarget(QQuickRenderTarget::fromOpenGLTexture(quick_fbo->texture(), quick_fbo->size()));
         (void)0;
         doneOpenGLContextCurrent();
@@ -6169,8 +6247,8 @@ void QmlMainWindow::resizeSwapchain()
     }
 
     struct pl_tex_params tex_params = {
-        .w = new_swapchain_size.width(),
-        .h = new_swapchain_size.height(),
+        .w = window_size.width(),
+        .h = window_size.height(),
         .format = pl_find_fmt(placebo_vulkan->gpu, PL_FMT_UNORM, 4, 8, 8, PL_FMT_CAP_RENDERABLE),
         .sampleable = true,
         .renderable = true,
@@ -6195,7 +6273,11 @@ void QmlMainWindow::resizeSwapchain()
     quick_vk_image = new_quick_vk_image;
     quick_vk_format = vk_format;
     quick_sem_value = 0;
+    if (swapchain_size != new_swapchain_size)
+        qCInfo(chiakiGui).nospace() << "Swapchain " << new_swapchain_size.width() << "x" << new_swapchain_size.height()
+                                    << ", interface " << window_size.width() << "x" << window_size.height();
     swapchain_size = new_swapchain_size;
+    quick_size = window_size;
     quick_window->setRenderTarget(QQuickRenderTarget());
 }
 
@@ -6206,6 +6288,7 @@ void QmlMainWindow::updateSwapchain()
 
     quick_item->setSize(size());
     quick_window->resize(size());
+    updateRenderScale();
 
     if (quick_render->thread() == QThread::currentThread())
         resizeSwapchain();
@@ -6342,7 +6425,7 @@ void QmlMainWindow::beginFrame()
         quick_vk_image,
         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         quick_vk_format,
-        swapchain_size));
+        quick_size));
     if (startup_video_visible_pending.loadAcquire() != 0)
         scheduleUpdate(false, UpdateRequestReason::PendingFrame);
     quick_frame = true;
@@ -7361,11 +7444,11 @@ void QmlMainWindow::render()
         return;
     }
     struct pl_overlay_part overlay_part = {
-        .src = {0, 0, static_cast<float>(swapchain_size.width()), static_cast<float>(swapchain_size.height())},
+        .src = {0, 0, static_cast<float>(quick_size.width()), static_cast<float>(quick_size.height())},
         .dst = {0, 0, static_cast<float>(swapchain_size.width()), static_cast<float>(swapchain_size.height())},
     };
     if (render_backend == RenderBackend::OpenGL) {
-        overlay_part.src.y0 = static_cast<float>(swapchain_size.height());
+        overlay_part.src.y0 = static_cast<float>(quick_size.height());
         overlay_part.src.y1 = 0.0f;
     }
     struct pl_color_repr overlay_repr = pl_color_repr_rgb;

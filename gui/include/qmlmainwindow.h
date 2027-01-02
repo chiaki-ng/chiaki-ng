@@ -347,6 +347,11 @@ private:
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     int vk_decode_queue_index = -1;
     QSize swapchain_size;
+    // size of the Qt Quick interface texture (the window's pixels); the swapchain may be smaller
+    QSize quick_size;
+    void updateRenderScale();
+    std::atomic<double> render_scale{0.0};
+    void *metal_layer = nullptr; // CAMetalLayer of the Vulkan surface (macOS)
     QThread *render_thread = {};
     bool owns_render_thread = false;
     QMutex render_schedule_mutex;
