@@ -345,6 +345,7 @@ private:
     pl_queue placebo_queue = {};
     std::array<pl_tex, 8> placebo_tex{};
     VkSurfaceKHR surface = VK_NULL_HANDLE;
+    int layer_wants_hdr = -1; // render thread only; last HDR request sent to the macOS layer
     int vk_decode_queue_index = -1;
     QSize swapchain_size;
     QThread *render_thread = {};
