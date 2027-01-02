@@ -1,7 +1,10 @@
 find_package(Qt6 REQUIRED COMPONENTS Core Test)
 
 function(chiaki_test name)
-	add_executable(${name} ${ARGN})
+	# appversion.cpp: the logs' first line, which several of the app's files write
+	add_executable(${name} ${ARGN} ../gui/src/appversion.cpp)
+	add_dependencies(${name} chiaki-buildinfo)
+	target_include_directories(${name} PRIVATE "${CMAKE_BINARY_DIR}/gui/buildinfo")
 	set_target_properties(${name} PROPERTIES AUTOMOC ON)
 	target_compile_features(${name} PRIVATE cxx_std_23)
 	target_include_directories(${name} PRIVATE ../gui/include)
@@ -260,6 +263,9 @@ set_target_properties(chiaki-ui-harness PROPERTIES AUTOMOC ON AUTORCC ON)
 target_compile_features(chiaki-ui-harness PRIVATE cxx_std_23)
 target_include_directories(chiaki-ui-harness PRIVATE ui ../gui/include)
 target_compile_definitions(chiaki-ui-harness PRIVATE CHIAKI_VERSION="test" CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER)
+target_sources(chiaki-ui-harness PRIVATE ../gui/src/appversion.cpp)
+add_dependencies(chiaki-ui-harness chiaki-buildinfo)
+target_include_directories(chiaki-ui-harness PRIVATE "${CMAKE_BINARY_DIR}/gui/buildinfo")
 target_link_libraries(chiaki-ui-harness Qt::Concurrent Qt::Core Qt::GuiPrivate Qt::Network Qt::Qml Qt::Quick Qt::QuickControls2 Qt::Svg Qt::Widgets
 	libchiaking::default_platform libchiaking::chiaki_ng libchiaking::libchiaking PkgConfig::LIBPLACEBO
 	FFMPEG::avcodec FFMPEG::avutil SDL3::SDL3 qrcodegen)

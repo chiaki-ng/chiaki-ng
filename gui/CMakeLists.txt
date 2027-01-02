@@ -52,6 +52,8 @@ set(SOURCE_FILES
 	src/streamsession.cpp
 	include/sessionlog.h
 	src/sessionlog.cpp
+	include/appversion.h
+	src/appversion.cpp
 	include/settings.h
 	src/settings.cpp
 	include/settingswrite.h
@@ -210,6 +212,16 @@ add_executable(chiaki WIN32
 		${SOURCE_FILES}
 )
 target_include_directories(chiaki PRIVATE include)
+
+# The commit the logs name, read again on every build
+set(CHIAKI_GIT_COMMIT "" CACHE STRING "Commit the logs name, for builds from outside a git checkout")
+add_custom_target(chiaki-buildinfo
+	COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/buildinfo/buildinfo.h"
+		"-DCHIAKI_GIT_COMMIT=${CHIAKI_GIT_COMMIT}" -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake"
+	BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/buildinfo/buildinfo.h"
+	VERBATIM)
+add_dependencies(chiaki chiaki-buildinfo)
+target_include_directories(chiaki PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/buildinfo")
 target_compile_features(chiaki PRIVATE cxx_std_23)
 
 # Draws the sign-in QR code

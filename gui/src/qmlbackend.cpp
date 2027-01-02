@@ -1,6 +1,7 @@
 #include "partyvoicecore.h"
 #include "partyvoicestream.h"
 #include "qmlbackend.h"
+#include "appversion.h"
 #include "playerbuttons.h"
 #include "invitationlist.h"
 #include "keepuntil.h"
@@ -385,6 +386,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
 {
     connect(party_voice.get(), &PartyVoiceChat::Changed, this, &QmlBackend::followParty);
     qt_msg_handler = qInstallMessageHandler(msg_handler);
+    qCInfo(chiakiGui).noquote() << AppStartedLine();
 
     const char *uri = "org.streetpea.chiaking";
     qmlRegisterSingletonInstance(uri, 1, 0, "Chiaki", this);

@@ -2,6 +2,7 @@
 
 #include <sessionlog.h>
 #include "loghistory.h"
+#include "appversion.h"
 
 #include <QStandardPaths>
 #include <QDir>
@@ -39,7 +40,7 @@ SessionLog::SessionLog(StreamSession *session, uint32_t level_mask, const QStrin
 		}
 	}
 
-	CHIAKI_LOGI(&log, "chiaki-ng Version " CHIAKI_VERSION);
+	CHIAKI_LOGI(&log, "%s", qUtf8Printable(AppVersionLabel()));
 }
 
 SessionLog::~SessionLog()

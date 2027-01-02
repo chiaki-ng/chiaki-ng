@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "qmllogs.h"
+#include "appversion.h"
 #include "errorreport.h"
 #include "loghistory.h"
 #include "privatedetails.h"
@@ -96,7 +97,7 @@ void QmlLogs::copy() const
 QString QmlLogs::saveReport()
 {
 	const ErrorReport::Facts facts = {
-		{"App", QCoreApplication::applicationVersion()},
+		{"App", AppVersionLabel()},
 		{"Qt", qVersion()},
 		{"System", QSysInfo::prettyProductName() + ", kernel " + QSysInfo::kernelVersion()},
 		{"Architecture", QSysInfo::currentCpuArchitecture()},
