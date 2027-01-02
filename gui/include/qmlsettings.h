@@ -62,6 +62,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(int rendererBackend READ rendererBackend WRITE setRendererBackend NOTIFY rendererBackendChanged)
     Q_PROPERTY(float sZoomFactor READ sZoomFactor WRITE setSZoomFactor NOTIFY sZoomFactorChanged)
     Q_PROPERTY(int packetLossReportedMax READ packetLossReportedMax WRITE setPacketLossReportedMax NOTIFY packetLossReportedMaxChanged)
+    Q_PROPERTY(int jitterBufferMs READ jitterBufferMs WRITE setJitterBufferMs NOTIFY jitterBufferMsChanged)
     Q_PROPERTY(QString autoConnectMac READ autoConnectMac WRITE setAutoConnectMac NOTIFY autoConnectMacChanged)
     Q_PROPERTY(bool allowJoystickBackgroundEvents READ allowJoystickBackgroundEvents WRITE setAllowJoystickBackgroundEvents NOTIFY allowJoystickBackgroundEventsChanged)
     Q_PROPERTY(QString logDirectory READ logDirectory CONSTANT)
@@ -311,6 +312,8 @@ public:
     void setSZoomFactor(float factor);
 
     int packetLossReportedMax() const;
+    int jitterBufferMs() const;
+    void setJitterBufferMs(int ms);
     void setPacketLossReportedMax(int packet_loss_reported_max);
 
     int videoPreset() const;
@@ -695,6 +698,7 @@ signals:
     void streamMenuShortcut4Changed();
     void controllerMappingChanged();
     void packetLossReportedMaxChanged();
+    void jitterBufferMsChanged();
     void iDROnFECFailureEnabledChanged();
     void currentProfileChanged();
     void profilesChanged();
