@@ -8,6 +8,8 @@ permissions:
 
 jobs:
   github-releases-to-discord:
+    # Releases from a v tag are announced by build-release.yaml once their downloads are on them
+    if: ${{ !startsWith(github.event.release.tag_name, 'v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
