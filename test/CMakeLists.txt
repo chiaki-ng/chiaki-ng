@@ -18,6 +18,7 @@ set(CHIAKI_UNIT_SOURCES
 				keystate.c
 				feedback.c
 				reorderqueue.c
+				packetstats.c
 				fec.c
 				test_log.c
 				test_log.h

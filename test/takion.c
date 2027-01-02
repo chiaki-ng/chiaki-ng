@@ -11,7 +11,10 @@
 
 #include "test_log.h"
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -202,6 +205,416 @@ static MunitResult test_takion_format_congestion(const MunitParameter params[], 
 	return MUNIT_OK;
 }
 
+static void takion_test_write_header(uint8_t *buf, uint32_t tag, uint8_t chunk_type, size_t payload_size)
+{
+	memset(buf, 0, 1 + 0x10);
+	buf[0] = 0; // control packet
+	*((chiaki_unaligned_uint32_t *)(buf + 1)) = htonl(tag);
+	buf[1 + 0xc] = chunk_type;
+	*((chiaki_unaligned_uint16_t *)(buf + 1 + 0xe)) = htons((uint16_t)(payload_size + 4));
+}
+
+static size_t takion_test_build_v12_video_packet(uint8_t *buf, size_t buf_size,
+		uint16_t packet_index, uint16_t frame_index, uint16_t unit_index, uint16_t units_total)
+{
+	munit_assert_size(buf_size, >=, 0x19);
+	memset(buf, 0, buf_size);
+	buf[0] = 0x02; // TAKION_PACKET_TYPE_VIDEO
+	uint8_t *av = buf + 1;
+	*((chiaki_unaligned_uint16_t *)(av + 0)) = htons(packet_index);
+	*((chiaki_unaligned_uint16_t *)(av + 2)) = htons(frame_index);
+	uint32_t dword_2 = ((uint32_t)(unit_index & 0x7ff) << 0x15)
+		| ((uint32_t)((units_total - 1) & 0x7ff) << 0xa)
+		| 0u;
+	*((chiaki_unaligned_uint32_t *)(av + 4)) = htonl(dword_2);
+	av[8] = 3; // video codec
+	// Payload begins at buf + 0x15; stamp packet_index and pattern bytes to verify zero corruption
+	buf[0x15] = (uint8_t)(packet_index >> 8);
+	buf[0x16] = (uint8_t)(packet_index & 0xff);
+	buf[buf_size - 1] = (uint8_t)((packet_index ^ 0xa5) & 0xff);
+	return buf_size;
+}
+
+typedef struct takion_av_test_t
+{
+	ChiakiTakion takion;
+	ChiakiMutex mutex;
+	ChiakiCond cond;
+	bool connected;
+	bool disconnected;
+	uint16_t *received_indices;
+	size_t received_capacity;
+	size_t received_count;
+	size_t wait_target_count;
+	bool payload_corrupted;
+} TakionAVTest;
+
+static void takion_av_test_cb(ChiakiTakionEvent *event, void *user)
+{
+	TakionAVTest *test = user;
+	chiaki_mutex_lock(&test->mutex);
+	if(event->type == CHIAKI_TAKION_EVENT_TYPE_CONNECTED)
+	{
+		test->connected = true;
+		chiaki_cond_broadcast(&test->cond);
+	}
+	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT)
+	{
+		test->disconnected = true;
+		chiaki_cond_broadcast(&test->cond);
+	}
+	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_AV && event->av && event->av->is_video)
+	{
+		ChiakiTakionAVPacket *pkt = event->av;
+		if(pkt->data_size < 4
+			|| pkt->data[0] != (uint8_t)(pkt->packet_index >> 8)
+			|| pkt->data[1] != (uint8_t)(pkt->packet_index & 0xff)
+			|| pkt->data[pkt->data_size - 1] != (uint8_t)((pkt->packet_index ^ 0xa5) & 0xff))
+		{
+			test->payload_corrupted = true;
+		}
+		if(test->received_count < test->received_capacity)
+			test->received_indices[test->received_count] = pkt->packet_index;
+		test->received_count++;
+		if(test->received_count >= test->wait_target_count)
+			chiaki_cond_broadcast(&test->cond);
+	}
+	chiaki_mutex_unlock(&test->mutex);
+}
+
+static bool takion_av_test_connected(void *user)
+{
+	return ((TakionAVTest *)user)->connected;
+}
+
+static bool takion_av_test_reached_count(void *user)
+{
+	TakionAVTest *test = user;
+	return test->received_count >= test->wait_target_count || test->disconnected;
+}
+
+static void takion_test_complete_handshake(chiaki_socket_t peer, struct sockaddr_in *client_addr, socklen_t *client_addr_len)
+{
+	uint8_t buf[0x100];
+	*client_addr_len = sizeof(*client_addr);
+	CHIAKI_SSIZET_TYPE r = recvfrom(peer, (CHIAKI_SOCKET_BUF_TYPE)buf, (int)sizeof(buf), 0, (struct sockaddr *)client_addr, client_addr_len);
+	munit_assert_int((int)r, ==, 1 + 0x10 + 0x10); // INIT
+	uint32_t tag_local = ntohl(*((chiaki_unaligned_uint32_t *)(buf + 1 + 0x10)));
+
+	uint8_t init_ack[1 + 0x10 + 0x10 + 0x20] = { 0 };
+	takion_test_write_header(init_ack, tag_local, 2, 0x10 + 0x20);
+	uint8_t *pl = init_ack + 1 + 0x10;
+	*((chiaki_unaligned_uint32_t *)(pl + 0)) = htonl(0x1337);
+	*((chiaki_unaligned_uint32_t *)(pl + 4)) = htonl(0x19000);
+	*((chiaki_unaligned_uint16_t *)(pl + 8)) = htons(0x64);
+	*((chiaki_unaligned_uint16_t *)(pl + 0xa)) = htons(0x64);
+	*((chiaki_unaligned_uint32_t *)(pl + 0xc)) = htonl(0x1337);
+	munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)init_ack, (int)sizeof(init_ack), 0, (struct sockaddr *)client_addr, *client_addr_len), ==, (int)sizeof(init_ack));
+
+	r = recvfrom(peer, (CHIAKI_SOCKET_BUF_TYPE)buf, (int)sizeof(buf), 0, NULL, NULL);
+	munit_assert_int((int)r, ==, 1 + 0x10 + 0x20); // COOKIE
+
+	uint8_t cookie_ack[1 + 0x10];
+	takion_test_write_header(cookie_ack, tag_local, 0xb, 0);
+	munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)cookie_ack, (int)sizeof(cookie_ack), 0, (struct sockaddr *)client_addr, *client_addr_len), ==, (int)sizeof(cookie_ack));
+}
+
+static MunitResult test_takion_video_large_burst_and_overflow_flush(const MunitParameter params[], void *user)
+{
+	(void)params;
+	(void)user;
+#ifdef _WIN32
+	WSADATA wsa_data;
+	munit_assert_int(WSAStartup(MAKEWORD(2, 2), &wsa_data), ==, 0);
+#endif
+
+	chiaki_socket_t peer = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	munit_assert(!CHIAKI_SOCKET_IS_INVALID(peer));
+#ifdef _WIN32
+	DWORD rcvtimeo = 5000;
+	setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, (const char *)&rcvtimeo, sizeof(rcvtimeo));
+#else
+	struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
+	setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+#endif
+	int peer_sndbuf = 4 * 1024 * 1024;
+	setsockopt(peer, SOL_SOCKET, SO_SNDBUF, (const CHIAKI_SOCKET_BUF_TYPE)&peer_sndbuf, sizeof(peer_sndbuf));
+
+	struct sockaddr_in peer_addr = { 0 };
+	peer_addr.sin_family = AF_INET;
+	peer_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	munit_assert_int(bind(peer, (struct sockaddr *)&peer_addr, sizeof(peer_addr)), ==, 0);
+	socklen_t peer_addr_len = sizeof(peer_addr);
+	munit_assert_int(getsockname(peer, (struct sockaddr *)&peer_addr, &peer_addr_len), ==, 0);
+
+	TakionAVTest test = { 0 };
+	test.received_capacity = 1024;
+	test.received_indices = calloc(test.received_capacity, sizeof(uint16_t));
+	munit_assert_not_null(test.received_indices);
+	munit_assert_int(chiaki_mutex_init(&test.mutex, false), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_cond_init(&test.cond), ==, CHIAKI_ERR_SUCCESS);
+
+	ChiakiTakionConnectInfo info = { 0 };
+	info.log = get_test_log();
+	info.sa = (struct sockaddr *)&peer_addr;
+	info.sa_len = sizeof(peer_addr);
+	info.cb = takion_av_test_cb;
+	info.cb_user = &test;
+	info.enable_crypt = false;
+	info.protocol_version = 12;
+	info.close_socket = true;
+	munit_assert_int(chiaki_takion_connect(&test.takion, &info, NULL), ==, CHIAKI_ERR_SUCCESS);
+
+	struct sockaddr_in client_addr = { 0 };
+	socklen_t client_addr_len = sizeof(client_addr);
+	takion_test_complete_handshake(peer, &client_addr, &client_addr_len);
+
+	chiaki_mutex_lock(&test.mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_av_test_connected, &test), ==, CHIAKI_ERR_SUCCESS);
+	chiaki_mutex_unlock(&test.mutex);
+
+	// Verify protocol a_rwnd remains decoupled from OS SO_RCVBUF
+	munit_assert_uint32(test.takion.a_rwnd, ==, 0x19000);
+	int effective_rcvbuf = 0;
+	socklen_t opt_len = sizeof(effective_rcvbuf);
+	munit_assert_int(getsockopt(test.takion.sock, SOL_SOCKET, SO_RCVBUF, (CHIAKI_SOCKET_BUF_TYPE)&effective_rcvbuf, &opt_len), ==, 0);
+	munit_assert_int(effective_rcvbuf, >=, (int)test.takion.a_rwnd);
+
+	uint8_t pkt[1450];
+
+	// 1. Large in-order burst of 300 packets (100 Mbps @ 30fps frame size)
+	// First packet exercises full MTU size (1450 bytes); remaining packets use 1400 bytes on Windows
+	// and 256 bytes on other platforms to stay within small Linux container rmem_max defaults.
+	chiaki_mutex_lock(&test.mutex);
+	test.wait_target_count = 300;
+	chiaki_mutex_unlock(&test.mutex);
+
+	for(uint16_t i = 0; i < 300; i++)
+	{
+#ifdef _WIN32
+		size_t pkt_len = (i == 0) ? 1450 : 1400;
+#else
+		size_t pkt_len = (i == 0) ? 1450 : 256;
+#endif
+		size_t sz = takion_test_build_v12_video_packet(pkt, pkt_len, (uint16_t)(10 + i), 1, i, 300);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+
+	chiaki_mutex_lock(&test.mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_av_test_reached_count, &test), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_size(test.received_count, ==, 300);
+	munit_assert(!test.payload_corrupted);
+	for(uint16_t i = 0; i < 300; i++)
+		munit_assert_uint16(test.received_indices[i], ==, (uint16_t)(10 + i));
+	test.received_count = 0;
+	chiaki_mutex_unlock(&test.mutex);
+
+	// 2. Out-of-order burst of 280 packets (exceeds old 64-entry queue, fits in 1024-entry queue)
+	// Send packets 311..589 first while holding back 310, then send 310.
+	chiaki_mutex_lock(&test.mutex);
+	test.wait_target_count = 280;
+	chiaki_mutex_unlock(&test.mutex);
+
+	for(uint16_t i = 1; i < 280; i++)
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 128, (uint16_t)(310 + i), 2, i, 280);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 128, 310, 2, 0, 280);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+
+	chiaki_mutex_lock(&test.mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_av_test_reached_count, &test), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_size(test.received_count, ==, 280);
+	munit_assert(!test.payload_corrupted);
+	for(uint16_t i = 0; i < 280; i++)
+		munit_assert_uint16(test.received_indices[i], ==, (uint16_t)(310 + i));
+	test.received_count = 0;
+	chiaki_mutex_unlock(&test.mutex);
+
+	// 3. Overflow-flush across multiple gaps without dropping any valid buffered packets:
+	// Expected begin is 590. Leave 590 missing, send 591..610 (20 pkts), leave 611 missing,
+	// send 612..631 (20 pkts), then send 2000 (far beyond 590 + 1024).
+	// All 41 valid packets MUST be flushed in strict order (zero valid packets dropped).
+	chiaki_mutex_lock(&test.mutex);
+	test.wait_target_count = 41;
+	chiaki_mutex_unlock(&test.mutex);
+
+	for(uint16_t seq = 591; seq <= 610; seq++)
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, seq, 3, (uint16_t)(seq - 590), 50);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	for(uint16_t seq = 612; seq <= 631; seq++)
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, seq, 3, (uint16_t)(seq - 590), 50);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	// Duplicate and outdated packets should be ignored cleanly
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, 595, 3, 5, 50);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+		sz = takion_test_build_v12_video_packet(pkt, 64, 580, 2, 0, 50);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, 2000, 10, 0, 1);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+
+	chiaki_mutex_lock(&test.mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_av_test_reached_count, &test), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_size(test.received_count, ==, 41);
+	munit_assert(!test.payload_corrupted);
+	size_t idx = 0;
+	for(uint16_t seq = 591; seq <= 610; seq++)
+		munit_assert_uint16(test.received_indices[idx++], ==, seq);
+	for(uint16_t seq = 612; seq <= 631; seq++)
+		munit_assert_uint16(test.received_indices[idx++], ==, seq);
+	munit_assert_uint16(test.received_indices[idx++], ==, 2000);
+	test.received_count = 0;
+	chiaki_mutex_unlock(&test.mutex);
+
+	// 4. 16-bit sequence number wraparound overflow-flush:
+	// Rebase near 65530 by jumping via empty queue, leave 65531 missing, send 65532..65535 and 0..9,
+	// then send 1200 (beyond 65531 + 1024 = 1019).
+	chiaki_mutex_lock(&test.mutex);
+	test.wait_target_count = 17; // 34000 + 65530 + 14 wrapped + 1200
+	chiaki_mutex_unlock(&test.mutex);
+
+	{
+		// Jump forward via intermediate packet so 65530 stays within forward half-space (< 32768)
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, 34000, 11, 0, 1);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+		sz = takion_test_build_v12_video_packet(pkt, 64, 65530, 12, 0, 1);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	for(uint16_t offset = 0; offset < 14; offset++)
+	{
+		uint16_t seq = (uint16_t)(65532u + offset);
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, seq, 13, offset, 20);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, 1200, 20, 0, 1);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+
+	chiaki_mutex_lock(&test.mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_av_test_reached_count, &test), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_size(test.received_count, ==, 17);
+	munit_assert(!test.payload_corrupted);
+	idx = 0;
+	munit_assert_uint16(test.received_indices[idx++], ==, 34000);
+	munit_assert_uint16(test.received_indices[idx++], ==, 65530);
+	for(uint16_t offset = 0; offset < 14; offset++)
+		munit_assert_uint16(test.received_indices[idx++], ==, (uint16_t)(65532u + offset));
+	munit_assert_uint16(test.received_indices[idx++], ==, 1200);
+	test.received_count = 0;
+	chiaki_mutex_unlock(&test.mutex);
+
+	// 5. Partial overflow-flush preserving a second reordering gap:
+	// Expected begin is 1201. Leave 1201 missing, send 1202..1211, leave 1212 missing, send 1213..1222,
+	// send 2230 (overflows 1201+1024=2225, so 1202..1211 flush and begin stops at 1212 since 2230 < 1212+1024),
+	// then send 1212 (recovers gap 2 and flushes 1212..1222), then 3500 (flushes 2230 and 3500).
+	chiaki_mutex_lock(&test.mutex);
+	test.wait_target_count = 23;
+	chiaki_mutex_unlock(&test.mutex);
+
+	for(uint16_t seq = 1202; seq <= 1211; seq++)
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, seq, 21, (uint16_t)(seq - 1201), 30);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	for(uint16_t seq = 1213; seq <= 1222; seq++)
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, seq, 21, (uint16_t)(seq - 1201), 30);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+	{
+		size_t sz = takion_test_build_v12_video_packet(pkt, 64, 2230, 22, 0, 1);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+		sz = takion_test_build_v12_video_packet(pkt, 64, 1212, 21, 11, 30);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+		sz = takion_test_build_v12_video_packet(pkt, 64, 3500, 23, 0, 1);
+		munit_assert_int((int)sendto(peer, (const CHIAKI_SOCKET_BUF_TYPE)pkt, (int)sz, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, (int)sz);
+	}
+
+	chiaki_mutex_lock(&test.mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_av_test_reached_count, &test), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_size(test.received_count, ==, 23);
+	munit_assert(!test.payload_corrupted);
+	idx = 0;
+	for(uint16_t seq = 1202; seq <= 1222; seq++)
+		munit_assert_uint16(test.received_indices[idx++], ==, seq);
+	munit_assert_uint16(test.received_indices[idx++], ==, 2230);
+	munit_assert_uint16(test.received_indices[idx++], ==, 3500);
+	chiaki_mutex_unlock(&test.mutex);
+
+	chiaki_takion_close(&test.takion);
+	CHIAKI_SOCKET_CLOSE(peer);
+	chiaki_cond_fini(&test.cond);
+	chiaki_mutex_fini(&test.mutex);
+	free(test.received_indices);
+#ifdef _WIN32
+	WSACleanup();
+#endif
+	return MUNIT_OK;
+}
+
+static MunitResult test_takion_reorder_queue_overflow_helpers(const MunitParameter params[], void *user)
+{
+	(void)params;
+	(void)user;
+	ChiakiReorderQueue queue;
+	munit_assert_int(chiaki_reorder_queue_init_16(&queue, 10, 65500), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_size(chiaki_reorder_queue_size(&queue), ==, 1024);
+
+	// 65500..65502 missing, 65503..65535 and 0..10 present
+	for(uint16_t i = 3; i < 47; i++)
+	{
+		uint16_t seq = (uint16_t)(65500u + i);
+		chiaki_reorder_queue_push(&queue, seq, (void *)(uintptr_t)(seq + 1));
+	}
+
+	munit_assert(chiaki_reorder_queue_contains(&queue, 65503));
+	munit_assert(chiaki_reorder_queue_contains(&queue, 0));
+	munit_assert(chiaki_reorder_queue_contains(&queue, 10));
+	munit_assert(!chiaki_reorder_queue_contains(&queue, 65500));
+	munit_assert(!chiaki_reorder_queue_contains(&queue, 11));
+
+	// Window is [65500, (65500 + 1024) mod 65536 = 988)
+	munit_assert(!chiaki_reorder_queue_would_overflow(&queue, 987));
+	munit_assert(chiaki_reorder_queue_would_overflow(&queue, 988));
+	munit_assert(!chiaki_reorder_queue_would_overflow(&queue, 65499)); // outdated
+
+	uint64_t skipped = chiaki_reorder_queue_skip_gap(&queue);
+	munit_assert_uint64(skipped, ==, 3);
+	munit_assert_uint64(queue.begin, ==, 65503);
+	munit_assert_uint64(chiaki_reorder_queue_skip_gap(&queue), ==, 0);
+
+	// Now 988 fits inside [65503, 991)
+	munit_assert(!chiaki_reorder_queue_would_overflow(&queue, 988));
+	munit_assert(!chiaki_reorder_queue_would_overflow(&queue, 990));
+	munit_assert(chiaki_reorder_queue_would_overflow(&queue, 991));
+
+	uint64_t pulled_seq = 0;
+	void *pulled_user = NULL;
+	for(uint16_t i = 3; i < 47; i++)
+	{
+		uint16_t expected = (uint16_t)(65500u + i);
+		munit_assert(chiaki_reorder_queue_pull(&queue, &pulled_seq, &pulled_user));
+		munit_assert_uint64(pulled_seq, ==, expected);
+		munit_assert_uint64((uint64_t)(uintptr_t)pulled_user, ==, expected + 1);
+	}
+	munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 0);
+
+	chiaki_reorder_queue_fini(&queue);
+	return MUNIT_OK;
+}
+
 #ifndef _WIN32
 typedef struct takion_teardown_test_t
 {
@@ -232,15 +645,6 @@ static bool takion_teardown_test_connected(void *user)
 static bool takion_teardown_test_disconnected(void *user)
 {
 	return ((TakionTeardownTest *)user)->disconnected;
-}
-
-static void takion_test_write_header(uint8_t *buf, uint32_t tag, uint8_t chunk_type, size_t payload_size)
-{
-	memset(buf, 0, 1 + 0x10);
-	buf[0] = 0; // control packet
-	*((chiaki_unaligned_uint32_t *)(buf + 1)) = htonl(tag);
-	buf[1 + 0xc] = chunk_type;
-	*((chiaki_unaligned_uint16_t *)(buf + 1 + 0xe)) = htons((uint16_t)(payload_size + 4));
 }
 #endif
 
@@ -362,6 +766,22 @@ MunitTest tests_takion[] = {
 	{
 		"/format_congestion",
 		test_takion_format_congestion,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/video_large_burst_and_overflow_flush",
+		test_takion_video_large_burst_and_overflow_flush,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/reorder_queue_overflow_helpers",
+		test_takion_reorder_queue_overflow_helpers,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,

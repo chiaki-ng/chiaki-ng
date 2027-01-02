@@ -566,29 +566,26 @@ protected:
                                                task.present_submit_interval_us);
             }
 
+            bool became_idle = false;
             {
                 QMutexLocker locker(&mutex);
                 active = false;
-                if (!has_pending_task)
-                    drained.wakeAll();
-            }
-            if (owner) {
-                QMutexLocker locker(&mutex);
-                if (!has_pending_task)
-                    owner->deferred_present_in_flight.storeRelease(0);
-            }
-            if (owner) {
-                QMutexLocker locker(&mutex);
                 if (!has_pending_task) {
-                    QMetaObject::invokeMethod(owner, [owner = this->owner]() {
-                        if (!owner)
-                            return;
-                        if (owner->hasBufferedWork())
-                            owner->scheduleUpdate(false, QmlMainWindow::UpdateRequestReason::PendingFrame);
-                        else
-                            owner->scheduleUpdate(false, QmlMainWindow::UpdateRequestReason::FinalizePending);
-                    }, Qt::QueuedConnection);
+                    became_idle = true;
+                    if (owner)
+                        owner->deferred_present_in_flight.storeRelease(0);
+                    drained.wakeAll();
                 }
+            }
+            if (owner && became_idle) {
+                QMetaObject::invokeMethod(owner, [owner = this->owner]() {
+                    if (!owner)
+                        return;
+                    if (owner->hasBufferedWork())
+                        owner->scheduleUpdate(false, QmlMainWindow::UpdateRequestReason::PendingFrame);
+                    else
+                        owner->scheduleUpdate(false, QmlMainWindow::UpdateRequestReason::FinalizePending);
+                }, Qt::QueuedConnection);
             }
         }
 
@@ -4732,34 +4729,33 @@ AVBufferRef *QmlMainWindow::vulkanHwDeviceCtx()
 
 #if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 34, 100)
     vkctx->nb_qf = 0;
-    if (placebo_vulkan->queue_graphics.index >= 0 && placebo_vulkan->queue_graphics.count > 0) {
+    auto add_qf = [&](int idx, int num, VkQueueFlags flags, VkVideoCodecOperationFlagBitsKHR video_caps) {
+        if (idx < 0 || num <= 0)
+            return;
+        for (int i = 0; i < vkctx->nb_qf; ++i) {
+            if (vkctx->qf[i].idx == idx) {
+                vkctx->qf[i].num = qMax(vkctx->qf[i].num, num);
+                vkctx->qf[i].flags = static_cast<VkQueueFlagBits>(vkctx->qf[i].flags | flags);
+                vkctx->qf[i].video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(vkctx->qf[i].video_caps | video_caps);
+                return;
+            }
+        }
         AVVulkanDeviceQueueFamily &qf = vkctx->qf[vkctx->nb_qf++];
-        qf.idx = placebo_vulkan->queue_graphics.index;
-        qf.num = placebo_vulkan->queue_graphics.count;
-        qf.flags = VK_QUEUE_GRAPHICS_BIT;
-        qf.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(0);
-    }
-    if (placebo_vulkan->queue_transfer.index >= 0 && placebo_vulkan->queue_transfer.count > 0) {
-        AVVulkanDeviceQueueFamily &qf = vkctx->qf[vkctx->nb_qf++];
-        qf.idx = placebo_vulkan->queue_transfer.index;
-        qf.num = placebo_vulkan->queue_transfer.count;
-        qf.flags = VK_QUEUE_TRANSFER_BIT;
-        qf.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(0);
-    }
-    if (placebo_vulkan->queue_compute.index >= 0 && placebo_vulkan->queue_compute.count > 0) {
-        AVVulkanDeviceQueueFamily &qf = vkctx->qf[vkctx->nb_qf++];
-        qf.idx = placebo_vulkan->queue_compute.index;
-        qf.num = placebo_vulkan->queue_compute.count;
-        qf.flags = VK_QUEUE_COMPUTE_BIT;
-        qf.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(0);
-    }
+        qf.idx = idx;
+        qf.num = num;
+        qf.flags = static_cast<VkQueueFlagBits>(flags);
+        qf.video_caps = video_caps;
+    };
+    add_qf(placebo_vulkan->queue_graphics.index, placebo_vulkan->queue_graphics.count,
+           VK_QUEUE_GRAPHICS_BIT, static_cast<VkVideoCodecOperationFlagBitsKHR>(0));
+    add_qf(placebo_vulkan->queue_transfer.index, placebo_vulkan->queue_transfer.count,
+           VK_QUEUE_TRANSFER_BIT, static_cast<VkVideoCodecOperationFlagBitsKHR>(0));
+    add_qf(placebo_vulkan->queue_compute.index, placebo_vulkan->queue_compute.count,
+           VK_QUEUE_COMPUTE_BIT, static_cast<VkVideoCodecOperationFlagBitsKHR>(0));
     if (vk_decode_queue_index >= 0) {
-        AVVulkanDeviceQueueFamily &qf = vkctx->qf[vkctx->nb_qf++];
-        qf.idx = vk_decode_queue_index;
-        qf.num = 1;
-        qf.flags = VK_QUEUE_VIDEO_DECODE_BIT_KHR;
-        qf.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(
-            VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR | VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR);
+        add_qf(vk_decode_queue_index, 1, VK_QUEUE_VIDEO_DECODE_BIT_KHR,
+               static_cast<VkVideoCodecOperationFlagBitsKHR>(
+                   VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR | VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR));
     }
 #else
     vkctx->queue_family_index = placebo_vulkan->queue_graphics.index;
@@ -5762,7 +5758,7 @@ void QmlMainWindow::processDeferredSwapTask(qint64 submit_begin_us,
             logLatencyStats("pl_swapchain_submit_frame", submit_us - submit_call_begin_us);
             CHIAKI_NOISY_DEBUG().nospace()
                 << "[latency] pl_swapchain_submit_frame_us=" << (submit_us - submit_call_begin_us)
-                << " queue_depth=" << pl_queue_num_frames(placebo_queue)
+                << " queue_depth=" << queue_depth_cached.loadAcquire()
                 << " deferred=1";
             if (submit_us >= submit_call_begin_us) {
                 const qint64 submit_call_us = submit_us - submit_call_begin_us;
@@ -6020,7 +6016,15 @@ void QmlMainWindow::createSwapchain()
     surface_create_failures.storeRelease(0);
     surface_create_failure_first_us = 0;
 
+#if defined(Q_OS_WIN)
+    // On Windows DXGI/DWM (especially with WGC / Lossless Scaling capture), a
+    // depth of 1 (2 swapchain images) stalls vkAcquireNextImageKHR whenever the
+    // compositor/capture holds the front image. Depth 2 gives 3 swapchain images
+    // without queuing extra frames in direct-mapping mode.
+    const int swapchain_depth = 2;
+#else
     const int swapchain_depth = 1;
+#endif
     struct pl_vulkan_swapchain_params swapchain_params = {
         .surface = surface,
         // Prefer MAILBOX for vsync (lower) latency when supported).
@@ -6033,7 +6037,7 @@ void QmlMainWindow::createSwapchain()
     if (!placebo_swapchain && !settings->GetVSyncEnabled()) {
         qCWarning(chiakiGui) << "Immediate present mode unsupported, falling back to FIFO VSync";
         swapchain_params.present_mode = VK_PRESENT_MODE_FIFO_KHR;
-        swapchain_params.swapchain_depth = 1;
+        swapchain_params.swapchain_depth = swapchain_depth;
         placebo_swapchain = pl_vulkan_create_swapchain(placebo_vulkan, &swapchain_params);
         present_vsync_enabled = true;
     }
@@ -6069,8 +6073,10 @@ void QmlMainWindow::destroySwapchain()
         QMutexLocker locker(&placebo_swapchain_mutex);
         pl_swapchain_destroy(&placebo_swapchain);
     }
-    if (render_backend == RenderBackend::Vulkan)
+    if (render_backend == RenderBackend::Vulkan && surface != VK_NULL_HANDLE) {
         vk_funcs.vkDestroySurfaceKHR(placebo_vk_inst->instance, surface, nullptr);
+        surface = VK_NULL_HANDLE;
+    }
     if (render_backend == RenderBackend::OpenGL && quick_fbo) {
         if (!makeOpenGLContextCurrent()) {
             qCWarning(chiakiGui) << "Failed to make OpenGL context current while destroying swapchain";
@@ -6116,6 +6122,9 @@ void QmlMainWindow::resizeSwapchain()
 
     if (quick_frame)
         endFrame();
+
+    if (new_swapchain_size.width() <= 0 || new_swapchain_size.height() <= 0)
+        return;
 
     if (render_backend == RenderBackend::OpenGL) {
         if (!makeOpenGLContextCurrent()) {
@@ -6194,7 +6203,8 @@ void QmlMainWindow::resizeSwapchain()
     quick_tex = new_quick_tex;
     quick_vk_image = new_quick_vk_image;
     quick_vk_format = vk_format;
-    quick_sem_value = 0;
+    // Do not reset quick_sem_value: quick_sem is a persistent Vulkan timeline
+    // semaphore whose counter must increase monotonically across resizes.
     swapchain_size = new_swapchain_size;
     quick_window->setRenderTarget(QQuickRenderTarget());
 }
@@ -6755,9 +6765,12 @@ void QmlMainWindow::render()
     const double present_interval_s = refresh_interval_s;
     const bool stream_active = stream_session_active.loadAcquire() != 0;
     const bool timer_owned_playback = stream_active && mixer_active;
-    const double present_submit_interval_s = timer_owned_playback
-        ? present_interval_s
-        : stream_interval_s;
+    // Direct frame mapping submits decoded frames on arrival rather than pacing
+    // a multi-frame queue; sleeping here would hold an acquired swapchain image
+    // for up to a full frame interval (16.7-33.3 ms) and drop frames on drift.
+    const double present_submit_interval_s = bypass_frame_queue
+        ? 0.0
+        : (timer_owned_playback ? present_interval_s : stream_interval_s);
     const qint64 present_interval_us = static_cast<qint64>(qMax(1.0, vsync_duration * 1000000.0) + 0.5);
     const bool pending_overflow_waiting = hasPendingFrameOverflow();
     const bool pending_frame_waiting = snapshotQueueDepth() >= effectiveQueueDepthLimit() || hasPendingFrame();
@@ -6955,6 +6968,8 @@ void QmlMainWindow::render()
                 render_pending_during_cycle.loadAcquire() > 1 &&
                 quick_begin_wait_last_us > 1500 ? 1 : 0;
         }
+    } else if (render_backend == RenderBackend::OpenGL && quick_frame) {
+        endFrame();
     }
 
     const qint64 start_frame_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -7131,13 +7146,16 @@ void QmlMainWindow::render()
         bool async_present_completion = false;
         qint64 present_complete_us = submit_ready_us;
         if (use_deferred_swap) {
+            const qint64 deferred_submit_interval_us = present_submit_interval_s > 0.0
+                ? static_cast<qint64>(qMax(1.0, present_submit_interval_s * 1000000.0) + 0.5)
+                : 0;
             const bool async_enqueued = enqueueDeferredSwap(submit_ready_us,
                                                             queue_depth_now,
                                                             depth_limit,
                                                             pending_frame_waiting,
                                                             pending_overflow_waiting,
                                                             present_interval_us,
-                                                            static_cast<qint64>(qMax(1.0, present_submit_interval_s * 1000000.0) + 0.5));
+                                                            deferred_submit_interval_us);
             if (async_enqueued) {
                 async_present_completion = true;
                 present_complete_us = submit_ready_us;
@@ -7156,7 +7174,7 @@ void QmlMainWindow::render()
             logLatencyStats("pl_swapchain_submit_frame", submit_us - submit_begin_us);
             CHIAKI_NOISY_DEBUG().nospace()
                 << "[latency] pl_swapchain_submit_frame_us=" << (submit_us - submit_begin_us)
-                << " queue_depth=" << pl_queue_num_frames(placebo_queue);
+                << " queue_depth=" << queue_depth_cached.loadAcquire();
             const auto submit_render_state = snapshotRenderScheduleState();
             if (submit_us >= submit_begin_us)
             {
@@ -7445,6 +7463,10 @@ void QmlMainWindow::render()
                 render_pending_during_cycle.loadAcquire() > 1 &&
                 quick_begin_wait_last_us > 1500 ? 1 : 0;
         }
+    } else if (quick_frame) {
+        // Release quick_tex back to libplacebo if sync() called beginFrame()
+        // but reported no visual change (quick_need_render == 0).
+        endFrame();
     }
 
     {

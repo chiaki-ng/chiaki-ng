@@ -37,12 +37,30 @@ typedef struct chiaki_stop_pipe_t
 #endif
 } ChiakiStopPipe;
 
+typedef struct chiaki_stop_pipe_socket_t
+{
+	chiaki_socket_t fd;
+	bool write;
+#ifdef _WIN32
+	WSAEVENT event;
+#endif
+} ChiakiStopPipeSocket;
+
 struct sockaddr;
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_init(ChiakiStopPipe *stop_pipe);
 CHIAKI_EXPORT void chiaki_stop_pipe_fini(ChiakiStopPipe *stop_pipe);
 CHIAKI_EXPORT void chiaki_stop_pipe_stop(ChiakiStopPipe *stop_pipe);
 CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_select_single(ChiakiStopPipe *stop_pipe, chiaki_socket_t fd, bool write, uint64_t timeout_ms);
+/**
+ * Associate a socket with a persistent wait handle for repeated select calls on the same socket.
+ * On Windows this reuses a single WSAEVENT and calls WSAEventSelect once instead of per packet,
+ * which also puts the socket into non-blocking mode.
+ * Call chiaki_stop_pipe_socket_fini() before closing or detaching the socket.
+ */
+CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_socket_init(ChiakiStopPipeSocket *sock_wait, chiaki_socket_t fd, bool write);
+CHIAKI_EXPORT void chiaki_stop_pipe_socket_fini(ChiakiStopPipeSocket *sock_wait);
+CHIAKI_EXPORT ChiakiErrorCode chiaki_stop_pipe_select_socket(ChiakiStopPipe *stop_pipe, ChiakiStopPipeSocket *sock_wait, uint64_t timeout_ms);
 /**
  * Like connect(), but can be canceled by the stop pipe. Only makes sense with a non-blocking socket.
  */

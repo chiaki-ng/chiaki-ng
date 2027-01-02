@@ -2,6 +2,8 @@
 
 #include <chiaki/congestioncontrol.h>
 
+#include <stdint.h>
+
 #define CONGESTION_CONTROL_INTERVAL_MS 200
 
 static void *congestion_control_thread_func(void *user)
@@ -24,13 +26,29 @@ static void *congestion_control_thread_func(void *user)
 		chiaki_packet_stats_get(control->stats, true, &received, &lost);
 		ChiakiTakionCongestionPacket packet = { 0 };
 		uint64_t total = received + lost;
-		control->packet_loss = total > 0 ? (double)lost / total : 0;
+		if(total < received)
+			total = UINT64_MAX;
+		control->packet_loss = total > 0 ? (double)lost / (double)total : 0.0;
 		if(control->packet_loss > control->packet_loss_max)
 		{
 			CHIAKI_LOGD(control->takion->log, "Clamping reported packet loss: measured=%.1f%% reported_max=%.1f%%",
 				control->packet_loss * 100.0, control->packet_loss_max * 100.0);
-			lost = total * control->packet_loss_max;
+			double clamped_max = control->packet_loss_max < 0.0 ? 0.0 : (control->packet_loss_max > 1.0 ? 1.0 : control->packet_loss_max);
+			lost = (uint64_t)((double)total * clamped_max);
+			if(lost > total)
+				lost = total;
 			received = total - lost;
+		}
+		if(received > UINT16_MAX || lost > UINT16_MAX)
+		{
+			uint64_t max_val = received > lost ? received : lost;
+			double scale = (double)UINT16_MAX / (double)max_val;
+			received = (uint64_t)((double)received * scale + 0.5);
+			lost = (uint64_t)((double)lost * scale + 0.5);
+			if(received > UINT16_MAX)
+				received = UINT16_MAX;
+			if(lost > UINT16_MAX)
+				lost = UINT16_MAX;
 		}
 		packet.received = (uint16_t)received;
 		packet.lost = (uint16_t)lost;
