@@ -173,12 +173,16 @@ public:
         packetLossRow = makeRow(tr("packet loss"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, packetLossValue);
         droppedFramesRow = makeRow(tr("dropped frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, droppedFramesValue);
         lostFramesRow = makeRow(tr("lost frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, lostFramesValue);
+        cadenceRow = makeRow(tr("frame cadence"), QColor(QStringLiteral("#a5d6a7")), titleFont, valueFont, cadenceValue);
+        repeatsRow = makeRow(tr("repeats dropped/s"), QColor(QStringLiteral("#a5d6a7")), titleFont, valueFont, repeatsValue);
 
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::droppedFramesChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::frameCadenceChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::repeatedFramesDroppedChanged, this, &StatsOverlayWidget::refresh);
         if (backend) {
             connect(backend, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
                 setSession(s);
@@ -272,6 +276,12 @@ public:
             lostFramesValue->setText(QString::number(session->GetFramesLost()));
         else
             lostFramesValue->clear();
+
+        cadenceRow->setVisible(hasSession);
+        cadenceValue->setText(owner ? owner->frameCadence() : QString());
+        const int repeatsDropped = owner ? owner->repeatedFramesDropped() : 0;
+        repeatsValue->setText(QString::number(repeatsDropped));
+        repeatsRow->setVisible(hasSession && repeatsDropped > 0);
     }
 
 private:
@@ -284,12 +294,16 @@ private:
     QWidget *packetLossRow = nullptr;
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
+    QWidget *cadenceRow = nullptr;
+    QWidget *repeatsRow = nullptr;
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
     QLabel *packetLossValue = nullptr;
     QLabel *droppedFramesValue = nullptr;
     QLabel *lostFramesValue = nullptr;
+    QLabel *cadenceValue = nullptr;
+    QLabel *repeatsValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread
@@ -2731,6 +2745,32 @@ bool QmlMainWindow::hasVideo() const
 int QmlMainWindow::droppedFrames() const
 {
     return dropped_frames;
+}
+
+QString QmlMainWindow::frameCadence() const
+{
+    switch (static_cast<ChiakiCadenceMode>(frame_cadence_mode)) {
+    case CHIAKI_CADENCE_MODE_FULL:
+        return QStringLiteral("1:1");
+    case CHIAKI_CADENCE_MODE_HALF:
+        return QStringLiteral("1:2");
+    case CHIAKI_CADENCE_MODE_VARIABLE:
+        return tr("variable");
+    default:
+        return QStringLiteral("-");
+    }
+}
+
+int QmlMainWindow::repeatedFramesDropped() const
+{
+    return repeated_frames_dropped;
+}
+
+void QmlMainWindow::noteFrameCadence(int cadence_mode, bool dropped_repeat)
+{
+    frame_cadence_mode_current.storeRelaxed(cadence_mode);
+    if (dropped_repeat)
+        repeated_frames_dropped_current.fetchAndAddRelaxed(1);
 }
 
 void QmlMainWindow::increaseDroppedFrames()
@@ -5319,6 +5359,16 @@ renderer_backend_ready:
         if (dropped_frames != dropped_frames_next) {
             dropped_frames = dropped_frames_next;
             emit droppedFramesChanged();
+        }
+        const int cadence_mode_next = frame_cadence_mode_current.loadRelaxed();
+        if (frame_cadence_mode != cadence_mode_next) {
+            frame_cadence_mode = cadence_mode_next;
+            emit frameCadenceChanged();
+        }
+        const int repeated_frames_dropped_next = repeated_frames_dropped_current.fetchAndStoreRelaxed(0);
+        if (repeated_frames_dropped != repeated_frames_dropped_next) {
+            repeated_frames_dropped = repeated_frames_dropped_next;
+            emit repeatedFramesDroppedChanged();
         }
     });
 

@@ -520,6 +520,9 @@ class Settings : public QObject
 		PlaceboFrameMixer GetPlaceboFrameMixer() const;
 		bool GetDirectFrameMapping() const { return settings.value("settings/direct_frame_mapping", true).toBool(); }
 		void SetDirectFrameMapping(bool enabled) { settings.setValue("settings/direct_frame_mapping", enabled); }
+		// drop the repeats a console sends when a game renders at half the stream rate (see chiaki/cadence.h)
+		bool GetDropRepeatedFrames() const { return settings.value("settings/drop_repeated_frames", false).toBool(); }
+		void SetDropRepeatedFrames(bool enabled) { settings.setValue("settings/drop_repeated_frames", enabled); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);
 
 		bool GetPlaceboDeinterlaceEnabled() const;
