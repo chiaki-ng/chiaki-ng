@@ -177,8 +177,8 @@ jobs:
           artifact-configuration-slug: app-files
           github-artifact-id: ${{ needs.build-windows_x64-msys2.outputs.unsigned-artifact-id }}
           wait-for-completion: true
-          # Time for an approver to get to it: two of these and the packaging fit in a job's six hours
-          wait-for-completion-timeout-in-seconds: 9000
+          # Time for an approver to get to it: two of these leave the packaging two of a job's six hours
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: chiaki-ng-Win
 
       - name: Get the unsigned files
@@ -232,8 +232,8 @@ jobs:
           artifact-configuration-slug: installer
           github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
           wait-for-completion: true
-          # Time for an approver to get to it: two of these and the packaging fit in a job's six hours
-          wait-for-completion-timeout-in-seconds: 9000
+          # Time for an approver to get to it: two of these leave the packaging two of a job's six hours
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: installer-signed
 
       - name: Use the signed installer
@@ -391,8 +391,8 @@ jobs:
           artifact-configuration-slug: app-files
           github-artifact-id: ${{ needs.build-windows_arm64-msys2.outputs.unsigned-artifact-id }}
           wait-for-completion: true
-          # Time for an approver to get to it: two of these and the packaging fit in a job's six hours
-          wait-for-completion-timeout-in-seconds: 9000
+          # Time for an approver to get to it: two of these leave the packaging two of a job's six hours
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: chiaki-ng-Win
 
       - name: Get the unsigned files
@@ -446,8 +446,8 @@ jobs:
           artifact-configuration-slug: installer
           github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
           wait-for-completion: true
-          # Time for an approver to get to it: two of these and the packaging fit in a job's six hours
-          wait-for-completion-timeout-in-seconds: 9000
+          # Time for an approver to get to it: two of these leave the packaging two of a job's six hours
+          wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: installer-signed
 
       - name: Use the signed installer

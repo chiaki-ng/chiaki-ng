@@ -19,4 +19,4 @@ The SignPath project `chiaki-ng` has the signing policy `release-signing` and th
 configurations `app-files` and `installer`, whose copies are in `artifact-configurations/`.
 
 Each Windows signing job sends two signing requests, the program files and then the installer, and each
-waits up to two and a half hours for a maintainer to approve it in SignPath.
+waits up to two hours for a maintainer to approve it in SignPath.
