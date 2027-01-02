@@ -335,6 +335,13 @@ HDR is now supported when you select the `H265 HDR (PS5 only)` codec option. For
 
 5. Launch `chiaki-ng` via gamescope (i.e., game mode on the Steam Deck)
 
+??? Question "Why did HDR stop working after enabling frame generation in Game Mode?"
+    A third-party Vulkan layer can change which HDR formats `chiaki-ng` sees, even if the display still has HDR enabled. Fully quit `chiaki-ng`, disable frame generation for its Steam shortcut, then relaunch and check the HDR indicator while streaming.
+
+    If HDR returns and you use Decky LSFG-VK, check that both **Disable HDR** and **Disable Gamescope WSI** are off for this shortcut. Some launchers also clear the variable that enables the Gamescope Vulkan layer. For a native Linux executable or AppImage, try `ENABLE_GAMESCOPE_WSI=1 %command%` in the shortcut's Steam launch options and restart `chiaki-ng`. If you already use a wrapper, it must preserve this variable when starting the app.
+
+    Check both HDR and frame generation again. If frame generation stops working, remove the override and choose which feature to keep enabled for this shortcut.
+
 !!! Tip "Adjusting PS5 HDR for my client decice [i.e., Steam Deck]"
 
     You can adjust the PS5 HDR settings for optimal viewing on the client device [i.e., Steam Deck] via the system-wide PS5 settings (need to be connected directly to your PS5 and not via remote play to access this menu) by going to `Settings -> Screen and Video -> Video Output -> Adjust HDR`. You'll want to do this if your display brightness (i.e., nits) is different from the Steam Deck OLED's 1000 nits. According to the folks over at HDTVTest (via [arshiatn](https://github.com/arshiatn){target="_blank" rel="noopener"}) for an 1000 nits display you want to use 15-15-0 for the HDR settings. To set this in the `Adjust HDR set` move 15 steps (15 presses of the right key on the dpad of the PlayStation controller) for the first test screen, 15 steps from the beginning for the 2nd test screen and 0 steps from the beginning on the last test screen.
