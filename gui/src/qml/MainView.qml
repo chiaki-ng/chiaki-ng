@@ -8,6 +8,7 @@ import org.streetpea.chiaking
 Pane {
     padding: 0
     id: consolePane
+    property var accountPicks: ({})
     StackView.onActivated: {
         forceActiveFocus(Qt.TabFocusReason);
         if(!Chiaki.autoConnect && !root.initialAsk && !Chiaki.window.directStream)
@@ -40,6 +41,8 @@ Pane {
                  hostsView.incrementCurrentIndex()
         }
     }
+    Keys.onLeftPressed: if (hostsView.currentItem) hostsView.currentItem.pickAccount(-1)
+    Keys.onRightPressed: if (hostsView.currentItem) hostsView.currentItem.pickAccount(1)
     Keys.onMenuPressed: settingsButton.clicked()
     Keys.onReturnPressed: if (hostsView.currentItem) hostsView.currentItem.connectToHost()
     Keys.onYesPressed: if (hostsView.currentItem) hostsView.currentItem.wakeUpHost()
@@ -212,9 +215,17 @@ Pane {
             height: modelData.display ? 180 : 0
             highlighted: ListView.isCurrentItem
             onClicked: connectToHost()
+            readonly property bool grouped: Chiaki.settings.groupAccountsByConsole && !!modelData.accounts
+
+            function pickAccount(step) {
+                if (grouped)
+                    consolePane.accountPicks = Object.assign({}, consolePane.accountPicks, {[modelData.mac]: accountRow.next(step)});
+            }
 
             function connectToHost() {
-                if(modelData.discovered)
+                if (grouped && (modelData.registered || modelData.mac in consolePane.accountPicks))
+                    Chiaki.connectToHostAs(modelData.mac, accountRow.selected);
+                else if(modelData.discovered)
                     Chiaki.connectToHost(index, modelData.name);
                 else
                     Chiaki.connectToHost(index);
@@ -290,24 +301,37 @@ Pane {
                     }
                 }
 
-                Label {
-                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
-                    text: {
-                        let t = "";
-                        if(modelData.duid)
+                ColumnLayout {
+                    Layout.fillWidth: true
+
+                    Label {
+                        Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                        text: {
+                            let t = "";
+                            if(modelData.duid)
+                                return t;
+                            t += qsTr("State: %1").arg(modelData.state);
+                            if(!modelData.discovered)
+                                return t;
+                            if (modelData.app)
+                                t += "\n" + qsTr("App: %1").arg(modelData.app);
+                            if (modelData.titleId)
+                                t += "\n" + qsTr("Title ID: %1").arg(modelData.titleId);
                             return t;
-                        t += qsTr("State: %1").arg(modelData.state);
-                        if(!modelData.discovered)
-                            return t;
-                        if (modelData.app)
-                            t += "\n" + qsTr("App: %1").arg(modelData.app);
-                        if (modelData.titleId)
-                            t += "\n" + qsTr("Title ID: %1").arg(modelData.titleId);
-                        return t;
+                        }
+                    }
+
+                    AccountRow {
+                        id: accountRow
+                        visible: delegate.grouped
+                        mac: modelData.mac || ""
+                        accounts: modelData.accounts || []
+                        picked: consolePane.accountPicks[modelData.mac] ?? null
+                        Layout.fillWidth: true
+                        showArrows: delegate.highlighted
+                        onStep: (dir) => delegate.pickAccount(dir)
                     }
                 }
-
-                Item { Layout.fillWidth: true }
 
                 ColumnLayout {
                     Layout.fillHeight: true
