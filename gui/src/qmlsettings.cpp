@@ -820,6 +820,17 @@ void QmlSettings::setKeyboardEnabled(bool enabled)
     emit keyboardEnabledChanged();
 }
 
+bool QmlSettings::touchpadClickOnly() const
+{
+    return settings->GetTouchpadClickOnly();
+}
+
+void QmlSettings::setTouchpadClickOnly(bool enabled)
+{
+    settings->SetTouchpadClickOnly(enabled);
+    emit touchpadClickOnlyChanged();
+}
+
 bool QmlSettings::dpadTouchEnabled() const
 {
     return settings->GetDpadTouchEnabled();
@@ -1948,6 +1959,7 @@ void QmlSettings::refreshAllKeys()
     emit psnAccountIdChanged();
     emit mouseTouchEnabledChanged();
     emit keyboardEnabledChanged();
+    emit touchpadClickOnlyChanged();
     emit dpadTouchEnabledChanged();
     emit iDROnFECFailureEnabledChanged();
     emit dpadTouchIncrementChanged();

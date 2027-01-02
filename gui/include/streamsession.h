@@ -118,6 +118,7 @@ class SdeckHapticsWorker;
 		QString duid;
 		QString psn_token;
 		QString psn_account_id;
+		bool touchpad_click_only = false;
 		uint16_t dpad_touch_increment;
 		uint dpad_touch_shortcut1;
 		uint dpad_touch_shortcut2;
@@ -224,6 +225,7 @@ class StreamSession : public QObject
 		QMap<int, uint8_t> touch_tracker;
 		int8_t mouse_touch_id;
 		ChiakiControllerState dpad_touch_state;
+		bool touchpad_click_only = false;
 		uint16_t dpad_touch_increment;
 		float trigger_override;
 		float haptic_override;
