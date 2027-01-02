@@ -16,6 +16,7 @@ class WindowsWakeSleep : public QObject
 public:
     WindowsWakeSleep(QObject *parent = nullptr);
     ~WindowsWakeSleep();
+    void simulateUserActivity();
     void awake();
     void aboutToSleep();
     WindowsWakeState getWakeState();
