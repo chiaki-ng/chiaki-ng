@@ -1,7 +1,7 @@
-// Makes every app icon from gui/res/chiaking.svg and docs/images/chiaking-logo.png. Needs macOS:
+// Makes every app icon from gui/res/chiaking.svg. Needs macOS:
 //     swift scripts/macos/make-icons.swift [label]
 // The label, such as beta, is drawn on the macOS icon; leave it out for a final release.
-// The macOS icon is drawn the way the macOS app (chiaki-ng-swift) draws its own.
+// The macOS icon is the same icon, sized to Apple's icon template.
 import AppKit
 
 let label = CommandLine.arguments.count > 1 ? CommandLine.arguments[1].uppercased() : ""
@@ -51,41 +51,26 @@ func simpleIcon(_ pixels: Int, margin: CGFloat) -> NSBitmapImageRep {
     }
 }
 
-// The logo with its navy parts turned white, for the dark tile
-let logo: NSImage = {
-    let source = load("docs/images/chiaking-logo.png")
-    guard let image = source.cgImage(forProposedRect: nil, context: nil, hints: nil),
-          let context = CGContext(
-              data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
-              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-          ),
-          let bytes = context.data?.assumingMemoryBound(to: UInt8.self)
-    else { fail("Could not read the logo") }
-    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    for offset in stride(from: 0, to: image.width * image.height * 4, by: 4)
-        where bytes[offset + 3] > 0 && bytes[offset + 2] > bytes[offset + 1] {
-        for channel in 0 ..< 3 { bytes[offset + channel] = bytes[offset + 3] }
-    }
-    return NSImage(cgImage: context.makeImage()!, size: source.size)
-}()
-
+// The simple icon in the space the macOS icon template gives the body, with the label on a badge across its
+// bottom edge where it can be read
 func macIcon(_ pixels: Int) -> NSBitmapImageRep {
     bitmap(pixels) { canvas in
         let unit = canvas / 1024
-        let body = NSRect(x: 100 * unit, y: 100 * unit, width: 824 * unit, height: 824 * unit)
-        NSGradient(starting: NSColor(srgbRed: 0.10, green: 0.145, blue: 0.19, alpha: 1), ending: ink)?
-            .draw(in: NSBezierPath(roundedRect: body, xRadius: 185 * unit, yRadius: 185 * unit), angle: -90)
-        let width = 640 * unit
-        let height = width * logo.size.height / logo.size.width
-        logo.draw(in: NSRect(x: (canvas - width) / 2, y: label.isEmpty ? (canvas - height) / 2 : 430 * unit,
-                             width: width, height: height))
-        guard !label.isEmpty else { return }
+        let scale = 824 * unit / 104
+        simple.draw(in: NSRect(x: (100 - 12 * 824 / 104) * unit, y: (100 - 12 * 824 / 104) * unit,
+                               width: 128 * scale, height: 128 * scale))
+        // Too small to read at the smallest sizes
+        guard !label.isEmpty, pixels >= 64 else { return }
         let text = NSAttributedString(string: label, attributes: [
-            .font: NSFont.systemFont(ofSize: 104 * unit, weight: .heavy), .foregroundColor: ink, .kern: 6 * unit,
+            .font: NSFont.systemFont(ofSize: 92 * unit, weight: .heavy), .foregroundColor: ink, .kern: 6 * unit,
         ])
         let size = text.size()
-        let pill = NSRect(x: (canvas - size.width - 112 * unit) / 2, y: 200 * unit,
-                          width: size.width + 112 * unit, height: 156 * unit)
+        let pill = NSRect(x: (canvas - size.width - 100 * unit) / 2, y: 48 * unit,
+                          width: size.width + 100 * unit, height: 136 * unit)
+        let edge = NSBezierPath(roundedRect: pill.insetBy(dx: -14 * unit, dy: -14 * unit),
+                                xRadius: pill.height / 2 + 14 * unit, yRadius: pill.height / 2 + 14 * unit)
+        ink.setFill()
+        edge.fill()
         lime.setFill()
         NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
         text.draw(at: NSPoint(x: pill.midX - size.width / 2, y: pill.midY - size.height / 2))
